@@ -9,7 +9,7 @@ use topcoat::{
     view::{View, view},
 };
 
-use self::components::entry;
+use self::components::{day, entry};
 
 pub fn router() -> Router {
     module_router!().build()
@@ -25,8 +25,15 @@ async fn home(cx: &Cx) -> Result<impl View> {
             </head>
             <body>
                 <h1>"Loom"</h1>
-                entry(content: "First entry.")
-                entry(content: "Second entry.")
+                day(
+                    date: "2026-12-09",
+                    entry(content: "Second entry of the day.")
+                    entry(content: "First entry of the day.")
+                )
+                day(
+                    date: "2026-12-08",
+                    entry(content: "The only entry of the day.")
+                )
             </body>
         </html>
     })
