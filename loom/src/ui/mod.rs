@@ -1,11 +1,15 @@
 //! Web interface. This module maps to `/`.
 
+mod components;
+
 use topcoat::{
     Result,
     context::Cx,
     router::{Router, module_router, page},
     view::{View, view},
 };
+
+use self::components::entry;
 
 pub fn router() -> Router {
     module_router!().build()
@@ -21,7 +25,8 @@ async fn home(cx: &Cx) -> Result<impl View> {
             </head>
             <body>
                 <h1>"Loom"</h1>
-                <p>"Nothing woven yet."</p>
+                entry(content: "First entry.")
+                entry(content: "Second entry.")
             </body>
         </html>
     })
