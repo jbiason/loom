@@ -19,6 +19,8 @@ pub enum Error {
     Migrate(DbErr),
     /// Couldn't save a new entry.
     Insert(DbErr),
+    /// Couldn't load entries.
+    Select(DbErr),
 }
 
 /// URL of the default database: a SQLite file in Loom's data directory.

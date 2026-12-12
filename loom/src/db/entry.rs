@@ -2,7 +2,7 @@
 
 use std::time::SystemTime;
 
-use sea_orm::{ActiveValue::Set, entity::prelude::*};
+use sea_orm::{ActiveValue::Set, QueryOrder, entity::prelude::*};
 
 use super::Error;
 
@@ -30,4 +30,13 @@ pub async fn add(db: &DatabaseConnection, content: &str) -> Result<(), Error> {
     .await
     .map_err(Error::Insert)?;
     Ok(())
+}
+
+/// All entries, newest first.
+pub async fn list(db: &DatabaseConnection) -> Result<Vec<Model>, Error> {
+    Entity::find()
+        .order_by_desc(Column::Date)
+        .all(db)
+        .await
+        .map_err(Error::Select)
 }
