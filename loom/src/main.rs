@@ -26,7 +26,7 @@ async fn main() -> std::io::Result<()> {
         }
     }
 
-    let Ok(_db) = db::connect(&cli.database_url).await else {
+    let Ok(db) = db::connect(&cli.database_url).await else {
         eprintln!("Failed to set up the database");
         process::exit(1);
     };
@@ -37,7 +37,7 @@ async fn main() -> std::io::Result<()> {
     };
     println!("Loom listening on http://{}", cli.server_addr);
 
-    topcoat::serve(listener, ui::router()).await
+    topcoat::serve(listener, ui::router(db)).await
 }
 
 /// Loom's data directory, `$XDG_DATA_HOME/loom` (default `~/.local/share/loom`).
