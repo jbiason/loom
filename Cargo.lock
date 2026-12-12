@@ -1654,9 +1654,11 @@ dependencies = [
  "etcetera",
  "sea-orm",
  "sea-orm-migration",
+ "serde",
  "thiserror",
  "tokio",
  "tokio-stream",
+ "toml",
  "topcoat",
 ]
 
