@@ -34,7 +34,7 @@ struct EventsQuery {
 }
 
 #[route(GET)]
-async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Event>> + use<>>> {
+pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Event>> + use<>>> {
     // Where the browser left off: on a reconnect, the browser sends the id of
     // the last event it got; on the first connection, the page passes the
     // newest entry it shows.

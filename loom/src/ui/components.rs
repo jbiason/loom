@@ -3,7 +3,7 @@
 use topcoat::{
     Error, Result,
     context::Cx,
-    router::error::internal_server_error,
+    router::{error::internal_server_error, href},
     view::{Child, View, component, view},
 };
 
@@ -11,6 +11,9 @@ use super::database;
 use crate::db;
 
 /// All entries, grouped by day, newest first.
+///
+/// Also listens for new entries (see `events`): a `new-date` event goes at the
+/// top of the timeline, and a `new-entry` event at the top of the newest day.
 #[component]
 pub async fn timeline(cx: &Cx) -> Result<impl View> {
     let entries = match db::entry::list(database(cx)).await {
@@ -19,6 +22,13 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
             eprintln!("Failed to load the entries: {error:?}");
             return Err(internal_server_error(Error::msg("failed to load the entries")).into());
         }
+    };
+
+    // The stream starts after the newest entry shown here.
+    let events = href!(super::events::events).resolve(cx);
+    let events = match entries.first() {
+        Some(newest) => format!("{events}?after={}", newest.id),
+        None => events,
     };
 
     // Group the entries by day (in UTC). They come newest first, so each
@@ -33,7 +43,19 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
     }
 
     Ok(view! {
-        <div id="timeline">
+        <div
+            id="timeline"
+            hx-ext="sse"
+            sse-connect=(events)
+            sse-swap="new-date"
+            hx-swap="afterbegin"
+        >
+            <div
+                hidden=""
+                sse-swap="new-entry"
+                hx-target="#timeline .entries"
+                hx-swap="afterbegin"
+            ></div>
             for (date, entries) in &days {
                 day(
                     date: date,
@@ -62,7 +84,9 @@ pub async fn day(cx: &Cx, date: &str, #[default] child: Child<'_>) -> Result<imp
     Ok(view! {
         <section class="day">
             <h2>(date)</h2>
-            (child)
+            <div class="entries">
+                (child)
+            </div>
         </section>
     })
 }

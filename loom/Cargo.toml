@@ -10,5 +10,5 @@ etcetera = "0.11.0"
 sea-orm = { version = "2.0.4", default-features = false, features = ["macros", "with-chrono", "runtime-tokio-rustls", "sqlx-sqlite", "sqlx-postgres"] }
 sea-orm-migration = { version = "2.0.4", default-features = false, features = ["runtime-tokio-rustls", "sqlx-sqlite", "sqlx-postgres"] }
 tokio = { version = "1.54.1", features = ["fs", "macros", "rt-multi-thread", "net", "sync"] }
-tokio-stream = { version = "0.1.19", features = ["sync"] }
+tokio-stream = "0.1.19"
 topcoat = { version = "=0.12.1", default-features = false, features = ["discover", "router", "serve", "sse", "view"] }

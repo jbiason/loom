@@ -12,10 +12,13 @@ use topcoat::{
     Error, Result,
     context::{Cx, context},
     router::{
-        Router,
+        Router, StatusCode,
         content::Form,
-        error::{SeeOther, bad_request, internal_server_error, see_other},
-        href, module_router, page, route,
+        error::{bad_request, internal_server_error, see_other},
+        href, module_router, page,
+        request::headers,
+        response::{IntoResponse, Response},
+        route,
     },
     view::{View, view},
 };
@@ -46,14 +49,14 @@ async fn home(cx: &Cx) -> Result<impl View> {
             <head>
                 <title>"Loom"</title>
                 <script src=(href!(static_files::htmx))></script>
+                <script src=(href!(static_files::sse))></script>
             </head>
             <body>
                 <h1>"Loom"</h1>
                 <form
                     method="post"
                     hx-post=(href!(add_entry))
-                    hx-target="#timeline"
-                    hx-swap="outerHTML"
+                    hx-swap="none"
                 >
                     <textarea name="content"></textarea>
                     <button type="submit">"Add"</button>
@@ -66,10 +69,11 @@ async fn home(cx: &Cx) -> Result<impl View> {
 
 /// Receives the form on the home page.
 ///
-/// Redirects back to the home page afterwards, so reloading it doesn't send
-/// the form again.
+/// The new entry reaches the page through the event stream, so htmx requests
+/// get an empty response. Without JavaScript, it redirects back to the home
+/// page, so reloading it doesn't send the form again.
 #[route(POST)]
-async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result<SeeOther> {
+async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result<Response> {
     let Some(content) = form.get("content") else {
         return Err(bad_request("missing `content` field").into());
     };
@@ -84,5 +88,9 @@ async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result
     // Fails only when no event stream is open, which is fine.
     let _ = context::<NewEntries>(cx).0.send(entry);
 
-    Ok(see_other(href!(home).resolve(cx)))
+    if headers(cx).contains_key("hx-request") {
+        StatusCode::NO_CONTENT.into_response(cx)
+    } else {
+        see_other(href!(home).resolve(cx)).into_response(cx)
+    }
 }
