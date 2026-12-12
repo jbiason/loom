@@ -17,54 +17,43 @@ use topcoat::{
     view::{View, view},
 };
 
-use super::{navigate, sessions::Sessions, static_files};
+use super::{Title, navigate, sessions::Sessions};
 use crate::config::Account;
 
-#[page]
+#[page(with(Title("Loom: Log in")))]
 pub(super) async fn login(cx: &Cx) -> Result<impl View> {
     Ok(view! {
-        <!DOCTYPE html>
-        <html>
-            <head>
-                <title>"Loom: Log in"</title>
-                <link rel="stylesheet" href=(href!(static_files::pico)) />
-                <link rel="stylesheet" href=(href!(static_files::loom)) />
-                <script src=(href!(static_files::htmx))></script>
-            </head>
-            <body>
-                <main>
-                    <h1>"Loom"</h1>
-                    <form
-                        method="post"
-                        action=(href!(log_in))
-                        hx-post=(href!(log_in))
-                        hx-swap="none"
-                        hx-on:htmx:after-request="
-                            if (!event.detail.successful) {
-                                this.querySelector('.error').textContent =
-                                    event.detail.xhr.responseText || 'Could not reach Loom.';
-                            }
-                        "
-                    >
-                        <label>
-                            "Username"
-                            <input name="username" autocomplete="username" required="" />
-                        </label>
-                        <label>
-                            "Password"
-                            <input
-                                name="password"
-                                type="password"
-                                autocomplete="current-password"
-                                required=""
-                            />
-                        </label>
-                        <button type="submit">"Log in"</button>
-                        <p class="error"></p>
-                    </form>
-                </main>
-            </body>
-        </html>
+        <main>
+            <h1>"Loom"</h1>
+            <form
+                method="post"
+                action=(href!(log_in))
+                hx-post=(href!(log_in))
+                hx-swap="none"
+                hx-on:htmx:after-request="
+                    if (!event.detail.successful) {
+                        this.querySelector('.error').textContent =
+                            event.detail.xhr.responseText || 'Could not reach Loom.';
+                    }
+                "
+            >
+                <label>
+                    "Username"
+                    <input name="username" autocomplete="username" required="" />
+                </label>
+                <label>
+                    "Password"
+                    <input
+                        name="password"
+                        type="password"
+                        autocomplete="current-password"
+                        required=""
+                    />
+                </label>
+                <button type="submit">"Log in"</button>
+                <p class="error"></p>
+            </form>
+        </main>
     })
 }
 

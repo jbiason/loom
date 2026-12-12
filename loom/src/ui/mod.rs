@@ -16,10 +16,10 @@ use topcoat::{
     Error, Result,
     context::{Cx, context},
     router::{
-        Body, HeaderName, HeaderValue, Next, Router, StatusCode,
+        Body, HeaderName, HeaderValue, Next, Router, Slot, StatusCode,
         content::Form,
         error::{bad_request, internal_server_error, see_other},
-        header, href, layer, module_router, page,
+        header, href, layer, layout, module_router, page,
         request::{headers, uri},
         response::{IntoResponse, Response, response_headers},
         route,
@@ -130,53 +130,68 @@ fn database(cx: &Cx) -> &DatabaseConnection {
     context(cx)
 }
 
-#[page]
-async fn home(cx: &Cx) -> Result<impl View> {
+/// The page's title, for the layout's `<title>`. A page sets its own with
+/// `#[page(with(Title("...")))]`; otherwise it is the layout's "Loom".
+pub struct Title(pub &'static str);
+
+/// The document around every page: the `<head>` with the metadata, styles
+/// and scripts, and the page's content as the `<body>`.
+#[layout(with(Title("Loom")))]
+async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
+    let Title(title) = context::<Title>(cx);
+
     Ok(view! {
         <!DOCTYPE html>
         <html>
             <head>
-                <title>"Loom"</title>
+                <meta charset="utf-8" />
+                <meta name="viewport" content="width=device-width, initial-scale=1" />
+                <title>(title)</title>
                 <link rel="stylesheet" href=(href!(static_files::pico)) />
                 <link rel="stylesheet" href=(href!(static_files::loom)) />
                 <script src=(href!(static_files::htmx))></script>
                 <script src=(href!(static_files::sse))></script>
             </head>
-            <body>
-                <header>
-                    <h1>"Loom"</h1>
-                    <form
-                        method="post"
-                        action=(href!(logout::logout))
-                        hx-post=(href!(logout::logout))
-                        hx-swap="none"
-                    >
-                        <button type="submit">"Log out"</button>
-                    </form>
-                </header>
-                <main>
-                    <form
-                        method="post"
-                        hx-post=(href!(add_entry))
-                        hx-swap="none"
-                        hx-on:htmx:after-request="
-                            const error = this.querySelector('.error');
-                            if (event.detail.successful) {
-                                this.reset();
-                                error.textContent = '';
-                            } else {
-                                error.textContent = event.detail.xhr.responseText || 'Could not reach Loom.';
-                            }
-                        "
-                    >
-                        <textarea name="content" required=""></textarea>
-                        <button type="submit">"Add"</button>
-                        <p class="error"></p>
-                    </form>
-                    timeline()
-                </main>
-            </body>
+            <body>(slot)</body>
         </html>
+    })
+}
+
+#[page]
+async fn home(cx: &Cx) -> Result<impl View> {
+    Ok(view! {
+        <header>
+            <h1>"Loom"</h1>
+            <form
+                method="post"
+                action=(href!(logout::logout))
+                hx-post=(href!(logout::logout))
+                hx-swap="none"
+            >
+                <button type="submit">"Log out"</button>
+            </form>
+        </header>
+        <main>
+            <form
+                method="post"
+                hx-post=(href!(add_entry))
+                hx-swap="none"
+                hx-on:htmx:after-request="
+                    const error = this.querySelector('.error');
+                    if (event.detail.successful) {
+                        this.reset();
+                        error.textContent = '';
+                    } else {
+                        error.textContent = event.detail.xhr.responseText || 'Could not reach Loom.';
+                    }
+                "
+            >
+                <textarea name="content" required=""></textarea>
+                <button type="submit">"Add"</button>
+                <p class="error"></p>
+            </form>
+            timeline()
+        </main>
     })
 }
 
