@@ -1,8 +1,8 @@
 //! Schema migrations, applied in the order listed in `Migrator::migrations`.
 //!
 //! A migration never changes once released: to change the schema, add a new
-//! one. Migrations don't use the entities, so later changes to the entities
-//! can't alter what an old migration does.
+//! one. Migrations don't use the models (e.g. `db::entry::Model`), so later
+//! changes to the models can't alter what an old migration does.
 
 use sea_orm_migration::prelude::*;
 

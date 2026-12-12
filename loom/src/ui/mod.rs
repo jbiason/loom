@@ -6,21 +6,27 @@ use std::collections::HashMap;
 
 use sea_orm::DatabaseConnection;
 use topcoat::{
-    Result,
-    context::Cx,
+    Error, Result,
+    context::{Cx, context},
     router::{
         Router,
         content::Form,
-        error::{SeeOther, see_other},
+        error::{SeeOther, bad_request, internal_server_error, see_other},
         href, module_router, page, route,
     },
     view::{View, view},
 };
 
 use self::components::{day, entry};
+use crate::db;
 
 pub fn router(db: DatabaseConnection) -> Router {
     module_router!().with(db).build()
+}
+
+/// The database connection given to `router`.
+fn database(cx: &Cx) -> &DatabaseConnection {
+    context(cx)
 }
 
 #[page]
@@ -57,7 +63,14 @@ async fn home(cx: &Cx) -> Result<impl View> {
 /// the form again.
 #[route(POST)]
 async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result<SeeOther> {
-    // Not saved yet.
-    println!("New entry: {:?}", form.get("content"));
+    let Some(content) = form.get("content") else {
+        return Err(bad_request("missing `content` field").into());
+    };
+
+    if let Err(error) = db::entry::add(database(cx), content).await {
+        eprintln!("Failed to save the entry: {error:?}");
+        return Err(internal_server_error(Error::msg("failed to save the entry")).into());
+    }
+
     Ok(see_other(href!(home).resolve(cx)))
 }

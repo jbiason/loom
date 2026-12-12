@@ -1,17 +1,13 @@
-//! Database: entities (what the tables look like to Rust) and migrations (how
-//! the tables are created and changed).
+//! Database: one module per table (its model and the operations on it), plus
+//! the migrations that create and change the tables.
 
-pub mod entities;
+pub mod entry;
 pub mod migrations;
 
-use std::time::SystemTime;
-
-use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, Database, DatabaseConnection, DbErr, prelude::DateTimeUtc,
-};
+use sea_orm::{Database, DatabaseConnection, DbErr};
 use sea_orm_migration::MigratorTrait;
 
-use self::{entities::entry, migrations::Migrator};
+use self::migrations::Migrator;
 use crate::data_dir;
 
 /// Errors from the database.
@@ -36,17 +32,4 @@ pub async fn connect(url: &str) -> Result<DatabaseConnection, Error> {
     let db = Database::connect(url).await.map_err(Error::Connect)?;
     Migrator::up(&db, None).await.map_err(Error::Migrate)?;
     Ok(db)
-}
-
-/// Saves a new entry, dated now.
-pub async fn add_entry(db: &DatabaseConnection, content: &str) -> Result<(), Error> {
-    entry::ActiveModel {
-        date: Set(DateTimeUtc::from(SystemTime::now())),
-        content: Set(content.to_owned()),
-        ..Default::default()
-    }
-    .insert(db)
-    .await
-    .map_err(Error::Insert)?;
-    Ok(())
 }
