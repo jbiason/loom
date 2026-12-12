@@ -78,6 +78,9 @@ async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result
     let Some(content) = form.get("content") else {
         return Err(bad_request("missing `content` field").into());
     };
+    if content.trim().is_empty() {
+        return Err(bad_request("empty entry").into());
+    }
 
     let entry = match db::entry::add(database(cx), content).await {
         Ok(entry) => entry,
