@@ -6,19 +6,18 @@ use topcoat::{
     Error, Result,
     context::{Cx, context},
     router::{
-        HeaderName, HeaderValue, StatusCode,
+        StatusCode,
         content::Form,
-        error::{internal_server_error, see_other},
+        error::internal_server_error,
         href, page,
-        request::headers,
-        response::{IntoResponse, Response, response_headers},
+        response::{IntoResponse, Response},
         route,
     },
     session,
     view::{View, view},
 };
 
-use super::{sessions::Sessions, static_files};
+use super::{navigate, sessions::Sessions, static_files};
 use crate::config::Account;
 
 #[page]
@@ -89,15 +88,5 @@ async fn log_in(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result<Re
     let session = session::start(cx).await?;
     context::<Sessions>(cx).add(session);
 
-    let home = href!(super::home).resolve(cx);
-    if headers(cx).contains_key("hx-request") {
-        // htmx loads this page as a full page, leaving the login page.
-        response_headers(cx).append(
-            HeaderName::from_static("hx-redirect"),
-            HeaderValue::from_str(&home)?,
-        );
-        StatusCode::NO_CONTENT.into_response(cx)
-    } else {
-        see_other(home).into_response(cx)
-    }
+    navigate(cx, href!(super::home).resolve(cx))
 }

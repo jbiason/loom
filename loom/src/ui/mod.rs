@@ -3,6 +3,7 @@
 mod components;
 mod events;
 mod login;
+mod logout;
 mod session_cookie;
 mod sessions;
 mod static_files;
@@ -15,12 +16,12 @@ use topcoat::{
     Error, Result,
     context::{Cx, context},
     router::{
-        Body, Next, Router, StatusCode,
+        Body, HeaderName, HeaderValue, Next, Router, StatusCode,
         content::Form,
         error::{bad_request, internal_server_error, see_other},
         header, href, layer, module_router, page,
         request::{headers, uri},
-        response::{IntoResponse, Response},
+        response::{IntoResponse, Response, response_headers},
         route,
     },
     session::{self, SessionTokenStore},
@@ -69,10 +70,13 @@ async fn require_login(cx: &Cx, body: Body, next: Next<'_>) -> Result<Response> 
 }
 
 /// Whether the request is for a page or file that works without logging in:
-/// the login page and the static files (the login page uses htmx).
+/// the login page, the static files (the login page uses htmx), and logging
+/// out, which goes to the login page even when the session already ended.
 fn is_public(cx: &Cx) -> bool {
     let path = uri(cx).path();
-    path == href!(login::login).resolve(cx) || path.starts_with("/static/")
+    path == href!(login::login).resolve(cx)
+        || path == href!(logout::logout).resolve(cx)
+        || path.starts_with("/static/")
 }
 
 /// Whether the request carries a session that is still valid.
@@ -106,6 +110,21 @@ fn wants_page(cx: &Cx) -> bool {
         .is_some_and(|accept| accept.contains("text/html"))
 }
 
+/// Sends the browser to `url` after a form post: an htmx request gets htmx's
+/// `HX-Redirect` header, which makes htmx load `url` as a full page; a plain
+/// form post gets a `303`.
+fn navigate(cx: &Cx, url: String) -> Result<Response> {
+    if headers(cx).contains_key("hx-request") {
+        response_headers(cx).append(
+            HeaderName::from_static("hx-redirect"),
+            HeaderValue::from_str(&url)?,
+        );
+        StatusCode::NO_CONTENT.into_response(cx)
+    } else {
+        see_other(url).into_response(cx)
+    }
+}
+
 /// The database connection given to `router`.
 fn database(cx: &Cx) -> &DatabaseConnection {
     context(cx)
@@ -123,6 +142,14 @@ async fn home(cx: &Cx) -> Result<impl View> {
             </head>
             <body>
                 <h1>"Loom"</h1>
+                <form
+                    method="post"
+                    action=(href!(logout::logout))
+                    hx-post=(href!(logout::logout))
+                    hx-swap="none"
+                >
+                    <button type="submit">"Log out"</button>
+                </form>
                 <form
                     method="post"
                     hx-post=(href!(add_entry))
