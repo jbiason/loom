@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+argon2 = "0.6.0"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 etcetera = "0.11.0"
 sea-orm = { version = "2.0.4", default-features = false, features = ["macros", "with-chrono", "runtime-tokio-rustls", "sqlx-sqlite", "sqlx-postgres"] }
