@@ -15,15 +15,15 @@ use topcoat::{
     Error, Result,
     context::{Cx, context},
     router::{
-        Router, StatusCode,
+        Body, Next, Router, StatusCode,
         content::Form,
         error::{bad_request, internal_server_error, see_other},
-        href, module_router, page,
-        request::headers,
+        header, href, layer, module_router, page,
+        request::{headers, uri},
         response::{IntoResponse, Response},
         route,
     },
-    session::SessionTokenStore,
+    session::{self, SessionTokenStore},
     view::{View, view},
 };
 
@@ -43,6 +43,67 @@ pub fn router(db: DatabaseConnection, account: Account) -> Router {
         .with(Sessions::default())
         .with(SessionTokenStore::new(CookieTokenStore))
         .build()
+}
+
+/// Lets through only requests with a valid session, except to the pages and
+/// files in `is_public`.
+///
+/// Without one, a browser opening a page is sent to the login page; any other
+/// request gets a `401` (see `wants_page` for why).
+#[layer]
+async fn require_login(cx: &Cx, body: Body, next: Next<'_>) -> Result<Response> {
+    if is_public(cx) || logged_in(cx).await? {
+        return next.run(cx, body).await;
+    }
+
+    if wants_page(cx) {
+        see_other(href!(login::login).resolve(cx)).into_response(cx)
+    } else {
+        // The message is shown on the page as is.
+        (
+            StatusCode::UNAUTHORIZED,
+            "You are logged out; reload the page to log in again.",
+        )
+            .into_response(cx)
+    }
+}
+
+/// Whether the request is for a page or file that works without logging in:
+/// the login page and the static files (the login page uses htmx).
+fn is_public(cx: &Cx) -> bool {
+    let path = uri(cx).path();
+    path == href!(login::login).resolve(cx) || path.starts_with("/static/")
+}
+
+/// Whether the request carries a session that is still valid.
+async fn logged_in(cx: &Cx) -> Result<bool> {
+    Ok(match session::token_hash(cx).await? {
+        Some(hash) => context::<Sessions>(cx).is_valid(&hash),
+        None => false,
+    })
+}
+
+/// Whether the request is a browser opening a page, the only kind of request
+/// a redirect to the login page helps.
+///
+/// Requests to protected addresses come in three kinds, told apart by the
+/// `Accept` header:
+///
+/// - A browser opening a page asks for `text/html`. It follows the redirect
+///   and shows the login page.
+/// - htmx sends `*/*`. The browser would follow the redirect inside the
+///   request, without changing the page, so htmx would get the login page
+///   with a `200` and treat it as a success: the entry form would clear the
+///   textarea without the entry being saved. A `401` makes the form show the
+///   message and keep the text instead.
+/// - The event stream sends `text/event-stream`. A redirect would end in HTML
+///   instead of events, so the stream fails either way; a `401` just fails it
+///   directly.
+fn wants_page(cx: &Cx) -> bool {
+    headers(cx)
+        .get(header::ACCEPT)
+        .and_then(|accept| accept.to_str().ok())
+        .is_some_and(|accept| accept.contains("text/html"))
 }
 
 /// The database connection given to `router`.

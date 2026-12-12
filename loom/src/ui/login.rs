@@ -22,7 +22,7 @@ use super::{sessions::Sessions, static_files};
 use crate::config::Account;
 
 #[page]
-async fn login(cx: &Cx) -> Result<impl View> {
+pub(super) async fn login(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <!DOCTYPE html>
         <html>
