@@ -2,6 +2,8 @@
 
 mod components;
 mod events;
+mod session_cookie;
+mod sessions;
 mod static_files;
 
 use std::collections::HashMap;
@@ -20,10 +22,13 @@ use topcoat::{
         response::{IntoResponse, Response},
         route,
     },
+    session::SessionTokenStore,
     view::{View, view},
 };
 
-use self::{components::timeline, events::NewEntries};
+use self::{
+    components::timeline, events::NewEntries, session_cookie::CookieTokenStore, sessions::Sessions,
+};
 use crate::db;
 
 pub fn router(db: DatabaseConnection) -> Router {
@@ -33,6 +38,8 @@ pub fn router(db: DatabaseConnection) -> Router {
     module_router!()
         .with(db)
         .with(NewEntries(new_entries))
+        .with(Sessions::default())
+        .with(SessionTokenStore::new(CookieTokenStore))
         .build()
 }
 

@@ -15,4 +15,4 @@ thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["fs", "macros", "rt-multi-thread", "net", "sync"] }
 tokio-stream = "0.1.19"
 toml = "1.2.3"
-topcoat = { version = "=0.12.1", default-features = false, features = ["discover", "router", "serve", "sse", "view"] }
+topcoat = { version = "=0.12.1", default-features = false, features = ["discover", "router", "serve", "session", "sse", "view"] }
