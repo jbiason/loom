@@ -54,7 +54,7 @@ async fn main() -> std::io::Result<()> {
     };
     println!("Loom listening on http://{}", cli.server_addr);
 
-    topcoat::serve(listener, ui::router(db)).await
+    topcoat::serve(listener, ui::router(db, config.account)).await
 }
 
 /// Asks for the account in the terminal and creates the configuration file.

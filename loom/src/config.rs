@@ -5,7 +5,10 @@
 
 use std::{io, path::PathBuf};
 
-use argon2::{Argon2, password_hash::PasswordHasher};
+use argon2::{
+    Argon2,
+    password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
+};
 use serde::{Deserialize, Serialize};
 use tokio::fs::{self, OpenOptions};
 
@@ -27,6 +30,8 @@ pub enum Error {
     Write(#[source] io::Error),
     #[error("failed to hash the password: {0}")]
     Hash(#[source] argon2::password_hash::Error),
+    #[error("the password hash in the configuration file is invalid: {0}")]
+    InvalidHash(#[source] argon2::password_hash::phc::Error),
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -54,6 +59,14 @@ impl Account {
             username: username.to_owned(),
             password_hash,
         })
+    }
+
+    /// Whether `password` matches the stored hash.
+    pub fn verify(&self, password: &str) -> Result<bool, Error> {
+        let hash = PasswordHash::new(&self.password_hash).map_err(Error::InvalidHash)?;
+        Ok(Argon2::default()
+            .verify_password(password.as_bytes(), &hash)
+            .is_ok())
     }
 }
 

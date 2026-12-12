@@ -2,6 +2,7 @@
 
 mod components;
 mod events;
+mod login;
 mod session_cookie;
 mod sessions;
 mod static_files;
@@ -29,14 +30,15 @@ use topcoat::{
 use self::{
     components::timeline, events::NewEntries, session_cookie::CookieTokenStore, sessions::Sessions,
 };
-use crate::db;
+use crate::{config::Account, db};
 
-pub fn router(db: DatabaseConnection) -> Router {
+pub fn router(db: DatabaseConnection, account: Account) -> Router {
     // Only the newest few entries wait for slow event streams; one that
     // falls further behind misses some.
     let (new_entries, _) = broadcast::channel(16);
     module_router!()
         .with(db)
+        .with(account)
         .with(NewEntries(new_entries))
         .with(Sessions::default())
         .with(SessionTokenStore::new(CookieTokenStore))
