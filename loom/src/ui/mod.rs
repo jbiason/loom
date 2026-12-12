@@ -1,11 +1,13 @@
 //! Web interface. This module maps to `/`.
 
 mod components;
+mod events;
 mod static_files;
 
 use std::collections::HashMap;
 
 use sea_orm::DatabaseConnection;
+use tokio::sync::broadcast;
 use topcoat::{
     Error, Result,
     context::{Cx, context},
@@ -18,11 +20,17 @@ use topcoat::{
     view::{View, view},
 };
 
-use self::components::timeline;
+use self::{components::timeline, events::NewEntries};
 use crate::db;
 
 pub fn router(db: DatabaseConnection) -> Router {
-    module_router!().with(db).build()
+    // Only the newest few entries wait for slow event streams; one that
+    // falls further behind misses some.
+    let (new_entries, _) = broadcast::channel(16);
+    module_router!()
+        .with(db)
+        .with(NewEntries(new_entries))
+        .build()
 }
 
 /// The database connection given to `router`.
@@ -66,10 +74,15 @@ async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result
         return Err(bad_request("missing `content` field").into());
     };
 
-    if let Err(error) = db::entry::add(database(cx), content).await {
-        eprintln!("Failed to save the entry: {error:?}");
-        return Err(internal_server_error(Error::msg("failed to save the entry")).into());
-    }
+    let entry = match db::entry::add(database(cx), content).await {
+        Ok(entry) => entry,
+        Err(error) => {
+            eprintln!("Failed to save the entry: {error:?}");
+            return Err(internal_server_error(Error::msg("failed to save the entry")).into());
+        }
+    };
+    // Fails only when no event stream is open, which is fine.
+    let _ = context::<NewEntries>(cx).0.send(entry);
 
     Ok(see_other(href!(home).resolve(cx)))
 }

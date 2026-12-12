@@ -19,8 +19,8 @@ pub struct Model {
 
 impl ActiveModelBehavior for ActiveModel {}
 
-/// Saves a new entry, dated now.
-pub async fn add(db: &DatabaseConnection, content: &str) -> Result<(), Error> {
+/// Saves a new entry, dated now, and returns it as saved.
+pub async fn add(db: &DatabaseConnection, content: &str) -> Result<Model, Error> {
     ActiveModel {
         date: Set(DateTimeUtc::from(SystemTime::now())),
         content: Set(content.to_owned()),
@@ -28,14 +28,28 @@ pub async fn add(db: &DatabaseConnection, content: &str) -> Result<(), Error> {
     }
     .insert(db)
     .await
-    .map_err(Error::Insert)?;
-    Ok(())
+    .map_err(Error::Insert)
 }
 
 /// All entries, newest first.
 pub async fn list(db: &DatabaseConnection) -> Result<Vec<Model>, Error> {
     Entity::find()
         .order_by_desc(Column::Date)
+        .all(db)
+        .await
+        .map_err(Error::Select)
+}
+
+/// The entry with this id, if there is one.
+pub async fn get(db: &DatabaseConnection, id: i32) -> Result<Option<Model>, Error> {
+    Entity::find_by_id(id).one(db).await.map_err(Error::Select)
+}
+
+/// Entries saved after the one with this id, oldest first.
+pub async fn after(db: &DatabaseConnection, id: i32) -> Result<Vec<Model>, Error> {
+    Entity::find()
+        .filter(Column::Id.gt(id))
+        .order_by_asc(Column::Id)
         .all(db)
         .await
         .map_err(Error::Select)

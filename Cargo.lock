@@ -1655,6 +1655,7 @@ dependencies = [
  "sea-orm",
  "sea-orm-migration",
  "tokio",
+ "tokio-stream",
  "topcoat",
 ]
 
@@ -2982,6 +2983,7 @@ dependencies = [
  "futures-core",
  "pin-project-lite",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
