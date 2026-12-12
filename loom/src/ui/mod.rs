@@ -1,6 +1,7 @@
 //! Web interface. This module maps to `/`.
 
 mod components;
+mod static_files;
 
 use std::collections::HashMap;
 
@@ -36,6 +37,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
         <html>
             <head>
                 <title>"Loom"</title>
+                <script src=(href!(static_files::htmx))></script>
             </head>
             <body>
                 <h1>"Loom"</h1>
