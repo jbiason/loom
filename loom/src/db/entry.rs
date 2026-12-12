@@ -20,7 +20,14 @@ pub struct Model {
 impl ActiveModelBehavior for ActiveModel {}
 
 /// Saves a new entry, dated now, and returns it as saved.
+///
+/// Content that is empty or only whitespace is rejected with
+/// `Error::EmptyEntry`. Otherwise it is stored as given.
 pub async fn add(db: &DatabaseConnection, content: &str) -> Result<Model, Error> {
+    if content.trim().is_empty() {
+        return Err(Error::EmptyEntry);
+    }
+
     ActiveModel {
         date: Set(DateTimeUtc::from(SystemTime::now())),
         content: Set(content.to_owned()),

@@ -59,7 +59,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
                     hx-swap="none"
                     hx-on:htmx:after-request="if (event.detail.successful) this.reset()"
                 >
-                    <textarea name="content"></textarea>
+                    <textarea name="content" required=""></textarea>
                     <button type="submit">"Add"</button>
                 </form>
                 timeline()
@@ -78,12 +78,12 @@ async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result
     let Some(content) = form.get("content") else {
         return Err(bad_request("missing `content` field").into());
     };
-    if content.trim().is_empty() {
-        return Err(bad_request("empty entry").into());
-    }
 
     let entry = match db::entry::add(database(cx), content).await {
         Ok(entry) => entry,
+        Err(error @ db::Error::EmptyEntry) => {
+            return Err(bad_request(error.to_string()).into());
+        }
         Err(error) => {
             eprintln!("Failed to save the entry: {error:?}");
             return Err(internal_server_error(Error::msg("failed to save the entry")).into());

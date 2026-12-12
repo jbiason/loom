@@ -11,16 +11,21 @@ use self::migrations::Migrator;
 use crate::data_dir;
 
 /// Errors from the database.
-#[derive(Debug)]
+///
+/// The messages don't include the database's own error, so they can be shown
+/// to users; it is available through `source()` for logging.
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// Couldn't connect to the database.
-    Connect(DbErr),
-    /// Couldn't apply the pending migrations.
-    Migrate(DbErr),
-    /// Couldn't save a new entry.
-    Insert(DbErr),
-    /// Couldn't load entries.
-    Select(DbErr),
+    #[error("failed to connect to the database")]
+    Connect(#[source] DbErr),
+    #[error("failed to apply the database migrations")]
+    Migrate(#[source] DbErr),
+    #[error("failed to save the entry")]
+    Insert(#[source] DbErr),
+    #[error("failed to load the entries")]
+    Select(#[source] DbErr),
+    #[error("the entry is empty")]
+    EmptyEntry,
 }
 
 /// URL of the default database: a SQLite file in Loom's data directory.
