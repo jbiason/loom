@@ -57,6 +57,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
                     method="post"
                     hx-post=(href!(add_entry))
                     hx-swap="none"
+                    hx-on:htmx:after-request="if (event.detail.successful) this.reset()"
                 >
                     <textarea name="content"></textarea>
                     <button type="submit">"Add"</button>
