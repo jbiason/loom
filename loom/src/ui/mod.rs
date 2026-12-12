@@ -137,38 +137,44 @@ async fn home(cx: &Cx) -> Result<impl View> {
         <html>
             <head>
                 <title>"Loom"</title>
+                <link rel="stylesheet" href=(href!(static_files::pico)) />
+                <link rel="stylesheet" href=(href!(static_files::loom)) />
                 <script src=(href!(static_files::htmx))></script>
                 <script src=(href!(static_files::sse))></script>
             </head>
             <body>
-                <h1>"Loom"</h1>
-                <form
-                    method="post"
-                    action=(href!(logout::logout))
-                    hx-post=(href!(logout::logout))
-                    hx-swap="none"
-                >
-                    <button type="submit">"Log out"</button>
-                </form>
-                <form
-                    method="post"
-                    hx-post=(href!(add_entry))
-                    hx-swap="none"
-                    hx-on:htmx:after-request="
-                        const error = this.querySelector('.error');
-                        if (event.detail.successful) {
-                            this.reset();
-                            error.textContent = '';
-                        } else {
-                            error.textContent = event.detail.xhr.responseText || 'Could not reach Loom.';
-                        }
-                    "
-                >
-                    <textarea name="content" required=""></textarea>
-                    <button type="submit">"Add"</button>
-                    <p class="error"></p>
-                </form>
-                timeline()
+                <header>
+                    <h1>"Loom"</h1>
+                    <form
+                        method="post"
+                        action=(href!(logout::logout))
+                        hx-post=(href!(logout::logout))
+                        hx-swap="none"
+                    >
+                        <button type="submit">"Log out"</button>
+                    </form>
+                </header>
+                <main>
+                    <form
+                        method="post"
+                        hx-post=(href!(add_entry))
+                        hx-swap="none"
+                        hx-on:htmx:after-request="
+                            const error = this.querySelector('.error');
+                            if (event.detail.successful) {
+                                this.reset();
+                                error.textContent = '';
+                            } else {
+                                error.textContent = event.detail.xhr.responseText || 'Could not reach Loom.';
+                            }
+                        "
+                    >
+                        <textarea name="content" required=""></textarea>
+                        <button type="submit">"Add"</button>
+                        <p class="error"></p>
+                    </form>
+                    timeline()
+                </main>
             </body>
         </html>
     })

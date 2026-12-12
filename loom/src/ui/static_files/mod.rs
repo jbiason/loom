@@ -7,7 +7,10 @@
 use topcoat::{
     Result,
     context::Cx,
-    router::{content::Js, route, segment},
+    router::{
+        content::{Css, Js},
+        route, segment,
+    },
 };
 
 segment!(rename: "static");
@@ -16,6 +19,11 @@ segment!(rename: "static");
 const HTMX: &str = include_str!("vendor/htmx.min.js");
 /// htmx's SSE extension 2.2.4 (`htmx-ext-sse`), from npm (Zero-Clause BSD).
 const SSE: &str = include_str!("vendor/sse.min.js");
+/// Pico CSS 2.1.1, the classless version, from npm (`@picocss/pico`, MIT; the
+/// license is in `vendor/pico-LICENSE.md`).
+const PICO: &str = include_str!("vendor/pico.classless.min.css");
+/// Loom's own styles, on top of Pico.
+const LOOM: &str = include_str!("vendor/loom.css");
 
 #[route(GET "./htmx.js")]
 pub(super) async fn htmx(cx: &Cx) -> Result<Js<&'static str>> {
@@ -25,4 +33,14 @@ pub(super) async fn htmx(cx: &Cx) -> Result<Js<&'static str>> {
 #[route(GET "./sse.js")]
 pub(super) async fn sse(cx: &Cx) -> Result<Js<&'static str>> {
     Ok(Js(SSE))
+}
+
+#[route(GET "./pico.css")]
+pub(super) async fn pico(cx: &Cx) -> Result<Css<&'static str>> {
+    Ok(Css(PICO))
+}
+
+#[route(GET "./loom.css")]
+pub(super) async fn loom(cx: &Cx) -> Result<Css<&'static str>> {
+    Ok(Css(LOOM))
 }
