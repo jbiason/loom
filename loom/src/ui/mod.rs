@@ -41,7 +41,12 @@ async fn home(cx: &Cx) -> Result<impl View> {
             </head>
             <body>
                 <h1>"Loom"</h1>
-                <form method="post">
+                <form
+                    method="post"
+                    hx-post=(href!(add_entry))
+                    hx-target="#timeline"
+                    hx-swap="outerHTML"
+                >
                     <textarea name="content"></textarea>
                     <button type="submit">"Add"</button>
                 </form>
