@@ -57,10 +57,19 @@ async fn home(cx: &Cx) -> Result<impl View> {
                     method="post"
                     hx-post=(href!(add_entry))
                     hx-swap="none"
-                    hx-on:htmx:after-request="if (event.detail.successful) this.reset()"
+                    hx-on:htmx:after-request="
+                        const error = this.querySelector('.error');
+                        if (event.detail.successful) {
+                            this.reset();
+                            error.textContent = '';
+                        } else {
+                            error.textContent = event.detail.xhr.responseText || 'Could not reach Loom.';
+                        }
+                    "
                 >
                     <textarea name="content" required=""></textarea>
                     <button type="submit">"Add"</button>
+                    <p class="error"></p>
                 </form>
                 timeline()
             </body>
@@ -81,8 +90,9 @@ async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result
 
     let entry = match db::entry::add(database(cx), content).await {
         Ok(entry) => entry,
+        // The message is shown on the page as is.
         Err(error @ db::Error::EmptyEntry) => {
-            return Err(bad_request(error.to_string()).into());
+            return (StatusCode::BAD_REQUEST, error.to_string()).into_response(cx);
         }
         Err(error) => {
             eprintln!("Failed to save the entry: {error:?}");
