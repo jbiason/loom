@@ -252,15 +252,25 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 async fn home(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <main>
-            <form
-                method="post"
-                hx-post=(href!(add_entry))
-                hx-swap="none"
-                hx-on:htmx:after-request="if (event.detail.successful) this.reset()"
-            >
-                <textarea name="content" required=""></textarea>
-                <button type="submit">"Add"</button>
-            </form>
+            // The button opens the popover below without any script; clicking
+            // outside it or pressing Esc closes it.
+            <button type="button" popovertarget="new-entry">"New entry"</button>
+            <div id="new-entry" popover="">
+                <form
+                    method="post"
+                    hx-post=(href!(add_entry))
+                    hx-swap="none"
+                    hx-on:htmx:after-request="
+                        if (event.detail.successful) {
+                            this.reset();
+                            this.closest('[popover]').hidePopover();
+                        }
+                    "
+                >
+                    <textarea name="content" required="" autofocus=""></textarea>
+                    <button type="submit">"Add"</button>
+                </form>
+            </div>
             timeline()
         </main>
     })

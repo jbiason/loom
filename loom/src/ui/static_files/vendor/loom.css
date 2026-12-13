@@ -101,3 +101,20 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
+
+/* The new entry popover: a card in the middle of the window (where browsers
+   put popovers by default). */
+#new-entry {
+  width: min(40rem, calc(100vw - 2rem));
+  padding: var(--pico-block-spacing-vertical) var(--pico-block-spacing-horizontal);
+  border: none;
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  color: var(--pico-color);
+  box-shadow: var(--pico-card-box-shadow);
+}
+
+/* Dims the page a little behind it. */
+#new-entry::backdrop {
+  background: rgb(0 0 0 / 0.25);
+}
