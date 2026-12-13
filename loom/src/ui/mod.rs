@@ -18,7 +18,7 @@ use topcoat::{
     router::{
         Body, HeaderName, HeaderValue, Next, Router, Slot, StatusCode,
         content::Form,
-        error::{bad_request, internal_server_error, see_other},
+        error::{bad_request, internal_server_error, see_other, unauthorized},
         header, href, layer, layout, module_router, page,
         request::{headers, uri},
         response::{IntoResponse, Response, response_headers},
@@ -60,12 +60,7 @@ async fn require_login(cx: &Cx, body: Body, next: Next<'_>) -> Result<Response> 
     if wants_page(cx) {
         see_other(href!(login::login).resolve(cx)).into_response(cx)
     } else {
-        // The message is shown on the page as is.
-        (
-            StatusCode::UNAUTHORIZED,
-            "You are logged out; reload the page to log in again.",
-        )
-            .into_response(cx)
+        Err(unauthorized().into())
     }
 }
 
@@ -135,10 +130,11 @@ fn database(cx: &Cx) -> &DatabaseConnection {
 pub struct Title(pub &'static str);
 
 /// The document around every page: the `<head>` with the metadata, styles
-/// and scripts, and the page's content as the `<body>`.
+/// and scripts, the top bar, and the page's content.
 #[layout(with(Title("Loom")))]
 async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     let Title(title) = context::<Title>(cx);
+    let logged_in = logged_in(cx).await?;
 
     Ok(view! {
         <!DOCTYPE html>
@@ -152,7 +148,32 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <script src=(href!(static_files::htmx))></script>
                 <script src=(href!(static_files::sse))></script>
             </head>
-            <body>(slot)</body>
+            <body>
+                <header>
+                    // Pico lays out a `<nav>` with two lists as a bar: the
+                    // first on the left, the second on the right.
+                    <nav>
+                        <ul>
+                            <li><strong>"Loom"</strong></li>
+                        </ul>
+                        if logged_in {
+                            <ul>
+                                <li>
+                                    <form
+                                        method="post"
+                                        action=(href!(logout::logout))
+                                        hx-post=(href!(logout::logout))
+                                        hx-swap="none"
+                                    >
+                                        <button type="submit">"Log out"</button>
+                                    </form>
+                                </li>
+                            </ul>
+                        }
+                    </nav>
+                </header>
+                (slot)
+            </body>
         </html>
     })
 }
@@ -160,17 +181,6 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 #[page]
 async fn home(cx: &Cx) -> Result<impl View> {
     Ok(view! {
-        <header>
-            <h1>"Loom"</h1>
-            <form
-                method="post"
-                action=(href!(logout::logout))
-                hx-post=(href!(logout::logout))
-                hx-swap="none"
-            >
-                <button type="submit">"Log out"</button>
-            </form>
-        </header>
         <main>
             <form
                 method="post"
@@ -208,9 +218,8 @@ async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result
 
     let entry = match db::entry::add(database(cx), content).await {
         Ok(entry) => entry,
-        // The message is shown on the page as is.
         Err(error @ db::Error::EmptyEntry) => {
-            return (StatusCode::BAD_REQUEST, error.to_string()).into_response(cx);
+            return Err(bad_request(error.to_string()).into());
         }
         Err(error) => {
             eprintln!("Failed to save the entry: {error:?}");

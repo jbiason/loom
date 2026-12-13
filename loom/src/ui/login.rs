@@ -6,11 +6,10 @@ use topcoat::{
     Error, Result,
     context::{Cx, context},
     router::{
-        StatusCode,
         content::Form,
-        error::internal_server_error,
+        error::{internal_server_error, unauthorized},
         href, page,
-        response::{IntoResponse, Response},
+        response::Response,
         route,
     },
     session,
@@ -24,7 +23,7 @@ use crate::config::Account;
 pub(super) async fn login(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <main>
-            <h1>"Loom"</h1>
+            <h1>"Log in"</h1>
             <form
                 method="post"
                 action=(href!(log_in))
@@ -74,8 +73,7 @@ async fn log_in(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result<Re
         }
     };
     if !password_matches || username != account.username {
-        // The message is shown on the page as is.
-        return (StatusCode::UNAUTHORIZED, "Wrong username or password.").into_response(cx);
+        return Err(unauthorized().into());
     }
 
     let session = session::start(cx).await?;

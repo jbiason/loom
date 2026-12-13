@@ -1,1 +1,16 @@
 /* Loom's own styles, on top of Pico CSS. */
+
+/* Top bar: the app's name on the left. */
+body > header nav strong {
+  font-size: 1.25rem;
+  font-style: italic;
+}
+
+/* Top bar: the logout button, smaller than Pico's buttons so it doesn't
+   tower over the name. The `[type=submit]` is needed to override Pico, whose
+   button styles also match submit buttons as `[type=submit]`, which takes
+   precedence over a selector of element names alone. */
+body > header nav button[type="submit"] {
+  font-size: 0.875rem;
+  padding: 0.25rem 0.75rem;
+}
