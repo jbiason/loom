@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use sea_orm::{ActiveValue::Set, QueryOrder, entity::prelude::*};
 
-use super::Error;
+use super::{Error, thread};
 
 #[sea_orm::model]
 #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
@@ -22,18 +22,24 @@ pub struct Model {
 
 impl ActiveModelBehavior for ActiveModel {}
 
-/// Saves a new entry, dated now, and returns it as saved.
+/// Saves a new entry in the thread `thread_id`, dated now, and returns it as
+/// saved.
 ///
 /// Content that is empty or only whitespace is rejected with
-/// `Error::EmptyEntry`. Otherwise it is stored as given.
-pub async fn add(db: &DatabaseConnection, content: &str) -> Result<Model, Error> {
+/// `Error::EmptyEntry`, and a thread that doesn't exist with
+/// `Error::ThreadNotFound`. Otherwise the content is stored as given.
+pub async fn add(db: &DatabaseConnection, content: &str, thread_id: i32) -> Result<Model, Error> {
     if content.trim().is_empty() {
         return Err(Error::EmptyEntry);
+    }
+    if thread::get(db, thread_id).await?.is_none() {
+        return Err(Error::ThreadNotFound);
     }
 
     ActiveModel {
         date: Set(DateTimeUtc::from(SystemTime::now())),
         content: Set(content.to_owned()),
+        thread_id: Set(thread_id),
         ..Default::default()
     }
     .insert(db)

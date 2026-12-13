@@ -27,6 +27,24 @@ pub enum Error {
     Select(#[source] DbErr),
     #[error("the entry is empty")]
     EmptyEntry,
+    #[error("failed to save the thread")]
+    SaveThread(#[source] DbErr),
+    #[error("failed to load the threads")]
+    LoadThreads(#[source] DbErr),
+    #[error("failed to delete the thread")]
+    DeleteThread(#[source] DbErr),
+    #[error("the thread doesn't exist")]
+    ThreadNotFound,
+    #[error("the thread name is empty")]
+    EmptyThreadName,
+    #[error("there is already a thread named {0:?}")]
+    DuplicateThreadName(String),
+    #[error("{0:?} is not a color like #1e88e5")]
+    InvalidColor(String),
+    #[error("the last thread can't be deleted")]
+    LastThread,
+    #[error("entries can't be moved to the thread being deleted")]
+    MoveToSameThread,
 }
 
 /// URL of the default database: a SQLite file in Loom's data directory.

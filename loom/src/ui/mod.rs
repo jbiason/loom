@@ -297,10 +297,13 @@ async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result
     let Some(content) = form.get("content") else {
         return Err(bad_request("missing `content` field").into());
     };
+    let Some(thread) = form.get("thread").and_then(|id| id.parse().ok()) else {
+        return Err(bad_request("missing or invalid `thread` field").into());
+    };
 
-    let entry = match db::entry::add(database(cx), content).await {
+    let entry = match db::entry::add(database(cx), content, thread).await {
         Ok(entry) => entry,
-        Err(error @ db::Error::EmptyEntry) => {
+        Err(error @ (db::Error::EmptyEntry | db::Error::ThreadNotFound)) => {
             return Err(bad_request(error.to_string()).into());
         }
         Err(error) => {
