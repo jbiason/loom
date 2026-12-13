@@ -15,6 +15,9 @@ pub struct Model {
     /// When the entry happened, in UTC.
     pub date: DateTimeUtc,
     pub content: String,
+    pub thread_id: i32,
+    #[sea_orm(belongs_to, from = "thread_id", to = "id")]
+    pub thread: BelongsTo<super::thread::Entity>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

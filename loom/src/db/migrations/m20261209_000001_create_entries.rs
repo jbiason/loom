@@ -1,4 +1,5 @@
-//! Creates the `entries` table.
+//! Creates the `threads` table, with the "Journal" thread, and the `entries`
+//! table, where every entry belongs to a thread.
 
 use sea_orm_migration::{prelude::*, schema::*};
 
@@ -16,10 +17,45 @@ impl MigrationTrait for Migration {
         manager
             .create_table(
                 Table::create()
+                    .table("threads")
+                    .col(pk_auto("id"))
+                    // Unique as typed; Loom also rejects names that differ
+                    // only in case or surrounding spaces.
+                    .col(string_uniq("name"))
+                    // As `#rrggbb`.
+                    .col(string("color"))
+                    .to_owned(),
+            )
+            .await?;
+
+        // Loom starts with a single thread.
+        manager
+            .exec_stmt(
+                Query::insert()
+                    .into_table("threads")
+                    .columns(["name", "color"])
+                    .values_panic(["Journal".into(), "#1e88e5".into()])
+                    .to_owned(),
+            )
+            .await?;
+
+        manager
+            .create_table(
+                Table::create()
                     .table("entries")
                     .col(pk_auto("id"))
                     .col(timestamp_with_time_zone("date"))
                     .col(text("content"))
+                    .col(integer("thread_id"))
+                    // A thread can't be deleted while entries use it: Loom
+                    // moves or deletes them first.
+                    .foreign_key(
+                        ForeignKey::create()
+                            .name("fk_entries_thread")
+                            .from("entries", "thread_id")
+                            .to("threads", "id")
+                            .on_delete(ForeignKeyAction::Restrict),
+                    )
                     .to_owned(),
             )
             .await
@@ -28,6 +64,9 @@ impl MigrationTrait for Migration {
     async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
             .drop_table(Table::drop().table("entries").to_owned())
+            .await?;
+        manager
+            .drop_table(Table::drop().table("threads").to_owned())
             .await
     }
 }

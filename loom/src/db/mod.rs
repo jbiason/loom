@@ -3,6 +3,7 @@
 
 pub mod entry;
 pub mod migrations;
+pub mod thread;
 
 use sea_orm::{Database, DatabaseConnection, DbErr};
 use sea_orm_migration::MigratorTrait;
