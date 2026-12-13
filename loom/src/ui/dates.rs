@@ -6,19 +6,20 @@ use chrono_tz::Tz;
 use crate::config::{self, DisplayConfig};
 
 /// Turns stored dates (in UTC) into the text shown on the page, in the
-/// configured timezone and format.
+/// configured timezone and formats.
 ///
 /// Built once at startup and shared by every request through the router's
 /// context.
 pub struct DateFormatter {
     timezone: Tz,
-    format: String,
+    date_format: String,
+    time_format: String,
 }
 
 impl TryFrom<DisplayConfig> for DateFormatter {
     type Error = config::Error;
 
-    /// Checks the timezone and the format. The format is checked here
+    /// Checks the timezone and the formats. The formats are checked here
     /// because chrono only finds unknown codes (like `%Q`) when writing a
     /// date, and then panics.
     fn try_from(display: DisplayConfig) -> Result<Self, Self::Error> {
@@ -27,12 +28,21 @@ impl TryFrom<DisplayConfig> for DateFormatter {
             .parse()
             .map_err(|_| config::Error::InvalidTimezone(display.timezone))?;
 
-        let format = display.date_format;
-        if StrftimeItems::new(&format).parse().is_err() {
-            return Err(config::Error::InvalidDateFormat(format));
+        let date_format = display.date_format;
+        if StrftimeItems::new(&date_format).parse().is_err() {
+            return Err(config::Error::InvalidDateFormat(date_format));
         }
 
-        Ok(Self { timezone, format })
+        let time_format = display.time_format;
+        if StrftimeItems::new(&time_format).parse().is_err() {
+            return Err(config::Error::InvalidTimeFormat(time_format));
+        }
+
+        Ok(Self {
+            timezone,
+            date_format,
+            time_format,
+        })
     }
 }
 
@@ -40,7 +50,14 @@ impl DateFormatter {
     /// The day `date` falls on, e.g. "Sun, 13 Dec 2026".
     pub fn day(&self, date: &DateTime<Utc>) -> String {
         date.with_timezone(&self.timezone)
-            .format(&self.format)
+            .format(&self.date_format)
+            .to_string()
+    }
+
+    /// The time of day of `date`, e.g. "22:30".
+    pub fn time(&self, date: &DateTime<Utc>) -> String {
+        date.with_timezone(&self.timezone)
+            .format(&self.time_format)
             .to_string()
     }
 }

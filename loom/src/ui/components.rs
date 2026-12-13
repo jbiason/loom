@@ -1,5 +1,6 @@
 //! Reusable pieces of the web interface.
 
+use chrono::{DateTime, SecondsFormat, Utc};
 use topcoat::{
     Error, Result,
     context::{Cx, context},
@@ -60,7 +61,7 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
                 day(
                     date: date,
                     for item in entries {
-                        entry(content: &item.content)
+                        entry(content: &item.content, date: &item.date)
                     }
                 )
             }
@@ -68,12 +69,19 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
     })
 }
 
-/// A single journal entry.
+/// A single journal entry: its text, then a line with its time (later also
+/// its thread).
 #[component]
-pub async fn entry(cx: &Cx, content: &str) -> Result<impl View> {
+pub async fn entry(cx: &Cx, content: &str, date: &DateTime<Utc>) -> Result<impl View> {
+    let time = context::<DateFormatter>(cx).time(date);
+    // The exact moment, for screen readers and scripts.
+    let moment = date.to_rfc3339_opts(SecondsFormat::Secs, true);
     Ok(view! {
         <article class="entry">
-            (content)
+            <div class="entry-content">(content)</div>
+            <div class="entry-meta">
+                <time datetime=(moment)>(time)</time>
+            </div>
         </article>
     })
 }

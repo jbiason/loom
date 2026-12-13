@@ -113,6 +113,23 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   /* Indented on both sides, so the day's date band is wider than its cards
      and they read as belonging to it. */
   margin: 0 calc(var(--pico-block-spacing-horizontal) / 2) 0.75rem;
+}
+
+/* The card's bottom line: the time on the left (later the thread on the
+   right), smaller and fainter than the text. */
+.entry-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  /* Indented on both sides, like the cards under the date band, so the
+     line reads as belonging to the text instead of lining up with it. */
+  margin: 0.25rem calc(var(--pico-block-spacing-horizontal) / 2) 0;
+  font-size: 0.875rem;
+  color: var(--pico-muted-color);
+}
+
+.entry-content {
   /* Keeps the line breaks as typed, until entries are Markdown. */
   white-space: pre-wrap;
 }

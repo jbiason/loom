@@ -134,7 +134,11 @@ impl Progress {
             self.last_date = Some(date);
         }
 
-        let html = render(cx, view! { entry(content: &entry.content) }).await;
+        let html = render(
+            cx,
+            view! { entry(content: &entry.content, date: &entry.date) },
+        )
+        .await;
         sender
             .send(html.map(|html| {
                 Event::new()

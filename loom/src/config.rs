@@ -37,6 +37,8 @@ pub enum Error {
     InvalidTimezone(String),
     #[error("invalid date format in the configuration file: {0:?}")]
     InvalidDateFormat(String),
+    #[error("invalid time format in the configuration file: {0:?}")]
+    InvalidTimeFormat(String),
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -70,20 +72,28 @@ pub struct DisplayConfig {
     /// `"%A, %-d %B %Y"`. Not asked on the first run, which writes the
     /// default, `DEFAULT_DATE_FORMAT`.
     pub date_format: String,
+    /// How times are written, in the same codes, e.g. `"%-I:%M %p"` for
+    /// "10:30 PM". Not asked on the first run, which writes the default,
+    /// `DEFAULT_TIME_FORMAT`.
+    pub time_format: String,
 }
 
 impl Default for DisplayConfig {
-    /// The system's timezone and `DEFAULT_DATE_FORMAT`.
+    /// The system's timezone, `DEFAULT_DATE_FORMAT` and `DEFAULT_TIME_FORMAT`.
     fn default() -> Self {
         Self {
             timezone: system_timezone().name().to_owned(),
             date_format: DEFAULT_DATE_FORMAT.to_owned(),
+            time_format: DEFAULT_TIME_FORMAT.to_owned(),
         }
     }
 }
 
 /// The date format when none is set: e.g. "Sun, 13 Dec 2026".
 pub const DEFAULT_DATE_FORMAT: &str = "%a, %-d %b %Y";
+
+/// The time format when none is set: e.g. "22:30".
+pub const DEFAULT_TIME_FORMAT: &str = "%H:%M";
 
 impl AccountConfig {
     /// An account with the password hashed with a random salt.
