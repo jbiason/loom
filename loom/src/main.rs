@@ -7,11 +7,13 @@ use std::{
     io::{self, Write},
     path::PathBuf,
     process,
+    time::Duration,
 };
 
 use clap::Parser;
 use etcetera::base_strategy::{BaseStrategy, Xdg};
 use tokio::net::TcpListener;
+use topcoat::router::RouterService;
 
 use crate::{
     cli::Cli,
@@ -54,7 +56,12 @@ async fn main() -> std::io::Result<()> {
     };
     println!("Loom listening on http://{}", cli.server_addr);
 
-    topcoat::serve(listener, ui::router(db, config.account)).await
+    // On Ctrl+C, open requests get 2 seconds to finish (instead of TopCoat's
+    // 30). Event streams never finish on their own, so they are cut then;
+    // browsers reconnect them when Loom is back.
+    let service =
+        RouterService::new(ui::router(db, config.account)).shutdown_timeout(Duration::from_secs(2));
+    topcoat::serve(listener, service).await
 }
 
 /// Asks for the account in the terminal and creates the configuration file.
