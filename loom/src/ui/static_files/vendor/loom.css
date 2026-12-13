@@ -154,9 +154,10 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   font-weight: 600;
 }
 
-/* The new entry popover: a card in the middle of the window (where browsers
-   put popovers by default). */
-#new-entry {
+/* The popovers (new entry, threads): a card in the middle of the window
+   (where browsers put popovers by default). */
+#new-entry,
+#threads {
   width: min(40rem, calc(100vw - 2rem));
   padding: var(--pico-block-spacing-vertical) var(--pico-block-spacing-horizontal);
   border: none;
@@ -166,7 +167,133 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   box-shadow: var(--pico-card-box-shadow);
 }
 
-/* Dims the page a little behind it. */
-#new-entry::backdrop {
+/* Dims the page a little behind them. */
+#new-entry::backdrop,
+#threads::backdrop {
   background: rgb(0 0 0 / 0.25);
+}
+
+/* Threads popover: one row per thread (swatch, name, buttons), and the form
+   for a new one below. The rows' edit and delete forms, and the new thread
+   form, are laid out as lines too. */
+#threads h3 {
+  margin-bottom: 1rem;
+}
+
+#thread-list {
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+#thread-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.5rem 0;
+  list-style: none;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+
+#thread-list li .name {
+  flex: 1;
+}
+
+/* The thread's color. The color input in the forms looks the same (see
+   below), so it doesn't change size when a row is edited. */
+.swatch {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: calc(var(--pico-border-radius) * 0.5);
+}
+
+/* A form on one line: the edit form in a row, the new thread form, and the
+   delete form's choices. */
+#threads form {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+#threads form :is(input, select, button) {
+  margin: 0;
+}
+
+#threads form input:not([type="color"]),
+#threads form select {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Inputs and selects as compact as the popover's buttons, so a line's items
+   are all the same height, and an edit form is no taller than the row it
+   replaces. Only the vertical padding changes; Pico's horizontal one leaves
+   room for the select's arrow. */
+#threads form :is(input, select) {
+  height: auto;
+  padding-block: 0.25rem;
+  font-size: 0.875rem;
+}
+
+/* The color input: just the color, the size of a row's swatch (Pico draws
+   it as a box with the color inside). Its inner swatch keeps Pico's rounded
+   corners. */
+#threads input[type="color"] {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+/* The delete form: the question on its own line, the choices below. */
+#thread-list li.deleting p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+#thread-list li.deleting form {
+  flex: none;
+}
+
+/* A callout in a row (e.g. a duplicate name while editing) takes a line of
+   its own, above the form. */
+#thread-list li .callout {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* The popover's buttons, smaller than Pico's, like the top bar's. They are
+   picked by where they are (in a row or a form), so the callouts' close
+   button keeps its own look. */
+#thread-list li > button,
+#threads form button {
+  font-size: 0.875rem;
+  padding: 0.25rem 0.75rem;
+  margin: 0;
+  /* Their own width: Pico makes submit buttons `width: 100%`, which in a
+     line would take the whole space and squeeze the name input. */
+  flex: none;
+  width: auto;
+}
+
+/* The secondary actions (Edit, Delete, Cancel) as outlines, like "Log out";
+   Add, Save and the delete choices stay filled. */
+#thread-list li > button[type="button"],
+#threads form button[type="button"] {
+  --pico-background-color: transparent;
+  --pico-border-color: var(--pico-secondary);
+  --pico-color: var(--pico-secondary);
+}
+
+#thread-list li > button[type="button"]:is(:hover, :active, :focus),
+#threads form button[type="button"]:is(:hover, :active, :focus) {
+  --pico-background-color: transparent;
+  --pico-border-color: var(--pico-secondary-hover);
+  --pico-color: var(--pico-secondary-hover);
 }

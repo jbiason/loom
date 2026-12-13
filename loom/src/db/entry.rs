@@ -73,3 +73,12 @@ pub async fn after(db: &DatabaseConnection, id: i32) -> Result<Vec<Model>, Error
         .await
         .map_err(Error::LoadEntries)
 }
+
+/// How many entries the thread `thread_id` has.
+pub async fn count_in_thread(db: &DatabaseConnection, thread_id: i32) -> Result<u64, Error> {
+    Entity::find()
+        .filter(Column::ThreadId.eq(thread_id))
+        .count(db)
+        .await
+        .map_err(Error::LoadEntries)
+}

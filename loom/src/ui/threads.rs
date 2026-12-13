@@ -1,5 +1,8 @@
 //! Managing threads: the list in the threads popover, and the requests that
-//! change it. This module maps to `/threads`.
+//! change it. This module maps to `/threads`; `thread_id` handles a single
+//! thread.
+
+mod thread_id;
 
 use std::collections::HashMap;
 
@@ -9,6 +12,7 @@ use topcoat::{
     router::{
         content::{Form, Html},
         error::{bad_request, internal_server_error},
+        href,
         response::{IntoResponse, Response},
         route,
     },
@@ -18,22 +22,46 @@ use topcoat::{
 use super::{database, render};
 use crate::db;
 
-/// The threads, each with its color and name. Replaced as a whole whenever a
-/// thread changes (see `add_thread`).
+/// The threads, each with its color and name. Replaced as a whole when a
+/// thread is added (see `add_thread`); a single row is replaced when it's
+/// edited.
 #[component]
 pub async fn thread_list(cx: &Cx, threads: &[db::thread::Model]) -> Result<impl View> {
     Ok(view! {
         <ul id="thread-list">
             for thread in threads {
-                <li>
-                    <span
-                        class="swatch"
-                        style=(format!("background: {}", thread.color))
-                    ></span>
-                    (&thread.name)
-                </li>
+                thread_row(thread: thread)
             }
         </ul>
+    })
+}
+
+/// A thread in the list: its color, its name, and the buttons that swap the
+/// row for the edit form (see `thread_id::edit`) or the delete form (see
+/// `thread_id::delete`).
+#[component]
+pub async fn thread_row(cx: &Cx, thread: &db::thread::Model) -> Result<impl View> {
+    Ok(view! {
+        <li>
+            <span class="swatch" style=(format!("background: {}", thread.color))></span>
+            <span class="name">(&thread.name)</span>
+            <button
+                type="button"
+                hx-get=(href!(thread_id::edit::edit_thread, thread_id: thread.id))
+                hx-target="closest li"
+                hx-swap="outerHTML"
+            >
+                "Edit"
+            </button>
+            <button
+                type="button"
+                hx-get=(href!(thread_id::delete::delete_form, thread_id: thread.id))
+                hx-target="closest li"
+                hx-swap="outerHTML"
+            >
+                "Delete"
+            </button>
+        </li>
     })
 }
 
