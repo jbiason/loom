@@ -130,6 +130,21 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   color: var(--pico-muted-color);
 }
 
+/* The card's thread: a label with its name, tinted with its color (set on
+   the element as `--thread-color`) and bordered in the full color. The text
+   keeps the page's color, so it's readable whatever color was picked. */
+.entry-meta .thread {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--thread-color);
+  border-radius: var(--pico-border-radius);
+  background: color-mix(in srgb, var(--thread-color) 20%, var(--pico-card-background-color));
+  color: var(--pico-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
 .entry-content {
   /* Keeps the line breaks as typed, until entries are Markdown. */
   white-space: pre-wrap;

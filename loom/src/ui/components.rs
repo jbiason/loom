@@ -69,8 +69,8 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
     })
 }
 
-/// A single journal entry: its text, then a line with its time (later also
-/// its thread).
+/// A single journal entry: its text, then a line with its time on the left
+/// and its thread, as a label in the thread's color, on the right.
 #[component]
 pub async fn entry(
     cx: &Cx,
@@ -86,6 +86,9 @@ pub async fn entry(
             <div class="entry-content">(content)</div>
             <div class="entry-meta">
                 <time datetime=(moment)>(time)</time>
+                <span class="thread" style=(format!("--thread-color: {}", thread.color))>
+                    (&thread.name)
+                </span>
             </div>
         </article>
     })
