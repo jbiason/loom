@@ -1,9 +1,12 @@
 //! How dates are shown in the web interface.
 
-use chrono::{DateTime, Utc, format::StrftimeItems};
+use chrono::{DateTime, NaiveDateTime, TimeZone, Utc, format::StrftimeItems};
 use chrono_tz::Tz;
 
 use crate::config::{self, DisplayConfig};
+
+/// The format of a `datetime-local` input's value, without seconds.
+const INPUT_FORMAT: &str = "%Y-%m-%dT%H:%M";
 
 /// Turns stored dates (in UTC) into the text shown on the page, in the
 /// configured timezone and formats.
@@ -52,6 +55,26 @@ impl DateFormatter {
         date.with_timezone(&self.timezone)
             .format(&self.date_format)
             .to_string()
+    }
+
+    /// `date` as the value of a `datetime-local` input, in the configured
+    /// timezone, e.g. "2026-12-13T22:30" (the input has no seconds).
+    pub fn input_value(&self, date: &DateTime<Utc>) -> String {
+        date.with_timezone(&self.timezone)
+            .format(INPUT_FORMAT)
+            .to_string()
+    }
+
+    /// Reads the value of a `datetime-local` input, as a time in the
+    /// configured timezone, back to UTC.
+    ///
+    /// `None` if it isn't a valid date and time, or if that time doesn't exist
+    /// in the timezone (skipped when the clocks move forward). A time that
+    /// happens twice (when they move back) is taken as the first one.
+    pub fn from_input(&self, value: &str) -> Option<DateTime<Utc>> {
+        let local = NaiveDateTime::parse_from_str(value, INPUT_FORMAT).ok()?;
+        let date = self.timezone.from_local_datetime(&local).earliest()?;
+        Some(date.with_timezone(&Utc))
     }
 
     /// The time of day of `date`, e.g. "22:30".

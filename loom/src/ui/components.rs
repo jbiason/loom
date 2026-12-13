@@ -8,7 +8,7 @@ use topcoat::{
     view::{Child, View, component, view},
 };
 
-use super::{database, dates::DateFormatter};
+use super::{database, dates::DateFormatter, entries::entry_id};
 use crate::db;
 
 /// All entries, grouped by day, newest first.
@@ -61,7 +61,12 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
                 day(
                     date: date,
                     for (item, thread) in entries {
-                        entry(content: &item.content, date: &item.date, thread: thread)
+                        entry(
+                            id: item.id,
+                            content: &item.content,
+                            date: &item.date,
+                            thread: thread,
+                        )
                     }
                 )
             }
@@ -71,9 +76,13 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
 
 /// A single journal entry: its text, then a line with its time on the left
 /// and its thread, as a label in the thread's color, on the right.
+///
+/// Clicking it (unless text is being selected), or pressing Enter on it,
+/// loads its edit form into the `#edit-entry` panel and opens the panel.
 #[component]
 pub async fn entry(
     cx: &Cx,
+    id: i32,
     content: &str,
     date: &DateTime<Utc>,
     thread: &db::thread::Model,
@@ -82,7 +91,18 @@ pub async fn entry(
     // The exact moment, for screen readers and scripts.
     let moment = date.to_rfc3339_opts(SecondsFormat::Secs, true);
     Ok(view! {
-        <article class="entry">
+        <article
+            class="entry"
+            tabindex="0"
+            hx-get=(href!(entry_id::edit::edit_entry, entry_id: id))
+            hx-trigger="click[!window.getSelection().toString()], keyup[key=='Enter']"
+            hx-target="#edit-entry"
+            hx-on:htmx:after-request="
+                if (event.detail.successful) {
+                    document.getElementById('edit-entry').showPopover();
+                }
+            "
+        >
             <div class="entry-content">(content)</div>
             <div class="entry-meta">
                 <time datetime=(moment)>(time)</time>

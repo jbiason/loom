@@ -137,7 +137,9 @@ impl Progress {
 
         let html = render(
             cx,
-            view! { entry(content: &entry.content, date: &entry.date, thread: &thread) },
+            view! {
+                entry(id: entry.id, content: &entry.content, date: &entry.date, thread: &thread)
+            },
         )
         .await;
         sender

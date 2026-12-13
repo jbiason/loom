@@ -2,6 +2,7 @@
 
 mod components;
 pub mod dates;
+mod entries;
 mod events;
 mod login;
 mod logout;
@@ -326,6 +327,9 @@ async fn home(cx: &Cx) -> Result<impl View> {
                 </form>
             </div>
             // Opened by the "Threads" button in the top bar.
+            // Filled by the server with an entry's edit form when its card is
+            // clicked (see `components::entry`).
+            <div id="edit-entry" class="side-panel left" popover=""></div>
             // A tab on the window's right edge that opens the threads panel.
             <button
                 type="button"

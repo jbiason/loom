@@ -27,6 +27,10 @@ pub enum Error {
     LoadEntries(#[source] DbErr),
     #[error("the entry is empty")]
     EmptyEntry,
+    #[error("failed to delete the entry")]
+    DeleteEntry(#[source] DbErr),
+    #[error("the entry doesn't exist")]
+    EntryNotFound,
     #[error("failed to save the thread")]
     SaveThread(#[source] DbErr),
     #[error("failed to load the threads")]

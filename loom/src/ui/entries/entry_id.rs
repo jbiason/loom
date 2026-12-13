@@ -1,0 +1,85 @@
+//! A single entry. This module maps to `/entries/{entry_id}`; `edit` serves
+//! its edit form.
+
+pub(in crate::ui) mod edit;
+
+use std::collections::HashMap;
+
+use topcoat::{
+    Error, Result,
+    context::{Cx, context},
+    router::{
+        HeaderName, HeaderValue, StatusCode,
+        content::Form,
+        error::{bad_request, internal_server_error, not_found},
+        module_param,
+        response::{IntoResponse, Response, response_headers},
+        route,
+    },
+};
+
+use crate::{
+    db,
+    ui::{database, dates::DateFormatter},
+};
+
+module_param!(pub entry_id: i32 else bad_request);
+
+/// Saves the edit form: the entry's date, thread and content.
+///
+/// The entry may now belong to another day or thread, so the page is
+/// reloaded (`HX-Refresh`) instead of updating its parts.
+#[route(POST)]
+pub(in crate::ui) async fn update_entry(
+    cx: &Cx,
+    Form(form): Form<HashMap<String, String>>,
+) -> Result<Response> {
+    let id = *entry_id(cx)?;
+    let (Some(content), Some(thread), Some(date)) =
+        (form.get("content"), form.get("thread"), form.get("date"))
+    else {
+        return Err(bad_request("missing `content`, `thread` or `date` field").into());
+    };
+    let Ok(thread) = thread.parse() else {
+        return Err(bad_request("invalid `thread` field").into());
+    };
+
+    let entry = match db::entry::get(database(cx), id).await {
+        Ok(Some(entry)) => entry,
+        Ok(None) => return Err(not_found().into()),
+        Err(error) => {
+            eprintln!("Failed to load the entry: {error:?}");
+            return Err(internal_server_error(Error::msg("failed to load the entry")).into());
+        }
+    };
+    // The input has no seconds: if the date wasn't changed, the stored one
+    // (with its seconds) is kept, so entries saved in the same minute stay in
+    // order.
+    let dates = context::<DateFormatter>(cx);
+    let date = if *date == dates.input_value(&entry.date) {
+        entry.date
+    } else {
+        match dates.from_input(date) {
+            Some(date) => date,
+            None => return Err(bad_request("invalid date or time").into()),
+        }
+    };
+
+    match db::entry::update(database(cx), id, content, thread, date).await {
+        Ok(_) => {}
+        Err(db::Error::EntryNotFound) => return Err(not_found().into()),
+        Err(error @ (db::Error::EmptyEntry | db::Error::ThreadNotFound)) => {
+            return Err(bad_request(error.to_string()).into());
+        }
+        Err(error) => {
+            eprintln!("Failed to save the entry: {error:?}");
+            return Err(internal_server_error(Error::msg("failed to save the entry")).into());
+        }
+    }
+
+    response_headers(cx).append(
+        HeaderName::from_static("hx-refresh"),
+        HeaderValue::from_static("true"),
+    );
+    StatusCode::NO_CONTENT.into_response(cx)
+}
