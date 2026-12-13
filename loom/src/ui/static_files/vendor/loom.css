@@ -33,6 +33,15 @@ body > header nav button[type="submit"] {
   gap: 1rem;
   margin: 0;
   border-left: 0.25rem solid var(--pico-del-color);
+  /* Fades out during the last half second before the `toast` component
+     removes itself, 5 seconds after it appears. */
+  animation: fade-out 0.5s ease-in 4.5s forwards;
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
 }
 
 #toasts article p {
