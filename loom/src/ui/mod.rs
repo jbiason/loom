@@ -29,7 +29,7 @@ use topcoat::{
 };
 
 use self::{
-    components::{timeline, toast},
+    components::{callout, timeline},
     events::NewEntries,
     session_cookie::CookieTokenStore,
     sessions::Sessions,
@@ -46,7 +46,7 @@ pub fn router(db: DatabaseConnection, account: Account) -> Router {
         .with(NewEntries(new_entries))
         .with(Sessions::default())
         .with(SessionTokenStore::new(CookieTokenStore))
-        .layer(LayerFn::new(None::<&str>, turn_errors_into_toasts))
+        .layer(LayerFn::new(None::<&str>, turn_errors_into_callouts))
         .build()
 }
 
@@ -124,14 +124,14 @@ fn navigate(cx: &Cx, url: String) -> Result<Response> {
     }
 }
 
-/// Turns the error of a failed htmx request into a toast (see
+/// Turns the error of a failed htmx request into a callout (see
 /// `error_response`), whether it came from our handlers or from TopCoat
 /// itself. Other requests get TopCoat's own error responses.
 ///
 /// It is registered by hand in `router`, for every request, since TopCoat
 /// allows only one `#[layer]` per path and `require_login` is `/`'s. A layer
 /// registered this way takes a plain function, so it returns its future boxed.
-fn turn_errors_into_toasts<'a>(cx: &'a Cx, body: Body, next: Next<'a>) -> LayerFuture<'a> {
+fn turn_errors_into_callouts<'a>(cx: &'a Cx, body: Body, next: Next<'a>) -> LayerFuture<'a> {
     Box::pin(async move {
         let error = match next.run(cx, body).await {
             Err(error) if headers(cx).contains_key("hx-request") => error,
@@ -162,37 +162,25 @@ fn turn_errors_into_toasts<'a>(cx: &'a Cx, body: Body, next: Next<'a>) -> LayerF
     })
 }
 
-/// An error response showing `message` to the user: htmx adds the rendered
-/// `toast` to the page's toasts, as told by the `HX-Retarget` and
-/// `HX-Reswap` headers (see `HTMX_CONFIG` for why htmx uses an error's
-/// content at all).
+/// An error response showing `message` to the user as a rendered `callout`.
+/// Where it appears is the page's decision (see `HTMX_CONFIG`).
 async fn error_response(cx: &Cx, status: StatusCode, message: &str) -> Result<Response> {
-    let headers = response_headers(cx);
-    headers.append(
-        HeaderName::from_static("hx-retarget"),
-        HeaderValue::from_static("#toasts"),
-    );
-    headers.append(
-        HeaderName::from_static("hx-reswap"),
-        HeaderValue::from_static("beforeend"),
-    );
     (
         status,
-        Html(render(cx, view! { toast(message: message) }).await?),
+        Html(render(cx, view! { callout(message: message) }).await?),
     )
         .into_response(cx)
 }
 
 /// htmx's settings: its default `responseHandling`, except that the content
-/// of error responses (`4xx`/`5xx`) is used too, so the toasts from
-/// `error_response` show. They still count as errors, so e.g. the entry form
-/// doesn't clear its text. Plain error responses aren't shown anywhere, since
-/// the forms use `hx-swap="none"`; only `error_response` sets a target.
-const HTMX_CONFIG: &str = r#"{"responseHandling": [
+/// of error responses (`4xx`/`5xx`) is shown too, added to the end of the
+/// page's `#messages` (below the top bar), whatever the request's own target.
+/// They still count as errors, so e.g. the entry form doesn't clear its text.
+const HTMX_CONFIG: &str = r##"{"responseHandling": [
     {"code": "204", "swap": false},
     {"code": "[23]..", "swap": true},
-    {"code": "[45]..", "swap": true, "error": true}
-]}"#;
+    {"code": "[45]..", "swap": true, "error": true, "target": "#messages", "swapOverride": "beforeend"}
+]}"##;
 
 /// Renders a view to HTML.
 async fn render(cx: &Cx, view: impl View) -> Result<String> {
@@ -251,10 +239,10 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                             </ul>
                         }
                     </nav>
+                    // Messages for failed requests (see `HTMX_CONFIG`).
+                    <div id="messages" aria-live="polite"></div>
                 </header>
                 (slot)
-                // Messages for failed requests (see `error_response`).
-                <div id="toasts" aria-live="polite"></div>
             </body>
         </html>
     })

@@ -15,25 +15,19 @@ body > header nav button[type="submit"] {
   padding: 0.25rem 0.75rem;
 }
 
-/* Toasts: a message for each failed request, stacked at the bottom right. */
-#toasts {
-  position: fixed;
-  right: 1rem;
-  bottom: 1rem;
-  z-index: 10;
+/* Callouts: a message for each failed request, below the top bar, like
+   Bootstrap's alerts. */
+#messages article {
   display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  max-width: min(24rem, calc(100vw - 2rem));
-}
-
-#toasts article {
-  display: flex;
-  align-items: start;
+  align-items: center;
   gap: 1rem;
-  margin: 0;
-  border-left: 0.25rem solid var(--pico-del-color);
-  /* Fades out during the last half second before the `toast` component
+  margin: 0 0 0.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--pico-del-color);
+  border-radius: var(--pico-border-radius);
+  background: color-mix(in srgb, var(--pico-del-color) 15%, transparent);
+  box-shadow: none;
+  /* Fades out during the last half second before the `callout` component
      removes itself, 5 seconds after it appears. */
   animation: fade-out 0.5s ease-in 4.5s forwards;
 }
@@ -44,13 +38,16 @@ body > header nav button[type="submit"] {
   }
 }
 
-#toasts article p {
+#messages article p {
   flex: 1;
   margin: 0;
 }
 
-/* The close button: a plain "×" instead of a Pico button. */
-#toasts button[type="button"] {
+/* The close button: a plain "×" instead of a Pico button, also without the
+   bottom margin Pico gives buttons, which made the callout taller below the
+   text. */
+#messages button[type="button"] {
+  margin: 0;
   padding: 0 0.25rem;
   border: none;
   background: none;

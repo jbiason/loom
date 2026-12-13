@@ -78,11 +78,11 @@ pub async fn entry(cx: &Cx, content: &str) -> Result<impl View> {
     })
 }
 
-/// A message for a failed request, shown at the bottom right. It removes
+/// A message for a failed request, shown below the top bar. It removes
 /// itself after 5 seconds (htmx fires `htmx:load` when it inserts it), or
 /// when its close button is pressed. See `error_response`.
 #[component]
-pub async fn toast(cx: &Cx, message: &str) -> Result<impl View> {
+pub async fn callout(cx: &Cx, message: &str) -> Result<impl View> {
     Ok(view! {
         <article role="alert" hx-on:htmx:load="setTimeout(() => this.remove(), 5000)">
             <p>(message)</p>
