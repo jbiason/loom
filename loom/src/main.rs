@@ -10,6 +10,7 @@ use std::{
     time::Duration,
 };
 
+use chrono_tz::Tz;
 use clap::Parser;
 use etcetera::base_strategy::{BaseStrategy, Xdg};
 use tokio::net::TcpListener;
@@ -17,7 +18,7 @@ use topcoat::router::RouterService;
 
 use crate::{
     cli::Cli,
-    config::{Account, Config},
+    config::{AccountConfig, Config, DisplayConfig},
 };
 
 #[tokio::main]
@@ -44,6 +45,13 @@ async fn main() -> std::io::Result<()> {
             process::exit(1);
         }
     };
+    let timezone = match config.display.timezone() {
+        Ok(timezone) => timezone,
+        Err(error) => {
+            eprintln!("Failed to load {}: {error}", config::path().display());
+            process::exit(1);
+        }
+    };
 
     let Ok(db) = db::connect(&cli.database_url).await else {
         eprintln!("Failed to set up the database");
@@ -59,12 +67,13 @@ async fn main() -> std::io::Result<()> {
     // On Ctrl+C, open requests get 2 seconds to finish (instead of TopCoat's
     // 30). Event streams never finish on their own, so they are cut then;
     // browsers reconnect them when Loom is back.
-    let service =
-        RouterService::new(ui::router(db, config.account)).shutdown_timeout(Duration::from_secs(2));
+    let service = RouterService::new(ui::router(db, config.account, timezone))
+        .shutdown_timeout(Duration::from_secs(2));
     topcoat::serve(listener, service).await
 }
 
-/// Asks for the account in the terminal and creates the configuration file.
+/// Asks for the account and the timezone in the terminal and creates the
+/// configuration file.
 async fn first_run() -> Config {
     println!(
         "No configuration found; creating {}.",
@@ -72,9 +81,15 @@ async fn first_run() -> Config {
     );
     let username = ask("Username: ");
     let password = ask("Password: ");
+    let timezone = ask_timezone();
 
-    let config = match Account::new(&username, &password) {
-        Ok(account) => Config { account },
+    let config = match AccountConfig::new(&username, &password) {
+        Ok(account) => Config {
+            account,
+            display: DisplayConfig {
+                timezone: Some(timezone),
+            },
+        },
         Err(error) => {
             eprintln!("Failed to create the account: {error}");
             process::exit(1);
@@ -93,27 +108,49 @@ async fn first_run() -> Config {
 /// Exits if the terminal can't be read or is closed.
 fn ask(question: &str) -> String {
     loop {
-        print!("{question}");
-        let _ = io::stdout().flush();
-
-        let mut answer = String::new();
-        match io::stdin().read_line(&mut answer) {
-            Ok(0) => {
-                eprintln!("\nNo answer; stopping.");
-                process::exit(1);
-            }
-            Ok(_) => {}
-            Err(error) => {
-                eprintln!("\nFailed to read the answer: {error}");
-                process::exit(1);
-            }
-        }
-
-        let answer = answer.trim_end_matches(['\r', '\n']);
+        let answer = read_answer(question);
         if !answer.trim().is_empty() {
-            return answer.to_owned();
+            return answer;
         }
     }
+}
+
+/// Asks for the timezone until the answer is a known one, offering the
+/// system's (Enter accepts it).
+fn ask_timezone() -> String {
+    let default = config::system_timezone().name();
+    loop {
+        let answer = read_answer(&format!("Timezone [{default}]: "));
+        let answer = answer.trim();
+        let name = if answer.is_empty() { default } else { answer };
+        match name.parse::<Tz>() {
+            Ok(timezone) => return timezone.name().to_owned(),
+            Err(_) => println!("Unknown timezone {name:?}; use a name like \"Europe/Berlin\"."),
+        }
+    }
+}
+
+/// Asks a question in the terminal once, and returns the answer without the
+/// line ending.
+///
+/// Exits if the terminal can't be read or is closed.
+fn read_answer(question: &str) -> String {
+    print!("{question}");
+    let _ = io::stdout().flush();
+
+    let mut answer = String::new();
+    match io::stdin().read_line(&mut answer) {
+        Ok(0) => {
+            eprintln!("\nNo answer; stopping.");
+            process::exit(1);
+        }
+        Ok(_) => {}
+        Err(error) => {
+            eprintln!("\nFailed to read the answer: {error}");
+            process::exit(1);
+        }
+    }
+    answer.trim_end_matches(['\r', '\n']).to_owned()
 }
 
 /// Loom's configuration directory, `$XDG_CONFIG_HOME/loom` (default

@@ -10,6 +10,7 @@ mod static_files;
 
 use std::collections::HashMap;
 
+use chrono_tz::Tz;
 use sea_orm::DatabaseConnection;
 use tokio::sync::broadcast;
 use topcoat::{
@@ -34,15 +35,16 @@ use self::{
     session_cookie::CookieTokenStore,
     sessions::Sessions,
 };
-use crate::{config::Account, db};
+use crate::{config::AccountConfig, db};
 
-pub fn router(db: DatabaseConnection, account: Account) -> Router {
+pub fn router(db: DatabaseConnection, account: AccountConfig, timezone: Tz) -> Router {
     // Only the newest few entries wait for slow event streams; one that
     // falls further behind misses some.
     let (new_entries, _) = broadcast::channel(16);
     module_router!()
         .with(db)
         .with(account)
+        .with(timezone)
         .with(NewEntries(new_entries))
         .with(Sessions::default())
         .with(SessionTokenStore::new(CookieTokenStore))

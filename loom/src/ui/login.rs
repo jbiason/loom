@@ -17,7 +17,7 @@ use topcoat::{
 };
 
 use super::{Title, navigate, sessions::Sessions};
-use crate::config::Account;
+use crate::config::AccountConfig;
 
 #[page(with(Title("Loom: Log in")))]
 pub(super) async fn login(cx: &Cx) -> Result<impl View> {
@@ -52,7 +52,7 @@ pub(super) async fn login(cx: &Cx) -> Result<impl View> {
 /// Checks the login form against the account and starts a session.
 #[route(POST)]
 async fn log_in(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result<Response> {
-    let account = context::<Account>(cx);
+    let account = context::<AccountConfig>(cx);
     let username = form.get("username").map(String::as_str).unwrap_or_default();
     let password = form.get("password").map(String::as_str).unwrap_or_default();
 

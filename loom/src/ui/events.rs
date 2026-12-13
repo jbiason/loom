@@ -5,6 +5,7 @@
 //! entry and the entry id as the event id. When an entry starts a new day, a
 //! `new-date` event with an empty day section is sent before it.
 
+use chrono_tz::Tz;
 use tokio::sync::{broadcast, mpsc};
 use tokio_stream::{Stream, wrappers::ReceiverStream};
 use topcoat::{
@@ -61,7 +62,7 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
         };
         match loaded {
             Ok((last, entries)) => {
-                progress.last_date = last.map(|entry| day_of(&entry));
+                progress.last_date = last.map(|entry| entry.day(*context::<Tz>(cx)).to_string());
                 missed = entries;
             }
             Err(error) => {
@@ -120,7 +121,7 @@ impl Progress {
             return Ok(());
         }
 
-        let date = day_of(&entry);
+        let date = entry.day(*context::<Tz>(cx)).to_string();
         if self.last_date.as_ref() != Some(&date) {
             let shown = date.clone();
             let html = render(cx, view! { day(date: &shown) }).await;
@@ -144,9 +145,4 @@ impl Progress {
         self.last_id = Some(entry.id);
         Ok(())
     }
-}
-
-/// The day an entry belongs to, as shown in the timeline (in UTC).
-fn day_of(entry: &db::entry::Model) -> String {
-    entry.date.date_naive().to_string()
 }

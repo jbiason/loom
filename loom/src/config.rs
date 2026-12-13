@@ -9,6 +9,7 @@ use argon2::{
     Argon2,
     password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
+use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use tokio::fs::{self, OpenOptions};
 
@@ -32,23 +33,48 @@ pub enum Error {
     Hash(#[source] argon2::password_hash::Error),
     #[error("the password hash in the configuration file is invalid: {0}")]
     InvalidHash(#[source] argon2::password_hash::phc::Error),
+    #[error("unknown timezone in the configuration file: {0:?}")]
+    InvalidTimezone(String),
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Config {
-    pub account: Account,
+    pub account: AccountConfig,
+    /// Optional; files without a `[display]` section use its defaults.
+    #[serde(default)]
+    pub display: DisplayConfig,
 }
 
 /// The only account, used to log in to the web UI.
 #[derive(Debug, Deserialize, Serialize)]
-pub struct Account {
+pub struct AccountConfig {
     pub username: String,
     /// The password hashed with Argon2id, in the `$argon2id$...` format,
     /// which includes the salt and the parameters.
     pub password_hash: String,
 }
 
-impl Account {
+/// How Loom shows things in the web UI.
+#[derive(Debug, Default, Deserialize, Serialize)]
+pub struct DisplayConfig {
+    /// The timezone dates are shown in, as an IANA name like
+    /// `"America/Sao_Paulo"`. When missing, the system's timezone is used.
+    pub timezone: Option<String>,
+}
+
+impl DisplayConfig {
+    /// The timezone dates are shown in: the one in the file, or the system's.
+    pub fn timezone(&self) -> Result<Tz, Error> {
+        match &self.timezone {
+            Some(name) => name
+                .parse()
+                .map_err(|_| Error::InvalidTimezone(name.clone())),
+            None => Ok(system_timezone()),
+        }
+    }
+}
+
+impl AccountConfig {
     /// An account with the password hashed with a random salt.
     pub fn new(username: &str, password: &str) -> Result<Self, Error> {
         let password_hash = Argon2::default()
@@ -100,6 +126,15 @@ impl Config {
             .map_err(Error::Write)?;
         fs::write(path(), text).await.map_err(Error::Write)
     }
+}
+
+/// The system's timezone, or UTC when it can't be found (e.g. in containers
+/// without `/etc/localtime`).
+pub fn system_timezone() -> Tz {
+    iana_time_zone::get_timezone()
+        .ok()
+        .and_then(|name| name.parse().ok())
+        .unwrap_or(Tz::UTC)
 }
 
 /// Path of the configuration file.
