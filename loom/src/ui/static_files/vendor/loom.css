@@ -1,5 +1,24 @@
 /* Loom's own styles, on top of Pico CSS. */
 
+:root {
+  /* The top bar's height, set here so the date bands can pin right below
+     it (CSS can't measure it). */
+  --loom-top-bar-height: 4rem;
+}
+
+/* Top bar: stays at the top while scrolling, opaque so the timeline doesn't
+   show through, above the date bands. Its height is fixed (without Pico's
+   padding above and below) so the date bands know where to pin. */
+body > header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: var(--loom-top-bar-height);
+  padding-top: 0;
+  padding-bottom: 0;
+  background: var(--pico-background-color);
+}
+
 /* Top bar: three columns, so the middle list (the new entry button) is
    centred whatever the width of the name and the logout button. */
 body > header nav {
@@ -47,9 +66,9 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   --pico-color: var(--pico-secondary-hover);
 }
 
-/* Callouts: a message for each failed request, below the top bar, like
-   Bootstrap's alerts. */
-#messages article {
+/* Callouts: a message for a failed request, right before the form that sent
+   it, like Bootstrap's alerts. */
+.callout {
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -70,7 +89,7 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   }
 }
 
-#messages article p {
+.callout p {
   flex: 1;
   margin: 0;
 }
@@ -78,7 +97,7 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
 /* The close button: a plain "×" instead of a Pico button, also without the
    bottom margin Pico gives buttons, which made the callout taller below the
    text. */
-#messages button[type="button"] {
+.callout button[type="button"] {
   margin: 0;
   padding: 0 0.25rem;
   border: none;
@@ -99,11 +118,12 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
 }
 
 /* Timeline: each day's date, as a band like iOS's section headers. It stays
-   pinned at the top while scrolling through that day's entries, so its
-   background is opaque: the page's background tinted with the muted color. */
+   pinned right below the top bar while scrolling through that day's entries,
+   so its background is opaque: the page's background tinted with the muted
+   color. */
 .day h2 {
   position: sticky;
-  top: 0;
+  top: var(--loom-top-bar-height);
   z-index: 1;
   margin: 2rem 0 0.75rem;
   /* The cards' padding and line height, so a date is as tall as a card with

@@ -173,14 +173,15 @@ async fn error_response(cx: &Cx, status: StatusCode, message: &str) -> Result<Re
 }
 
 /// htmx's settings: its default `responseHandling`, except that the content
-/// of error responses (`4xx`/`5xx`) is shown too, added to the end of the
-/// page's `#messages` (below the top bar), whatever the request's own target.
-/// They still count as errors, so e.g. the entry form doesn't clear its text.
-const HTMX_CONFIG: &str = r##"{"responseHandling": [
+/// of error responses (`4xx`/`5xx`) is shown too, right before the element
+/// that sent the request (for our forms, the form itself, even inside the new
+/// entry popover). They still count as errors, so e.g. the entry form doesn't
+/// clear its text.
+const HTMX_CONFIG: &str = r#"{"responseHandling": [
     {"code": "204", "swap": false},
     {"code": "[23]..", "swap": true},
-    {"code": "[45]..", "swap": true, "error": true, "target": "#messages", "swapOverride": "beforeend"}
-]}"##;
+    {"code": "[45]..", "swap": true, "error": true, "swapOverride": "beforebegin"}
+]}"#;
 
 /// Renders a view to HTML.
 async fn render(cx: &Cx, view: impl View) -> Result<String> {
@@ -250,8 +251,6 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                             </ul>
                         }
                     </nav>
-                    // Messages for failed requests (see `HTMX_CONFIG`).
-                    <div id="messages" aria-live="polite"></div>
                 </header>
                 (slot)
             </body>
