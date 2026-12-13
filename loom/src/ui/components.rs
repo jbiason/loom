@@ -28,18 +28,18 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
     // The stream starts after the newest entry shown here.
     let events = href!(super::events::events).resolve(cx);
     let events = match entries.first() {
-        Some(newest) => format!("{events}?after={}", newest.id),
+        Some((newest, _)) => format!("{events}?after={}", newest.id),
         None => events,
     };
 
-    // Group the entries by day. They come newest first, so each day's entries
-    // are next to each other.
-    let mut days: Vec<(String, Vec<db::entry::Model>)> = Vec::new();
-    for entry in entries {
+    // Group the entries, each with its thread, by day. They come newest
+    // first, so each day's entries are next to each other.
+    let mut days: Vec<(String, Vec<(db::entry::Model, db::thread::Model)>)> = Vec::new();
+    for (entry, thread) in entries {
         let date = context::<DateFormatter>(cx).day(&entry.date);
         match days.last_mut() {
-            Some((last, entries)) if *last == date => entries.push(entry),
-            _ => days.push((date, vec![entry])),
+            Some((last, entries)) if *last == date => entries.push((entry, thread)),
+            _ => days.push((date, vec![(entry, thread)])),
         }
     }
 
@@ -60,8 +60,8 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
             for (date, entries) in &days {
                 day(
                     date: date,
-                    for item in entries {
-                        entry(content: &item.content, date: &item.date)
+                    for (item, thread) in entries {
+                        entry(content: &item.content, date: &item.date, thread: thread)
                     }
                 )
             }
@@ -72,7 +72,12 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
 /// A single journal entry: its text, then a line with its time (later also
 /// its thread).
 #[component]
-pub async fn entry(cx: &Cx, content: &str, date: &DateTime<Utc>) -> Result<impl View> {
+pub async fn entry(
+    cx: &Cx,
+    content: &str,
+    date: &DateTime<Utc>,
+    thread: &db::thread::Model,
+) -> Result<impl View> {
     let time = context::<DateFormatter>(cx).time(date);
     // The exact moment, for screen readers and scripts.
     let moment = date.to_rfc3339_opts(SecondsFormat::Secs, true);

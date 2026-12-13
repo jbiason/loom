@@ -23,20 +23,24 @@ pub struct Model {
 impl ActiveModelBehavior for ActiveModel {}
 
 /// Saves a new entry in the thread `thread_id`, dated now, and returns it as
-/// saved.
+/// saved, with its thread.
 ///
 /// Content that is empty or only whitespace is rejected with
 /// `Error::EmptyEntry`, and a thread that doesn't exist with
 /// `Error::ThreadNotFound`. Otherwise the content is stored as given.
-pub async fn add(db: &DatabaseConnection, content: &str, thread_id: i32) -> Result<Model, Error> {
+pub async fn add(
+    db: &DatabaseConnection,
+    content: &str,
+    thread_id: i32,
+) -> Result<(Model, thread::Model), Error> {
     if content.trim().is_empty() {
         return Err(Error::EmptyEntry);
     }
-    if thread::get(db, thread_id).await?.is_none() {
+    let Some(thread) = thread::get(db, thread_id).await? else {
         return Err(Error::ThreadNotFound);
-    }
+    };
 
-    ActiveModel {
+    let entry = ActiveModel {
         date: Set(DateTimeUtc::from(SystemTime::now())),
         content: Set(content.to_owned()),
         thread_id: Set(thread_id),
@@ -44,12 +48,14 @@ pub async fn add(db: &DatabaseConnection, content: &str, thread_id: i32) -> Resu
     }
     .insert(db)
     .await
-    .map_err(Error::SaveEntry)
+    .map_err(Error::SaveEntry)?;
+    Ok((entry, thread))
 }
 
-/// All entries, newest first.
-pub async fn list(db: &DatabaseConnection) -> Result<Vec<Model>, Error> {
+/// All entries with their threads, newest first.
+pub async fn list(db: &DatabaseConnection) -> Result<Vec<(Model, thread::Model)>, Error> {
     Entity::find()
+        .find_both_related(thread::Entity)
         .order_by_desc(Column::Date)
         .all(db)
         .await
@@ -64,9 +70,11 @@ pub async fn get(db: &DatabaseConnection, id: i32) -> Result<Option<Model>, Erro
         .map_err(Error::LoadEntries)
 }
 
-/// Entries saved after the one with this id, oldest first.
-pub async fn after(db: &DatabaseConnection, id: i32) -> Result<Vec<Model>, Error> {
+/// Entries saved after the one with this id, with their threads, oldest
+/// first.
+pub async fn after(db: &DatabaseConnection, id: i32) -> Result<Vec<(Model, thread::Model)>, Error> {
     Entity::find()
+        .find_both_related(thread::Entity)
         .filter(Column::Id.gt(id))
         .order_by_asc(Column::Id)
         .all(db)

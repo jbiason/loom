@@ -27,7 +27,7 @@ use super::{
 use crate::db;
 
 /// Every entry saved, for the open event streams to pick up.
-pub struct NewEntries(pub broadcast::Sender<db::entry::Model>);
+pub struct NewEntries(pub broadcast::Sender<(db::entry::Model, db::thread::Model)>);
 
 #[query_params(error = bad_request)]
 struct EventsQuery {
@@ -79,15 +79,15 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
     let (sender, receiver) = mpsc::channel(16);
     let cx = cx.clone();
     tokio::spawn(async move {
-        for entry in missed {
-            if progress.send(&cx, &sender, entry).await.is_err() {
+        for (entry, thread) in missed {
+            if progress.send(&cx, &sender, entry, thread).await.is_err() {
                 return;
             }
         }
         loop {
             match new_entries.recv().await {
-                Ok(entry) => {
-                    if progress.send(&cx, &sender, entry).await.is_err() {
+                Ok((entry, thread)) => {
+                    if progress.send(&cx, &sender, entry, thread).await.is_err() {
                         return;
                     }
                 }
@@ -111,13 +111,14 @@ struct Progress {
 }
 
 impl Progress {
-    /// Sends `entry`, preceded by a `new-date` event if it starts a new day.
-    /// Fails when the browser is gone.
+    /// Sends `entry` (in `thread`), preceded by a `new-date` event if it
+    /// starts a new day. Fails when the browser is gone.
     async fn send(
         &mut self,
         cx: &Cx,
         sender: &mpsc::Sender<Result<Event>>,
         entry: db::entry::Model,
+        thread: db::thread::Model,
     ) -> std::result::Result<(), ()> {
         if self.last_id.is_some_and(|last| entry.id <= last) {
             return Ok(());
@@ -136,7 +137,7 @@ impl Progress {
 
         let html = render(
             cx,
-            view! { entry(content: &entry.content, date: &entry.date) },
+            view! { entry(content: &entry.content, date: &entry.date, thread: &thread) },
         )
         .await;
         sender

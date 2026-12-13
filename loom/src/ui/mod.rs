@@ -395,8 +395,8 @@ async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result
         return Err(bad_request("missing or invalid `thread` field").into());
     };
 
-    let entry = match db::entry::add(database(cx), content, thread).await {
-        Ok(entry) => entry,
+    let saved = match db::entry::add(database(cx), content, thread).await {
+        Ok(saved) => saved,
         Err(error @ (db::Error::EmptyEntry | db::Error::ThreadNotFound)) => {
             return Err(bad_request(error.to_string()).into());
         }
@@ -406,7 +406,7 @@ async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result
         }
     };
     // Fails only when no event stream is open, which is fine.
-    let _ = context::<NewEntries>(cx).0.send(entry);
+    let _ = context::<NewEntries>(cx).0.send(saved);
 
     if headers(cx).contains_key("hx-request") {
         StatusCode::NO_CONTENT.into_response(cx)
