@@ -1,6 +1,7 @@
 //! A single entry. This module maps to `/entries/{entry_id}`; `edit` serves
-//! its edit form.
+//! its edit form, and `delete` deletes it.
 
+pub(in crate::ui) mod delete;
 pub(in crate::ui) mod edit;
 
 use std::collections::HashMap;

@@ -14,14 +14,16 @@ use topcoat::{
     view::view,
 };
 
-use super::{entry_id, update_entry};
+use super::{delete::delete_entry, entry_id, update_entry};
 use crate::{
     db,
     ui::{database, dates::DateFormatter, render},
 };
 
 /// The content of the edit panel (`#edit-entry`) for an entry: its thread,
-/// text, and date and time, with "Save". Clicking a card loads it there and
+/// text, and date and time, with "Save" and "Delete". "Delete" opens a
+/// confirmation popover on top of the panel, which deletes the entry (see
+/// `delete`). Clicking a card loads it there and
 /// opens the panel.
 #[route(GET)]
 pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
@@ -39,6 +41,7 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
     };
     let date = context::<DateFormatter>(cx).input_value(&entry.date);
     let save = href!(update_entry, entry_id: entry.id);
+    let delete = href!(delete_entry, entry_id: entry.id);
 
     Html(
         render(
@@ -76,8 +79,37 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
                         aria-label="Date and time"
                         required=""
                     />
-                    <button type="submit">"Save"</button>
+                    <div class="panel-actions">
+                        <button type="submit">"Save"</button>
+                        <button
+                            type="button"
+                            class="danger"
+                            popovertarget="confirm-delete"
+                        >
+                            "Delete"
+                        </button>
+                    </div>
                 </form>
+                // Inside the edit panel, so the browser keeps the panel open
+                // under it; closing it (Esc, clicking outside, "Cancel")
+                // returns to the panel.
+                <div id="confirm-delete" class="confirm" popover="">
+                    <p>"Delete this entry? This can't be undone."</p>
+                    <form hx-post=(delete) hx-swap="none">
+                        <div class="panel-actions even">
+                            <button type="submit" class="danger">
+                                "Yes, delete this entry"
+                            </button>
+                            <button
+                                type="button"
+                                popovertarget="confirm-delete"
+                                popovertargetaction="hide"
+                            >
+                                "Cancel"
+                            </button>
+                        </div>
+                    </form>
+                </div>
             },
         )
         .await?,

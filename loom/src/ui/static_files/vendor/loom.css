@@ -12,6 +12,9 @@
     var(--pico-muted-color) 15%,
     var(--pico-background-color)
   );
+  /* Buttons whose action can't be undone (see `.danger`). */
+  --loom-danger: #d93526;
+  --loom-danger-hover: #b52a1c;
   --loom-band-background-hover: color-mix(
     in srgb,
     var(--pico-muted-color) 25%,
@@ -114,6 +117,24 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   /* Indented on both sides, so the day's date band is wider than its cards
      and they read as belonging to it. */
   margin: 0 calc(var(--pico-block-spacing-horizontal) / 2) 0.75rem;
+  /* Clicking a card opens its edit panel. The border is always there, but
+     transparent, so showing it doesn't move anything. */
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+/* A faint border on the card under the pointer (only on devices that can
+   hover), or focused with the keyboard, instead of the browser's outline. */
+@media (hover: hover) {
+  .entry:hover {
+    border-color: color-mix(in srgb, var(--pico-muted-color) 50%, transparent);
+  }
+}
+
+.entry:focus-visible {
+  border-color: color-mix(in srgb, var(--pico-muted-color) 50%, transparent);
+  outline: none;
 }
 
 /* The card's bottom line: the time on the left (later the thread on the
@@ -417,6 +438,64 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   line-height: 1;
 }
 
+/* A panel's buttons on one line, below its form: the main action (Save, or
+   Delete when deleting) takes 75% of the width, the other one 25%. */
+.panel-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.panel-actions button {
+  flex: 1 1 0;
+  /* Pico makes submit buttons `width: 100%`; the flex values decide here. */
+  width: auto;
+  margin: 0;
+}
+
+.panel-actions button:first-child {
+  flex: 3 1 0;
+}
+
+/* Two equal buttons, as in the delete confirmation. */
+.panel-actions.even button:first-child {
+  flex: 1 1 0;
+}
+
+/* A confirmation popover (deleting an entry): a small card in the middle of
+   the window, where browsers put popovers by default, over a dimmed page. */
+.confirm {
+  width: min(28rem, 90vw);
+  padding: var(--pico-block-spacing-vertical) var(--pico-block-spacing-horizontal);
+  border: none;
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  color: var(--pico-color);
+  box-shadow: var(--pico-card-box-shadow);
+}
+
+.confirm::backdrop {
+  background: rgb(0 0 0 / 0.25);
+}
+
+.confirm form {
+  margin: 0;
+}
+
+/* Buttons whose action can't be undone: red, with white text. Pico's buttons
+   draw themselves from these variables; the hover rule is needed because
+   Pico's own would otherwise win and turn them blue. */
+.danger {
+  --pico-background-color: var(--loom-danger);
+  --pico-border-color: var(--loom-danger);
+  --pico-color: #fff;
+}
+
+.danger:is(:hover, :active, :focus) {
+  --pico-background-color: var(--loom-danger-hover);
+  --pico-border-color: var(--loom-danger-hover);
+  --pico-color: #fff;
+}
+
 /* Where the slide starts from when a panel opens. */
 @starting-style {
   .side-panel.left:popover-open {
@@ -428,14 +507,16 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   }
 }
 
-/* The form fills the panel, the textarea taking the space left. */
-#new-entry form {
+/* The entry panels (new and edit): the form fills the panel, the textarea
+   taking the space left. Only the panel's own form: in the edit panel, the
+   delete confirmation has a form too. */
+:is(#new-entry, #edit-entry) > form {
   display: flex;
   flex: 1;
   flex-direction: column;
 }
 
-#new-entry textarea {
+:is(#new-entry, #edit-entry) textarea {
   flex: 1;
   resize: none;
 }

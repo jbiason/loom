@@ -97,6 +97,9 @@ pub async fn entry(
             hx-get=(href!(entry_id::edit::edit_entry, entry_id: id))
             hx-trigger="click[!window.getSelection().toString()], keyup[key=='Enter']"
             hx-target="#edit-entry"
+            // Replaces the panel's content. Without it, the card would inherit
+            // `#timeline`'s `afterbegin` and add a form on every click.
+            hx-swap="innerHTML"
             hx-on:htmx:after-request="
                 if (event.detail.successful) {
                     document.getElementById('edit-entry').showPopover();
