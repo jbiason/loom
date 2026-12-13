@@ -8,6 +8,7 @@ mod logout;
 mod session_cookie;
 mod sessions;
 mod static_files;
+mod threads;
 
 use std::collections::HashMap;
 
@@ -35,6 +36,7 @@ use self::{
     events::NewEntries,
     session_cookie::CookieTokenStore,
     sessions::Sessions,
+    threads::thread_list,
 };
 use crate::{config::AccountConfig, db};
 
@@ -242,6 +244,12 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                             </ul>
                             <ul>
                                 <li>
+                                    // Opens the home page's threads popover.
+                                    <button type="button" popovertarget="threads">
+                                        "Threads"
+                                    </button>
+                                </li>
+                                <li>
                                     <form
                                         method="post"
                                         action=(href!(logout::logout))
@@ -294,6 +302,24 @@ async fn home(cx: &Cx) -> Result<impl View> {
                         }
                     </select>
                     <textarea name="content" required="" autofocus=""></textarea>
+                    <button type="submit">"Add"</button>
+                </form>
+            </div>
+            // Opened by the "Threads" button in the top bar.
+            <div id="threads" popover="">
+                <h3>"Threads"</h3>
+                thread_list(threads: &threads)
+                // A new thread; the list above is replaced with the updated
+                // one when it's saved.
+                <form
+                    method="post"
+                    hx-post=(href!(threads::add_thread))
+                    hx-target="#thread-list"
+                    hx-swap="outerHTML"
+                    hx-on:htmx:after-request="if (event.detail.successful) this.reset()"
+                >
+                    <input type="color" name="color" value="#e53935" aria-label="Color"/>
+                    <input name="name" placeholder="New thread" aria-label="Name" required=""/>
                     <button type="submit">"Add"</button>
                 </form>
             </div>
