@@ -135,8 +135,6 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   /* The same size as the cards' text, instead of Pico's heading size. */
   font-size: inherit;
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 /* The new entry popover: a card in the middle of the window (where browsers

@@ -19,6 +19,7 @@ use topcoat::router::RouterService;
 use crate::{
     cli::Cli,
     config::{AccountConfig, Config, DisplayConfig},
+    ui::dates::DateFormatter,
 };
 
 #[tokio::main]
@@ -45,8 +46,8 @@ async fn main() -> std::io::Result<()> {
             process::exit(1);
         }
     };
-    let timezone = match config.display.timezone() {
-        Ok(timezone) => timezone,
+    let dates = match DateFormatter::try_from(config.display) {
+        Ok(dates) => dates,
         Err(error) => {
             eprintln!("Failed to load {}: {error}", config::path().display());
             process::exit(1);
@@ -67,7 +68,7 @@ async fn main() -> std::io::Result<()> {
     // On Ctrl+C, open requests get 2 seconds to finish (instead of TopCoat's
     // 30). Event streams never finish on their own, so they are cut then;
     // browsers reconnect them when Loom is back.
-    let service = RouterService::new(ui::router(db, config.account, timezone))
+    let service = RouterService::new(ui::router(db, config.account, dates))
         .shutdown_timeout(Duration::from_secs(2));
     topcoat::serve(listener, service).await
 }
@@ -87,7 +88,8 @@ async fn first_run() -> Config {
         Ok(account) => Config {
             account,
             display: DisplayConfig {
-                timezone: Some(timezone),
+                timezone,
+                ..DisplayConfig::default()
             },
         },
         Err(error) => {

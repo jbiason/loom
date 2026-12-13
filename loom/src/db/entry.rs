@@ -2,7 +2,6 @@
 
 use std::time::SystemTime;
 
-use chrono_tz::Tz;
 use sea_orm::{ActiveValue::Set, QueryOrder, entity::prelude::*};
 
 use super::Error;
@@ -19,13 +18,6 @@ pub struct Model {
 }
 
 impl ActiveModelBehavior for ActiveModel {}
-
-impl Model {
-    /// The day the entry belongs to in `timezone` (entries are stored in UTC).
-    pub fn day(&self, timezone: Tz) -> Date {
-        self.date.with_timezone(&timezone).date_naive()
-    }
-}
 
 /// Saves a new entry, dated now, and returns it as saved.
 ///

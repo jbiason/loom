@@ -1,6 +1,7 @@
 //! Web interface. This module maps to `/`.
 
 mod components;
+pub mod dates;
 mod events;
 mod login;
 mod logout;
@@ -10,7 +11,6 @@ mod static_files;
 
 use std::collections::HashMap;
 
-use chrono_tz::Tz;
 use sea_orm::DatabaseConnection;
 use tokio::sync::broadcast;
 use topcoat::{
@@ -29,6 +29,7 @@ use topcoat::{
     view::{View, ViewExt, view},
 };
 
+use self::dates::DateFormatter;
 use self::{
     components::{callout, timeline},
     events::NewEntries,
@@ -37,14 +38,14 @@ use self::{
 };
 use crate::{config::AccountConfig, db};
 
-pub fn router(db: DatabaseConnection, account: AccountConfig, timezone: Tz) -> Router {
+pub fn router(db: DatabaseConnection, account: AccountConfig, dates: DateFormatter) -> Router {
     // Only the newest few entries wait for slow event streams; one that
     // falls further behind misses some.
     let (new_entries, _) = broadcast::channel(16);
     module_router!()
         .with(db)
         .with(account)
-        .with(timezone)
+        .with(dates)
         .with(NewEntries(new_entries))
         .with(Sessions::default())
         .with(SessionTokenStore::new(CookieTokenStore))

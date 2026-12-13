@@ -35,6 +35,8 @@ pub enum Error {
     InvalidHash(#[source] argon2::password_hash::phc::Error),
     #[error("unknown timezone in the configuration file: {0:?}")]
     InvalidTimezone(String),
+    #[error("invalid date format in the configuration file: {0:?}")]
+    InvalidDateFormat(String),
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -55,24 +57,33 @@ pub struct AccountConfig {
 }
 
 /// How Loom shows things in the web UI.
-#[derive(Debug, Default, Deserialize, Serialize)]
+///
+/// Missing fields (e.g. removed by hand) take their value from `Default`.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(default)]
 pub struct DisplayConfig {
     /// The timezone dates are shown in, as an IANA name like
-    /// `"America/Sao_Paulo"`. When missing, the system's timezone is used.
-    pub timezone: Option<String>,
+    /// `"America/Sao_Paulo"`. Asked on the first run; the default is the
+    /// system's timezone.
+    pub timezone: String,
+    /// How days are written, in chrono's `strftime` codes, e.g.
+    /// `"%A, %-d %B %Y"`. Not asked on the first run, which writes the
+    /// default, `DEFAULT_DATE_FORMAT`.
+    pub date_format: String,
 }
 
-impl DisplayConfig {
-    /// The timezone dates are shown in: the one in the file, or the system's.
-    pub fn timezone(&self) -> Result<Tz, Error> {
-        match &self.timezone {
-            Some(name) => name
-                .parse()
-                .map_err(|_| Error::InvalidTimezone(name.clone())),
-            None => Ok(system_timezone()),
+impl Default for DisplayConfig {
+    /// The system's timezone and `DEFAULT_DATE_FORMAT`.
+    fn default() -> Self {
+        Self {
+            timezone: system_timezone().name().to_owned(),
+            date_format: DEFAULT_DATE_FORMAT.to_owned(),
         }
     }
 }
+
+/// The date format when none is set: e.g. "Sun, 13 Dec 2026".
+pub const DEFAULT_DATE_FORMAT: &str = "%a, %-d %b %Y";
 
 impl AccountConfig {
     /// An account with the password hashed with a random salt.

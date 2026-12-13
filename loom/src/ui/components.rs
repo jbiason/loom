@@ -1,6 +1,5 @@
 //! Reusable pieces of the web interface.
 
-use chrono_tz::Tz;
 use topcoat::{
     Error, Result,
     context::{Cx, context},
@@ -8,7 +7,7 @@ use topcoat::{
     view::{Child, View, component, view},
 };
 
-use super::database;
+use super::{database, dates::DateFormatter};
 use crate::db;
 
 /// All entries, grouped by day, newest first.
@@ -36,7 +35,7 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
     // are next to each other.
     let mut days: Vec<(String, Vec<db::entry::Model>)> = Vec::new();
     for entry in entries {
-        let date = entry.day(*context::<Tz>(cx)).to_string();
+        let date = context::<DateFormatter>(cx).day(&entry.date);
         match days.last_mut() {
             Some((last, entries)) if *last == date => entries.push(entry),
             _ => days.push((date, vec![entry])),
