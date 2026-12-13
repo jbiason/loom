@@ -1,18 +1,35 @@
 /* Loom's own styles, on top of Pico CSS. */
 
+/* Top bar: three columns, so the middle list (the new entry button) is
+   centred whatever the width of the name and the logout button. */
+body > header nav {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+
+body > header nav ul:last-child:not(:first-child) {
+  justify-self: end;
+}
+
 /* Top bar: the app's name on the left. */
 body > header nav strong {
   font-size: 1.25rem;
   font-style: italic;
 }
 
-/* Top bar: the logout button, smaller than Pico's buttons so it doesn't
-   tower over the name. The `[type=submit]` is needed to override Pico, whose
-   button styles also match submit buttons as `[type=submit]`, which takes
-   precedence over a selector of element names alone. */
-body > header nav button[type="submit"] {
+/* Top bar: its buttons, smaller than Pico's so they don't tower over the
+   name. The `[type=...]` is needed to override Pico, whose button styles
+   also match buttons by their type, which takes precedence over a selector
+   of element names alone. */
+body > header nav button:is([type="submit"], [type="button"]) {
   font-size: 0.875rem;
   padding: 0.25rem 0.75rem;
+}
+
+/* Top bar: the logout button (the bar's only form, so its only submit
+   button). */
+body > header nav button[type="submit"] {
   /* Pico's "secondary outline" look (the classless version has no classes
      for it): transparent, with a gray border and text, so it doesn't look
      like the forms' main buttons. Pico's buttons draw themselves from these

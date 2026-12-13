@@ -218,13 +218,24 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
             </head>
             <body>
                 <header>
-                    // Pico lays out a `<nav>` with two lists as a bar: the
-                    // first on the left, the second on the right.
+                    // A bar of lists: the name on the left, then, when logged
+                    // in, the new entry button in the middle and logout on
+                    // the right (laid out in `loom.css`).
                     <nav>
                         <ul>
                             <li><strong>"Loom"</strong></li>
                         </ul>
                         if logged_in {
+                            <ul>
+                                <li>
+                                    // Opens the home page's popover, without
+                                    // any script; clicking outside it or
+                                    // pressing Esc closes it.
+                                    <button type="button" popovertarget="new-entry">
+                                        "New entry"
+                                    </button>
+                                </li>
+                            </ul>
                             <ul>
                                 <li>
                                     <form
@@ -252,9 +263,7 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 async fn home(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <main>
-            // The button opens the popover below without any script; clicking
-            // outside it or pressing Esc closes it.
-            <button type="button" popovertarget="new-entry">"New entry"</button>
+            // Opened by the "New entry" button in the top bar.
             <div id="new-entry" popover="">
                 <form
                     method="post"
