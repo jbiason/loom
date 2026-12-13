@@ -13,6 +13,21 @@ body > header nav strong {
 body > header nav button[type="submit"] {
   font-size: 0.875rem;
   padding: 0.25rem 0.75rem;
+  /* Pico's "secondary outline" look (the classless version has no classes
+     for it): transparent, with a gray border and text, so it doesn't look
+     like the forms' main buttons. Pico's buttons draw themselves from these
+     variables. */
+  --pico-background-color: transparent;
+  --pico-border-color: var(--pico-secondary);
+  --pico-color: var(--pico-secondary);
+}
+
+/* Same, when hovered or focused; needed because Pico's own hover rule for
+   submit buttons would otherwise win and fill the button. */
+body > header nav button[type="submit"]:is(:hover, :active, :focus) {
+  --pico-background-color: transparent;
+  --pico-border-color: var(--pico-secondary-hover);
+  --pico-color: var(--pico-secondary-hover);
 }
 
 /* Callouts: a message for each failed request, below the top bar, like
@@ -54,4 +69,35 @@ body > header nav button[type="submit"] {
   color: inherit;
   font-size: 1.25rem;
   line-height: 1;
+}
+
+/* Timeline: each entry is a card (Pico styles `<article>` as one), closer
+   together than Pico's spacing for page sections. */
+.entry {
+  /* Indented on both sides, so the day's date band is wider than its cards
+     and they read as belonging to it. */
+  margin: 0 calc(var(--pico-block-spacing-horizontal) / 2) 0.75rem;
+  /* Keeps the line breaks as typed, until entries are Markdown. */
+  white-space: pre-wrap;
+}
+
+/* Timeline: each day's date, as a band like iOS's section headers. It stays
+   pinned at the top while scrolling through that day's entries, so its
+   background is opaque: the page's background tinted with the muted color. */
+.day h2 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 2rem 0 0.75rem;
+  /* The cards' padding and line height, so a date is as tall as a card with
+     a single line, and its text lines up with the cards' text. */
+  padding: var(--pico-block-spacing-vertical) var(--pico-block-spacing-horizontal);
+  line-height: inherit;
+  border-radius: var(--pico-border-radius);
+  background: color-mix(in srgb, var(--pico-muted-color) 15%, var(--pico-background-color));
+  /* The same size as the cards' text, instead of Pico's heading size. */
+  font-size: inherit;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }

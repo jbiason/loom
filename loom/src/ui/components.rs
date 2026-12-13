@@ -72,9 +72,9 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
 #[component]
 pub async fn entry(cx: &Cx, content: &str) -> Result<impl View> {
     Ok(view! {
-        <div class="entry">
+        <article class="entry">
             (content)
-        </div>
+        </article>
     })
 }
 
