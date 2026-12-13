@@ -224,31 +224,15 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
             </head>
             <body>
                 <header>
-                    // A bar of lists: the name on the left, then, when logged
-                    // in, the new entry button in the middle and logout on
-                    // the right (laid out in `loom.css`).
+                    // Pico lays out a `<nav>` with two lists as a bar: the
+                    // name on the left and, when logged in, the logout button
+                    // on the right.
                     <nav>
                         <ul>
                             <li><strong>"Loom"</strong></li>
                         </ul>
                         if logged_in {
                             <ul>
-                                <li>
-                                    // Opens the home page's popover, without
-                                    // any script; clicking outside it or
-                                    // pressing Esc closes it.
-                                    <button type="button" popovertarget="new-entry">
-                                        "New entry"
-                                    </button>
-                                </li>
-                            </ul>
-                            <ul>
-                                <li>
-                                    // Opens the home page's threads popover.
-                                    <button type="button" popovertarget="threads">
-                                        "Threads"
-                                    </button>
-                                </li>
                                 <li>
                                     <form
                                         method="post"
@@ -281,8 +265,44 @@ async fn home(cx: &Cx) -> Result<impl View> {
 
     Ok(view! {
         <main>
-            // Opened by the "New entry" button in the top bar.
-            <div id="new-entry" popover="">
+            // A tab on the window's left edge that opens the new entry panel,
+            // without any script; clicking outside the panel or pressing Esc
+            // closes it.
+            <button
+                type="button"
+                class="edge-tab left"
+                popovertarget="new-entry"
+                aria-label="New entry"
+            >
+                // A pencil.
+                <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                >
+                    <path d="M4 20h4L19 9l-4-4L4 16v4z"></path>
+                    <path d="M13.5 6.5l4 4"></path>
+                </svg>
+            </button>
+            <div id="new-entry" class="side-panel left" popover="">
+                <div class="panel-header">
+                    <h3>"New entry"</h3>
+                    // Clicking outside also closes the panel, but that isn't
+                    // obvious.
+                    <button
+                        type="button"
+                        class="panel-close"
+                        popovertarget="new-entry"
+                        popovertargetaction="hide"
+                        aria-label="Close"
+                    >
+                        "×"
+                    </button>
+                </div>
                 <form
                     method="post"
                     hx-post=(href!(add_entry))
@@ -306,8 +326,41 @@ async fn home(cx: &Cx) -> Result<impl View> {
                 </form>
             </div>
             // Opened by the "Threads" button in the top bar.
-            <div id="threads" popover="">
-                <h3>"Threads"</h3>
+            // A tab on the window's right edge that opens the threads panel.
+            <button
+                type="button"
+                class="edge-tab right"
+                popovertarget="threads"
+                aria-label="Threads"
+            >
+                // Three threads, each with a knot.
+                <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    aria-hidden="true"
+                >
+                    <path d="M2 14L14 2M5 19L19 5M10 22L22 10"></path>
+                    <circle cx="5" cy="11" r="2" fill="currentColor"></circle>
+                    <circle cx="13" cy="11" r="2" fill="currentColor"></circle>
+                    <circle cx="17" cy="15" r="2" fill="currentColor"></circle>
+                </svg>
+            </button>
+            <div id="threads" class="side-panel right" popover="">
+                <div class="panel-header">
+                    <h3>"Threads"</h3>
+                    <button
+                        type="button"
+                        class="panel-close"
+                        popovertarget="threads"
+                        popovertargetaction="hide"
+                        aria-label="Close"
+                    >
+                        "×"
+                    </button>
+                </div>
                 thread_list(threads: &threads)
                 // A new thread; the list above is replaced with the updated
                 // one when it's saved.
