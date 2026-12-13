@@ -44,7 +44,7 @@ pub async fn add(db: &DatabaseConnection, content: &str, thread_id: i32) -> Resu
     }
     .insert(db)
     .await
-    .map_err(Error::Insert)
+    .map_err(Error::SaveEntry)
 }
 
 /// All entries, newest first.
@@ -53,12 +53,15 @@ pub async fn list(db: &DatabaseConnection) -> Result<Vec<Model>, Error> {
         .order_by_desc(Column::Date)
         .all(db)
         .await
-        .map_err(Error::Select)
+        .map_err(Error::LoadEntries)
 }
 
 /// The entry with this id, if there is one.
 pub async fn get(db: &DatabaseConnection, id: i32) -> Result<Option<Model>, Error> {
-    Entity::find_by_id(id).one(db).await.map_err(Error::Select)
+    Entity::find_by_id(id)
+        .one(db)
+        .await
+        .map_err(Error::LoadEntries)
 }
 
 /// Entries saved after the one with this id, oldest first.
@@ -68,5 +71,5 @@ pub async fn after(db: &DatabaseConnection, id: i32) -> Result<Vec<Model>, Error
         .order_by_asc(Column::Id)
         .all(db)
         .await
-        .map_err(Error::Select)
+        .map_err(Error::LoadEntries)
 }

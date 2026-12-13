@@ -22,9 +22,9 @@ pub enum Error {
     #[error("failed to apply the database migrations")]
     Migrate(#[source] DbErr),
     #[error("failed to save the entry")]
-    Insert(#[source] DbErr),
+    SaveEntry(#[source] DbErr),
     #[error("failed to load the entries")]
-    Select(#[source] DbErr),
+    LoadEntries(#[source] DbErr),
     #[error("the entry is empty")]
     EmptyEntry,
     #[error("failed to save the thread")]

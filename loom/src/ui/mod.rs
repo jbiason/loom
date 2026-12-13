@@ -263,6 +263,14 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 
 #[page]
 async fn home(cx: &Cx) -> Result<impl View> {
+    let threads = match db::thread::list(database(cx)).await {
+        Ok(threads) => threads,
+        Err(error) => {
+            eprintln!("Failed to load the threads: {error:?}");
+            return Err(internal_server_error(Error::msg("failed to load the threads")).into());
+        }
+    };
+
     Ok(view! {
         <main>
             // Opened by the "New entry" button in the top bar.
@@ -278,6 +286,13 @@ async fn home(cx: &Cx) -> Result<impl View> {
                         }
                     "
                 >
+                    // The thread the entry goes into; the first one (usually
+                    // "Journal") is chosen by default.
+                    <select name="thread" aria-label="Thread" required="">
+                        for thread in &threads {
+                            <option value=(thread.id.to_string())>(&thread.name)</option>
+                        }
+                    </select>
                     <textarea name="content" required="" autofocus=""></textarea>
                     <button type="submit">"Add"</button>
                 </form>
