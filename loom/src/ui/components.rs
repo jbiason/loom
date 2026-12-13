@@ -78,6 +78,24 @@ pub async fn entry(cx: &Cx, content: &str) -> Result<impl View> {
     })
 }
 
+/// A message for a failed request, shown at the bottom right until its close
+/// button removes it. See `error_response`.
+#[component]
+pub async fn toast(cx: &Cx, message: &str) -> Result<impl View> {
+    Ok(view! {
+        <article role="alert">
+            <p>(message)</p>
+            <button
+                type="button"
+                aria-label="Close"
+                hx-on:click="this.closest('article').remove()"
+            >
+                "×"
+            </button>
+        </article>
+    })
+}
+
 /// A day in the timeline: the date followed by that day's entries.
 #[component]
 pub async fn day(cx: &Cx, date: &str, #[default] child: Child<'_>) -> Result<impl View> {

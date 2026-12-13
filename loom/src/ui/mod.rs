@@ -16,20 +16,23 @@ use topcoat::{
     Error, Result,
     context::{Cx, context},
     router::{
-        Body, HeaderName, HeaderValue, Next, Router, Slot, StatusCode,
-        content::Form,
-        error::{bad_request, internal_server_error, see_other, unauthorized},
+        Body, HeaderName, HeaderValue, LayerFn, LayerFuture, Next, Router, Slot, StatusCode,
+        content::{Form, Html},
+        error::{BadRequestError, bad_request, internal_server_error, see_other, unauthorized},
         header, href, layer, layout, module_router, page,
         request::{headers, uri},
         response::{IntoResponse, Response, response_headers},
         route,
     },
     session::{self, SessionTokenStore},
-    view::{View, view},
+    view::{View, ViewExt, view},
 };
 
 use self::{
-    components::timeline, events::NewEntries, session_cookie::CookieTokenStore, sessions::Sessions,
+    components::{timeline, toast},
+    events::NewEntries,
+    session_cookie::CookieTokenStore,
+    sessions::Sessions,
 };
 use crate::{config::Account, db};
 
@@ -43,6 +46,7 @@ pub fn router(db: DatabaseConnection, account: Account) -> Router {
         .with(NewEntries(new_entries))
         .with(Sessions::default())
         .with(SessionTokenStore::new(CookieTokenStore))
+        .layer(LayerFn::new(None::<&str>, turn_errors_into_toasts))
         .build()
 }
 
@@ -120,6 +124,81 @@ fn navigate(cx: &Cx, url: String) -> Result<Response> {
     }
 }
 
+/// Turns the error of a failed htmx request into a toast (see
+/// `error_response`), whether it came from our handlers or from TopCoat
+/// itself. Other requests get TopCoat's own error responses.
+///
+/// It is registered by hand in `router`, for every request, since TopCoat
+/// allows only one `#[layer]` per path and `require_login` is `/`'s. A layer
+/// registered this way takes a plain function, so it returns its future boxed.
+fn turn_errors_into_toasts<'a>(cx: &'a Cx, body: Body, next: Next<'a>) -> LayerFuture<'a> {
+    Box::pin(async move {
+        let error = match next.run(cx, body).await {
+            Err(error) if headers(cx).contains_key("hx-request") => error,
+            result => return result,
+        };
+
+        // A bad request's description is meant for the user; the other
+        // errors carry no message, so their text depends on the status.
+        let description = error
+            .downcast_ref::<BadRequestError>()
+            .map(|error| error.description().to_owned());
+        // The response TopCoat itself would give, for its status.
+        let response = error.into_response(cx)?;
+        let status = response.status();
+        if !(status.is_client_error() || status.is_server_error()) {
+            return Ok(response);
+        }
+
+        let message = description.unwrap_or_else(|| {
+            match status {
+                StatusCode::UNAUTHORIZED => "Not logged in, or wrong username or password.",
+                StatusCode::INTERNAL_SERVER_ERROR => "Something went wrong on the server.",
+                _ => status.canonical_reason().unwrap_or("Something went wrong."),
+            }
+            .to_owned()
+        });
+        error_response(cx, status, &message).await
+    })
+}
+
+/// An error response showing `message` to the user: htmx adds the rendered
+/// `toast` to the page's toasts, as told by the `HX-Retarget` and
+/// `HX-Reswap` headers (see `HTMX_CONFIG` for why htmx uses an error's
+/// content at all).
+async fn error_response(cx: &Cx, status: StatusCode, message: &str) -> Result<Response> {
+    let headers = response_headers(cx);
+    headers.append(
+        HeaderName::from_static("hx-retarget"),
+        HeaderValue::from_static("#toasts"),
+    );
+    headers.append(
+        HeaderName::from_static("hx-reswap"),
+        HeaderValue::from_static("beforeend"),
+    );
+    (
+        status,
+        Html(render(cx, view! { toast(message: message) }).await?),
+    )
+        .into_response(cx)
+}
+
+/// htmx's settings: its default `responseHandling`, except that the content
+/// of error responses (`4xx`/`5xx`) is used too, so the toasts from
+/// `error_response` show. They still count as errors, so e.g. the entry form
+/// doesn't clear its text. Plain error responses aren't shown anywhere, since
+/// the forms use `hx-swap="none"`; only `error_response` sets a target.
+const HTMX_CONFIG: &str = r#"{"responseHandling": [
+    {"code": "204", "swap": false},
+    {"code": "[23]..", "swap": true},
+    {"code": "[45]..", "swap": true, "error": true}
+]}"#;
+
+/// Renders a view to HTML.
+async fn render(cx: &Cx, view: impl View) -> Result<String> {
+    Ok(view.single().await?.render(cx))
+}
+
 /// The database connection given to `router`.
 fn database(cx: &Cx) -> &DatabaseConnection {
     context(cx)
@@ -142,6 +221,7 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
             <head>
                 <meta charset="utf-8" />
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
+                <meta name="htmx-config" content=(HTMX_CONFIG) />
                 <title>(title)</title>
                 <link rel="stylesheet" href=(href!(static_files::pico)) />
                 <link rel="stylesheet" href=(href!(static_files::loom)) />
@@ -173,6 +253,8 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                     </nav>
                 </header>
                 (slot)
+                // Messages for failed requests (see `error_response`).
+                <div id="toasts" aria-live="polite"></div>
             </body>
         </html>
     })
@@ -186,19 +268,10 @@ async fn home(cx: &Cx) -> Result<impl View> {
                 method="post"
                 hx-post=(href!(add_entry))
                 hx-swap="none"
-                hx-on:htmx:after-request="
-                    const error = this.querySelector('.error');
-                    if (event.detail.successful) {
-                        this.reset();
-                        error.textContent = '';
-                    } else {
-                        error.textContent = event.detail.xhr.responseText || 'Could not reach Loom.';
-                    }
-                "
+                hx-on:htmx:after-request="if (event.detail.successful) this.reset()"
             >
                 <textarea name="content" required=""></textarea>
                 <button type="submit">"Add"</button>
-                <p class="error"></p>
             </form>
             timeline()
         </main>

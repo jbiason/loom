@@ -29,12 +29,6 @@ pub(super) async fn login(cx: &Cx) -> Result<impl View> {
                 action=(href!(log_in))
                 hx-post=(href!(log_in))
                 hx-swap="none"
-                hx-on:htmx:after-request="
-                    if (!event.detail.successful) {
-                        this.querySelector('.error').textContent =
-                            event.detail.xhr.responseText || 'Could not reach Loom.';
-                    }
-                "
             >
                 <label>
                     "Username"
@@ -50,7 +44,6 @@ pub(super) async fn login(cx: &Cx) -> Result<impl View> {
                     />
                 </label>
                 <button type="submit">"Log in"</button>
-                <p class="error"></p>
             </form>
         </main>
     })

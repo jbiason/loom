@@ -15,12 +15,12 @@ use topcoat::{
         error::internal_server_error,
         query_params, route,
     },
-    view::{ViewExt, view},
+    view::view,
 };
 
 use super::{
     components::{day, entry},
-    database,
+    database, render,
 };
 use crate::db;
 
@@ -149,9 +149,4 @@ impl Progress {
 /// The day an entry belongs to, as shown in the timeline (in UTC).
 fn day_of(entry: &db::entry::Model) -> String {
     entry.date.date_naive().to_string()
-}
-
-/// Renders a view to HTML.
-async fn render(cx: &Cx, view: impl topcoat::view::View) -> Result<String> {
-    Ok(view.single().await?.render(cx))
 }
