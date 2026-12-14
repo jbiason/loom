@@ -3,12 +3,18 @@
 //!
 //! `static` is a Rust keyword, so the module has another name and `segment!`
 //! sets its URL segment.
+//!
+//! The files change with each build, under the same URLs, so the browser is
+//! told to check with the server before using its copy (`no_cache`).
 
 use topcoat::{
     Result,
     context::Cx,
     router::{
+        Body, HeaderName, HeaderValue, Next,
         content::{Css, Js},
+        layer,
+        response::{Response, response_headers},
         route, segment,
     },
 };
@@ -24,6 +30,26 @@ const SSE: &str = include_str!("vendor/sse.min.js");
 const PICO: &str = include_str!("vendor/pico.classless.min.css");
 /// Loom's own styles, on top of Pico.
 const LOOM: &str = include_str!("vendor/loom.css");
+
+/// Adds `Cache-Control: no-cache` to the files: the browser may keep them,
+/// but asks the server each time before using them, so a new build's CSS
+/// shows on a normal reload.
+///
+/// Without an `ETag`, the server can't answer "unchanged" (304), so the files
+/// are downloaded on every page load.
+///
+/// TODO before the first release: in release builds, send the package
+/// version (`CARGO_PKG_VERSION`) as the `ETag`, and answer 304 when the
+/// request's `If-None-Match` matches it. Debug builds stay as they are, since
+/// the version doesn't change while the files do.
+#[layer]
+async fn no_cache(cx: &Cx, body: Body, next: Next<'_>) -> Result<Response> {
+    response_headers(cx).append(
+        HeaderName::from_static("cache-control"),
+        HeaderValue::from_static("no-cache"),
+    );
+    next.run(cx, body).await
+}
 
 #[route(GET "./htmx.js")]
 pub(super) async fn htmx(cx: &Cx) -> Result<Js<&'static str>> {
