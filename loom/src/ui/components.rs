@@ -11,6 +11,41 @@ use topcoat::{
 use super::{database, dates::DateFormatter, entries::entry_id};
 use crate::db;
 
+/// The "New entry" panel's thread select: the thread the entry goes into. The
+/// first one (usually "Journal") is chosen by default.
+///
+/// With `oob`, it's marked for an out-of-band swap (`hx-swap-oob`): sent along
+/// with another answer, htmx uses it to replace the select on the page, by
+/// its id, so it shows threads added or renamed since the page loaded.
+#[component]
+pub async fn entry_thread_select(
+    cx: &Cx,
+    threads: &[db::thread::Model],
+    oob: bool,
+) -> Result<impl View> {
+    Ok(view! {
+        if oob {
+            <select
+                id="new-entry-thread"
+                name="thread"
+                aria-label="Thread"
+                required=""
+                hx-swap-oob="true"
+            >
+                for thread in threads {
+                    <option value=(thread.id.to_string())>(&thread.name)</option>
+                }
+            </select>
+        } else {
+            <select id="new-entry-thread" name="thread" aria-label="Thread" required="">
+                for thread in threads {
+                    <option value=(thread.id.to_string())>(&thread.name)</option>
+                }
+            </select>
+        }
+    })
+}
+
 /// All entries, grouped by day, newest first.
 ///
 /// Also listens for new entries (see `events`): a `new-date` event goes at the

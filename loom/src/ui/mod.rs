@@ -33,7 +33,7 @@ use topcoat::{
 
 use self::dates::DateFormatter;
 use self::{
-    components::{callout, timeline},
+    components::{callout, entry_thread_select, timeline},
     events::NewEntries,
     session_cookie::CookieTokenStore,
     sessions::Sessions,
@@ -315,13 +315,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
                         }
                     "
                 >
-                    // The thread the entry goes into; the first one (usually
-                    // "Journal") is chosen by default.
-                    <select name="thread" aria-label="Thread" required="">
-                        for thread in &threads {
-                            <option value=(thread.id.to_string())>(&thread.name)</option>
-                        }
-                    </select>
+                    entry_thread_select(threads: &threads, oob: false)
                     <textarea name="content" required="" autofocus=""></textarea>
                     <button type="submit">"Add"</button>
                 </form>
