@@ -22,7 +22,7 @@ use topcoat::{
 use super::thread_row;
 use crate::{
     db,
-    ui::{database, render},
+    ui::{components::entry_thread_select, database, render},
 };
 
 module_param!(pub thread_id: i32 else bad_request);
@@ -34,7 +34,10 @@ pub(in crate::ui) async fn show_thread(cx: &Cx) -> Result<Response> {
     Html(render(cx, view! { thread_row(thread: &thread) }).await?).into_response(cx)
 }
 
-/// Saves the edit form's name and color, and answers with the updated row.
+/// Saves the edit form's name and color, and answers with the updated row,
+/// plus the "New entry" thread select as an out-of-band swap, so a new name
+/// shows there without a reload. (A color change doesn't affect the select,
+/// but it's sent anyway.)
 #[route(POST)]
 pub(in crate::ui) async fn update_thread(
     cx: &Cx,
@@ -60,7 +63,24 @@ pub(in crate::ui) async fn update_thread(
             return Err(internal_server_error(Error::msg("failed to save the thread")).into());
         }
     };
-    Html(render(cx, view! { thread_row(thread: &thread) }).await?).into_response(cx)
+    let threads = match db::thread::list(database(cx)).await {
+        Ok(threads) => threads,
+        Err(error) => {
+            eprintln!("Failed to load the threads: {error:?}");
+            return Err(internal_server_error(Error::msg("failed to load the threads")).into());
+        }
+    };
+    Html(
+        render(
+            cx,
+            view! {
+                thread_row(thread: &thread)
+                entry_thread_select(threads: &threads, oob: true)
+            },
+        )
+        .await?,
+    )
+    .into_response(cx)
 }
 
 /// The thread in the path, or a `404` if there's none.
