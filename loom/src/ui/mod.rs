@@ -6,6 +6,7 @@ mod entries;
 mod events;
 mod login;
 mod logout;
+mod markdown;
 mod session_cookie;
 mod sessions;
 mod static_files;
@@ -317,6 +318,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
                 >
                     entry_thread_select(threads: &threads, oob: false)
                     <textarea name="content" required="" autofocus=""></textarea>
+                    <small>"Markdown enabled."</small>
                     <button type="submit">"Add"</button>
                 </form>
             </div>

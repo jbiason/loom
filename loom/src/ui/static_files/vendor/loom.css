@@ -166,16 +166,52 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   line-height: 1.4;
 }
 
-.entry-content {
-  /* Keeps the line breaks as typed, until entries are Markdown. */
-  white-space: pre-wrap;
+/* An entry's text, rendered from Markdown (see `markdown.rs`). Pico styles
+   the elements themselves; here they are fitted to a card. */
+
+/* No space under the last element (paragraph, list, table…): the card's own
+   padding is enough. */
+.entry-content > :last-child {
+  margin-bottom: 0;
+}
+
+/* Headings at sizes that fit a card, instead of Pico's page sizes, so they
+   don't outgrow the day's date. */
+.entry-content :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1rem;
+}
+
+.entry-content h1 {
+  font-size: 1.25rem;
+}
+
+.entry-content h2 {
+  font-size: 1.125rem;
+}
+
+/* A task list's checkbox replaces the item's bullet. */
+.entry-content li:has(> input[type="checkbox"]) {
+  list-style: none;
+}
+
+/* A wide table scrolls sideways inside its card instead of widening the
+   page. The space under it moves from the table to its wrapper, so the
+   rule for the last element above applies to it. */
+.table-scroll {
+  overflow-x: auto;
+  margin-bottom: var(--pico-typography-spacing-vertical);
+}
+
+.table-scroll table {
+  margin-bottom: 0;
 }
 
 /* Timeline: each day's date, as a band like iOS's section headers. It stays
    pinned right below the top bar while scrolling through that day's entries,
    so its background is opaque: the page's background tinted with the muted
-   color. */
-.day h2 {
+   color. Only the day's own heading: headings inside entries are `h2`s
+   too. */
+.day > h2 {
   position: sticky;
   top: var(--loom-top-bar-height);
   z-index: 1;

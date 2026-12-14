@@ -72,6 +72,7 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
                         }
                     </select>
                     <textarea name="content" required="">(&entry.content)</textarea>
+                    <small>"Markdown enabled."</small>
                     <input
                         type="datetime-local"
                         name="date"

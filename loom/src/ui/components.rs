@@ -5,10 +5,10 @@ use topcoat::{
     Error, Result,
     context::{Cx, context},
     router::{error::internal_server_error, href},
-    view::{Child, View, component, view},
+    view::{Child, Unescaped, View, component, view},
 };
 
-use super::{database, dates::DateFormatter, entries::entry_id};
+use super::{database, dates::DateFormatter, entries::entry_id, markdown};
 use crate::db;
 
 /// The "New entry" panel's thread select: the thread the entry goes into. The
@@ -173,7 +173,9 @@ pub async fn entry(
                 }
             "
         >
-            <div class="entry-content">(content)</div>
+            // Safe to insert as is: `to_html` escapes raw HTML and drops
+            // unsafe links (see `markdown`).
+            <div class="entry-content">(Unescaped::new_unchecked(markdown::to_html(content)))</div>
             <div class="entry-meta">
                 <time datetime=(moment)>(time)</time>
                 thread_label(thread: thread, oob: false)
