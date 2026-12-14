@@ -89,13 +89,10 @@ pub async fn update(
 /// Deletes an entry; one that doesn't exist is rejected with
 /// `Error::EntryNotFound`.
 pub async fn delete(db: &DatabaseConnection, id: i32) -> Result<(), Error> {
-    let deleted = Entity::delete_by_id(id)
-        .exec(db)
-        .await
-        .map_err(Error::DeleteEntry)?;
-    if deleted.rows_affected == 0 {
+    let Some(entry) = get(db, id).await? else {
         return Err(Error::EntryNotFound);
-    }
+    };
+    entry.delete(db).await.map_err(Error::DeleteEntry)?;
     Ok(())
 }
 

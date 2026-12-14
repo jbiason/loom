@@ -1,8 +1,6 @@
 //! Threads: the `threads` table, the categories entries belong to.
 
-use sea_orm::{
-    ActiveValue::Set, DatabaseTransaction, QueryOrder, TransactionTrait, entity::prelude::*,
-};
+use sea_orm::{ActiveValue::Set, QueryOrder, TransactionTrait, entity::prelude::*};
 
 use super::{Error, entry};
 
@@ -88,6 +86,9 @@ pub async fn delete_moving(db: &DatabaseConnection, id: i32, to: i32) -> Result<
     // All or nothing: entries are never moved without the thread being
     // deleted, or the other way around.
     let txn = db.begin().await.map_err(Error::DeleteThread)?;
+    let Some(thread) = get(&txn, id).await? else {
+        return Err(Error::ThreadNotFound);
+    };
     if get(&txn, to).await?.is_none() {
         return Err(Error::ThreadNotFound);
     }
@@ -97,7 +98,7 @@ pub async fn delete_moving(db: &DatabaseConnection, id: i32, to: i32) -> Result<
         .exec(&txn)
         .await
         .map_err(Error::DeleteThread)?;
-    delete_thread(&txn, id).await?;
+    thread.delete(&txn).await.map_err(Error::DeleteThread)?;
     txn.commit().await.map_err(Error::DeleteThread)
 }
 
@@ -107,6 +108,9 @@ pub async fn delete_moving(db: &DatabaseConnection, id: i32, to: i32) -> Result<
 /// needs one.
 pub async fn delete_with_entries(db: &DatabaseConnection, id: i32) -> Result<(), Error> {
     let txn = db.begin().await.map_err(Error::DeleteThread)?;
+    let Some(thread) = get(&txn, id).await? else {
+        return Err(Error::ThreadNotFound);
+    };
     let threads = Entity::find()
         .count(&txn)
         .await
@@ -119,20 +123,8 @@ pub async fn delete_with_entries(db: &DatabaseConnection, id: i32) -> Result<(),
         .exec(&txn)
         .await
         .map_err(Error::DeleteThread)?;
-    delete_thread(&txn, id).await?;
+    thread.delete(&txn).await.map_err(Error::DeleteThread)?;
     txn.commit().await.map_err(Error::DeleteThread)
-}
-
-/// Deletes the thread itself, once nothing uses it.
-async fn delete_thread(txn: &DatabaseTransaction, id: i32) -> Result<(), Error> {
-    let deleted = Entity::delete_by_id(id)
-        .exec(txn)
-        .await
-        .map_err(Error::DeleteThread)?;
-    if deleted.rows_affected == 0 {
-        return Err(Error::ThreadNotFound);
-    }
-    Ok(())
 }
 
 /// Checks a thread's name and color, and returns them as they should be
