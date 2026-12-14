@@ -25,7 +25,7 @@ pub enum Error {
     SaveEntry(#[source] DbErr),
     #[error("failed to load the entries")]
     LoadEntries(#[source] DbErr),
-    #[error("the entry is empty")]
+    #[error("can't tie this knot (empty texts aren't supported)")]
     EmptyEntry,
     #[error("failed to delete the entry")]
     DeleteEntry(#[source] DbErr),
@@ -47,7 +47,7 @@ pub enum Error {
     InvalidColor(String),
     #[error("the last thread can't be deleted")]
     LastThread,
-    #[error("entries can't be moved to the thread being deleted")]
+    #[error("knots can't be moved to the thread being deleted")]
     MoveToSameThread,
 }
 

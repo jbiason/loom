@@ -274,7 +274,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
                 type="button"
                 class="edge-tab left"
                 popovertarget="new-entry"
-                aria-label="New entry"
+                aria-label="New knot"
             >
                 // A pencil.
                 <svg
@@ -292,7 +292,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
             </button>
             <div id="new-entry" class="side-panel left" popover="">
                 <div class="panel-header">
-                    <h3>"New entry"</h3>
+                    <h3>"New knot"</h3>
                     // Clicking outside also closes the panel, but that isn't
                     // obvious.
                     <button

@@ -54,8 +54,8 @@ pub(in crate::ui) async fn delete_form(cx: &Cx) -> Result<Response> {
     let delete = href!(delete_thread, thread_id: thread.id).resolve(cx);
     let row = href!(show_thread, thread_id: thread.id);
     let count = match entries {
-        1 => "1 entry".to_owned(),
-        n => format!("{n} entries"),
+        1 => "1 knot".to_owned(),
+        n => format!("{n} knots"),
     };
     let confirm = format!(
         "Delete \"{}\" and its {count}? This can't be undone.",
@@ -75,15 +75,15 @@ pub(in crate::ui) async fn delete_form(cx: &Cx) -> Result<Response> {
                     } else {
                         <p>"Delete \"" (&thread.name) "\", which has " (&count) "?"</p>
                         <form hx-post=(&delete)>
-                            <select name="move_to" aria-label="Move the entries to">
+                            <select name="move_to" aria-label="Move the knots to">
                                 for other in &others {
                                     <option value=(other.id.to_string())>(&other.name)</option>
                                 }
                             </select>
-                            <button type="submit">"Move entries and delete"</button>
+                            <button type="submit">"Move knots and delete"</button>
                         </form>
                         <form hx-post=(&delete) hx-confirm=(confirm)>
-                            <button type="submit">"Delete with entries"</button>
+                            <button type="submit">"Delete with knots"</button>
                         </form>
                     }
                     <button

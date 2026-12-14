@@ -48,7 +48,7 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
             cx,
             view! {
                 <div class="panel-header">
-                    <h3>"Edit entry"</h3>
+                    <h3>"Edit knot"</h3>
                     <button
                         type="button"
                         class="panel-close"
@@ -95,11 +95,11 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
                 // under it; closing it (Esc, clicking outside, "Cancel")
                 // returns to the panel.
                 <div id="confirm-delete" class="confirm" popover="">
-                    <p>"Delete this entry? This can't be undone."</p>
+                    <p>"Delete this knot? This can't be undone."</p>
                     <form hx-post=(delete) hx-swap="none">
                         <div class="panel-actions even">
                             <button type="submit" class="danger">
-                                "Yes, delete this entry"
+                                "Yes, delete this knot"
                             </button>
                             <button
                                 type="button"

@@ -1,0 +1,168 @@
+# Architecture
+
+This document describes how Loom is put together: what each part does, where
+it lives, and the decisions that aren't obvious from reading a single file. It
+names modules and concepts rather than functions or lines, so it only needs
+changing when the structure changes.
+
+## Overview
+
+Loom is a single-user personal journal, served as a web application. You
+write entries in the browser; each entry belongs to a *thread* (a category
+with a name and a color) and is shown on a timeline, newest first, grouped by
+day.
+
+Later, entries will also come from *spinners*: small separate programs that
+pull your content from other places and push it into Loom through an API (see
+[Planned](#planned)). Today, only the web interface exists.
+
+## Vocabulary
+
+The interface names things after weaving; the code uses plainer names:
+
+| On screen | In the code             |
+| --------- | ----------------------- |
+| knot      | entry (`entry`)         |
+| tapestry  | timeline (`timeline`)   |
+| thread    | thread (`thread`)       |
+
+Text shown to people (titles, buttons, messages) uses the names on the left.
+Everything else (modules, types, routes, HTML ids, CSS classes, terminal
+messages, and this document) uses the ones on the right.
+
+## Workspace
+
+The repository is a Cargo workspace:
+
+- `loom`: the main binary, which serves the web interface.
+
+The spinners will be added as their own crates in the workspace.
+
+## The `loom` binary
+
+### Startup
+
+`main.rs` runs these steps in order, and exits with a message if any fails:
+
+1. Parses the command line (`cli`). Every option can also come from an
+   environment variable (`LOOM_SERVER_ADDR`, `LOOM_DATABASE_URL`, …).
+2. Creates the data directory.
+3. Loads the configuration file (`config`). If there is none, it asks for a
+   username, a password and the timezone in the terminal, and writes the file
+   (the *first run*).
+4. Checks the display settings (timezone and date formats), so a mistake in
+   the file stops Loom at startup instead of on the first page.
+5. Connects to the database and applies any pending migrations (`db`).
+6. Serves the web interface (`ui`) on the server address.
+
+On Ctrl+C, open requests get 2 seconds to finish. The live update streams
+never finish on their own, so they are cut then; browsers reconnect them when
+Loom is back.
+
+### Code map
+
+- `cli`: command line options.
+- `config`: the configuration file: the account (username and password hash,
+  Argon2id) and the display settings (timezone, date and time formats).
+- `db`: the database, through SeaORM. One module per table, holding its model
+  and the operations on it, plus the migrations:
+  - `thread`: threads, and the rules for them (unique names ignoring case,
+    `#rrggbb` colors, never deleting the last one).
+  - `entry`: entries.
+  - `migrations`: the schema.
+- `ui`: the web interface, through TopCoat. Its module tree follows the URLs:
+  `ui/threads/thread_id/edit.rs` serves `/threads/{thread_id}/edit`.
+  - `mod.rs`: the router, the page layout, the home page, logging in being
+    required, and turning errors into messages.
+  - `components`: pieces shared by several pages and responses (the timeline,
+    a day, an entry's card, a thread's label, the "New entry" thread select).
+  - `entries`, `threads`: the routes that edit entries and threads.
+  - `login`, `logout`, `sessions`, `session_cookie`: logging in and sessions.
+  - `events`: the live updates (see below).
+  - `dates`: showing dates in the configured timezone and formats, and reading
+    them back from forms.
+  - `markdown`: rendering entries (see [Security](#security)).
+  - `static_files`: the CSS and JavaScript files.
+
+## Decisions
+
+### Data
+
+- **Every entry has a thread.** The database enforces it. A new database
+  starts with a "Journal" thread, the last thread can't be deleted, and
+  deleting a thread either moves its entries to another one or deletes them
+  with it.
+- **Dates are stored in UTC.** They are converted to the configured timezone
+  only when shown, and that timezone decides which day an entry falls on.
+- **SQLite or PostgreSQL.** SeaORM supports both; the database URL chooses.
+  The default is a SQLite file in the data directory.
+
+### Web interface
+
+- **Server-rendered HTML, no frontend build.** Pages and fragments are
+  rendered by TopCoat; htmx sends forms and swaps the HTML that comes back.
+  The only styles are Pico CSS (classless) and Loom's own `loom.css`.
+- **A single binary.** The CSS and JavaScript files are compiled into it, so
+  there is nothing to install next to it. They are served with
+  `Cache-Control: no-cache`, so a new build's files show on a normal reload.
+- **Panels are popovers.** "New entry", the entry editor and the threads list
+  are `popover` elements shown as side panels, so they open and close without
+  scripts.
+- **One answer can update several places.** When a change affects more than
+  the element that asked for it, the answer also carries the other parts
+  marked with `hx-swap-oob`, and htmx puts each in place (for example, adding
+  a thread also refreshes the "New entry" thread select).
+- **Errors become messages.** When an htmx request fails, the error is shown
+  as a message next to the element that sent it. Changes that alter much of
+  the page (editing or deleting an entry, deleting a thread) reload it
+  instead.
+
+### Live updates
+
+Each page keeps a server-sent events stream open (`/events`), so changes show
+in every open tab without reloading. The events are:
+
+| Event           | Carries                                          | Effect on the page                  |
+| --------------- | ------------------------------------------------ | ----------------------------------- |
+| `new-date`      | an empty day                                     | added at the top of the timeline    |
+| `new-entry`     | an entry's card; its id is the event id          | added at the top of the newest day  |
+| `thread-update` | a thread's label, marked for an out-of-band swap | replaces every label of that thread |
+
+The event ids are entry ids. When the stream reconnects, the browser sends the
+last one it got, and Loom sends the entries it missed. `thread-update` has no
+id, so a thread change made while a tab is disconnected only shows after a
+reload.
+
+Inside Loom, the routes that change something send an update on a broadcast
+channel (`events::Updates`), and each open stream turns it into events.
+
+### Security
+
+- **Logging in is required for everything** except the login page and the
+  static files. Sessions are kept in memory, so restarting Loom logs everyone
+  out. The session cookie is `__Host-`, `Secure`, `HttpOnly` and
+  `SameSite=Lax`.
+- **Entries are Markdown, rendered on the server** (`markdown`). Raw HTML in
+  an entry is shown as text, links only keep `http:`, `https:` and `mailto:`
+  addresses, and images become links. This is the only place where HTML that
+  TopCoat doesn't escape enters the page.
+
+### Files
+
+Loom follows the XDG Base Directory specification:
+
+- Configuration: `$XDG_CONFIG_HOME/loom/loom.toml` (`~/.config/loom/loom.toml`).
+- Data, including the SQLite database: `$XDG_DATA_HOME/loom/`
+  (`~/.local/share/loom/`).
+
+## Planned
+
+None of these exist yet.
+
+- **The Loom API:** JSON, on its own listener (`--api-addr`), so it can stay
+  on a private network. Spinners will use it to push entries, each with its
+  own token.
+- **Spinners:** separate programs that pull content from other sources
+  (Mastodon, Last.fm, email) and push it through the API.
+- **Attachments:** images attached to entries, stored on disk and shown as
+  thumbnails on the cards.
