@@ -71,7 +71,7 @@ impl DateFormatter {
     /// `None` if it isn't a valid date and time, or if that time doesn't exist
     /// in the timezone (skipped when the clocks move forward). A time that
     /// happens twice (when they move back) is taken as the first one.
-    pub fn from_input(&self, value: &str) -> Option<DateTime<Utc>> {
+    pub fn parse_input(&self, value: &str) -> Option<DateTime<Utc>> {
         let local = NaiveDateTime::parse_from_str(value, INPUT_FORMAT).ok()?;
         let date = self.timezone.from_local_datetime(&local).earliest()?;
         Some(date.with_timezone(&Utc))

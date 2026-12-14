@@ -60,7 +60,7 @@ pub(in crate::ui) async fn update_entry(
     let date = if *date == dates.input_value(&entry.date) {
         entry.date
     } else {
-        match dates.from_input(date) {
+        match dates.parse_input(date) {
             Some(date) => date,
             None => return Err(bad_request("invalid date or time").into()),
         }
