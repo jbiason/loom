@@ -46,6 +46,34 @@ pub async fn entry_thread_select(
     })
 }
 
+/// A card's thread label: the thread's name, on its color. `data-thread`
+/// holds the thread's id, so all of a thread's labels can be found at once.
+///
+/// With `oob`, it's marked for an out-of-band swap that replaces every label
+/// of the thread on the page, so a renamed or recolored thread shows on all
+/// its cards without a reload.
+#[component]
+pub async fn thread_label(cx: &Cx, thread: &db::thread::Model, oob: bool) -> Result<impl View> {
+    let id = thread.id.to_string();
+    let style = format!("--thread-color: {}", thread.color);
+    Ok(view! {
+        if oob {
+            <span
+                class="thread"
+                data-thread=(&id)
+                style=(&style)
+                hx-swap-oob=(format!("outerHTML:.thread[data-thread='{id}']"))
+            >
+                (&thread.name)
+            </span>
+        } else {
+            <span class="thread" data-thread=(&id) style=(&style)>
+                (&thread.name)
+            </span>
+        }
+    })
+}
+
 /// All entries, grouped by day, newest first.
 ///
 /// Also listens for new entries (see `events`): a `new-date` event goes at the
@@ -92,6 +120,10 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
                 hx-target="#timeline .entries"
                 hx-swap="afterbegin"
             ></div>
+            // Receives `thread-update` events. Their content is a label
+            // marked for an out-of-band swap, which htmx applies to the
+            // thread's labels; nothing goes into this element itself.
+            <div hidden="" sse-swap="thread-update" hx-swap="none"></div>
             for (date, entries) in &days {
                 day(
                     date: date,
@@ -144,9 +176,7 @@ pub async fn entry(
             <div class="entry-content">(content)</div>
             <div class="entry-meta">
                 <time datetime=(moment)>(time)</time>
-                <span class="thread" style=(format!("--thread-color: {}", thread.color))>
-                    (&thread.name)
-                </span>
+                thread_label(thread: thread, oob: false)
             </div>
         </article>
     })

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use topcoat::{
     Error, Result,
-    context::Cx,
+    context::{Cx, context},
     router::{
         content::{Form, Html},
         error::{bad_request, internal_server_error, not_found},
@@ -22,7 +22,12 @@ use topcoat::{
 use super::thread_row;
 use crate::{
     db,
-    ui::{components::entry_thread_select, database, render},
+    ui::{
+        components::entry_thread_select,
+        database,
+        events::{Update, Updates},
+        render,
+    },
 };
 
 module_param!(pub thread_id: i32 else bad_request);
@@ -63,6 +68,10 @@ pub(in crate::ui) async fn update_thread(
             return Err(internal_server_error(Error::msg("failed to save the thread")).into());
         }
     };
+    // Fails only when no event stream is open, which is fine.
+    let _ = context::<Updates>(cx)
+        .0
+        .send(Update::ThreadChanged(thread.clone()));
     let threads = match db::thread::list(database(cx)).await {
         Ok(threads) => threads,
         Err(error) => {

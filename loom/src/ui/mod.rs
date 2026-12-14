@@ -34,7 +34,7 @@ use topcoat::{
 use self::dates::DateFormatter;
 use self::{
     components::{callout, entry_thread_select, timeline},
-    events::NewEntries,
+    events::{Update, Updates},
     session_cookie::CookieTokenStore,
     sessions::Sessions,
     threads::thread_list,
@@ -42,14 +42,14 @@ use self::{
 use crate::{config::AccountConfig, db};
 
 pub fn router(db: DatabaseConnection, account: AccountConfig, dates: DateFormatter) -> Router {
-    // Only the newest few entries wait for slow event streams; one that
+    // Only the newest few updates wait for slow event streams; one that
     // falls further behind misses some.
-    let (new_entries, _) = broadcast::channel(16);
+    let (updates, _) = broadcast::channel(16);
     module_router!()
         .with(db)
         .with(account)
         .with(dates)
-        .with(NewEntries(new_entries))
+        .with(Updates(updates))
         .with(Sessions::default())
         .with(SessionTokenStore::new(CookieTokenStore))
         .layer(LayerFn::new(None::<&str>, turn_errors_into_callouts))
@@ -393,7 +393,7 @@ async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result
         return Err(bad_request("missing or invalid `thread` field").into());
     };
 
-    let saved = match db::entry::add(database(cx), content, thread).await {
+    let (entry, thread) = match db::entry::add(database(cx), content, thread).await {
         Ok(saved) => saved,
         Err(error @ (db::Error::EmptyEntry | db::Error::ThreadNotFound)) => {
             return Err(bad_request(error.to_string()).into());
@@ -404,7 +404,9 @@ async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result
         }
     };
     // Fails only when no event stream is open, which is fine.
-    let _ = context::<NewEntries>(cx).0.send(saved);
+    let _ = context::<Updates>(cx)
+        .0
+        .send(Update::NewEntry(entry, thread));
 
     if headers(cx).contains_key("hx-request") {
         StatusCode::NO_CONTENT.into_response(cx)

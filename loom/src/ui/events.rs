@@ -4,6 +4,12 @@
 //! Each saved entry is sent as a `new-entry` event, carrying the rendered
 //! entry and the entry id as the event id. When an entry starts a new day, a
 //! `new-date` event with an empty day section is sent before it.
+//!
+//! A renamed or recolored thread is sent as a `thread-update` event, carrying
+//! its label marked for an out-of-band swap, so htmx updates the thread's
+//! labels on every card. It has no event id: the ids mark the last entry
+//! sent, for resuming after a reconnect. A thread update sent while a browser
+//! is disconnected is lost; the labels are right again on the next reload.
 
 use tokio::sync::{broadcast, mpsc};
 use tokio_stream::{Stream, wrappers::ReceiverStream};
@@ -19,15 +25,24 @@ use topcoat::{
 };
 
 use super::{
-    components::{day, entry},
+    components::{day, entry, thread_label},
     database,
     dates::DateFormatter,
     render,
 };
 use crate::db;
 
-/// Every entry saved, for the open event streams to pick up.
-pub struct NewEntries(pub broadcast::Sender<(db::entry::Model, db::thread::Model)>);
+/// Every change the open event streams need to know about.
+pub struct Updates(pub broadcast::Sender<Update>);
+
+/// A change sent through `Updates`.
+#[derive(Clone)]
+pub enum Update {
+    /// An entry was saved, in this thread.
+    NewEntry(db::entry::Model, db::thread::Model),
+    /// A thread was renamed or recolored; it holds the thread as saved.
+    ThreadChanged(db::thread::Model),
+}
 
 #[query_params(error = bad_request)]
 struct EventsQuery {
@@ -47,7 +62,7 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
 
     // Subscribe before loading the missed entries, so an entry saved in
     // between isn't lost. It may arrive twice; `Progress` skips it.
-    let mut new_entries = context::<NewEntries>(cx).0.subscribe();
+    let mut updates = context::<Updates>(cx).0.subscribe();
 
     let mut progress = Progress {
         last_id: after,
@@ -85,13 +100,18 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
             }
         }
         loop {
-            match new_entries.recv().await {
-                Ok((entry, thread)) => {
+            match updates.recv().await {
+                Ok(Update::NewEntry(entry, thread)) => {
                     if progress.send(&cx, &sender, entry, thread).await.is_err() {
                         return;
                     }
                 }
-                // This connection fell behind and some entries were dropped.
+                Ok(Update::ThreadChanged(thread)) => {
+                    if send_thread(&cx, &sender, &thread).await.is_err() {
+                        return;
+                    }
+                }
+                // This connection fell behind and some updates were dropped.
                 // Not handled for now.
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => return,
@@ -100,6 +120,20 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
     });
 
     Ok(Sse::new(ReceiverStream::new(receiver)).keep_alive(KeepAlive::new()))
+}
+
+/// Sends a renamed or recolored thread as a `thread-update` event, with its
+/// label marked for an out-of-band swap. Fails when the browser is gone.
+async fn send_thread(
+    cx: &Cx,
+    sender: &mpsc::Sender<Result<Event>>,
+    thread: &db::thread::Model,
+) -> std::result::Result<(), ()> {
+    let html = render(cx, view! { thread_label(thread: thread, oob: true) }).await;
+    sender
+        .send(html.map(|html| Event::new().event("thread-update").data(html)))
+        .await
+        .map_err(|_| ())
 }
 
 /// How far one browser has got: what it has been sent so far.
