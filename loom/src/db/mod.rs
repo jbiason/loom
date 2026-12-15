@@ -57,6 +57,8 @@ pub enum Error {
     LoadAttachments(#[source] DbErr),
     #[error("one of the beads doesn't exist")]
     AttachmentNotFound,
+    #[error("failed to delete unused attachments")]
+    DeleteAttachments(#[source] DbErr),
 }
 
 /// URL of the default database: a SQLite file in Loom's data directory.

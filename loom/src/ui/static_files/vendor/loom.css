@@ -166,6 +166,65 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   line-height: 1.4;
 }
 
+/* A card's images, below the time and thread line: squares of the same
+   size, as many per row as fit, the images cropped to fill them. Until
+   there are real thumbnails, these are the original images, scaled down by
+   the browser. */
+.entry-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.5rem calc(var(--pico-block-spacing-horizontal) / 2) 0;
+}
+
+.entry-images a {
+  display: block;
+  width: 5.4rem;
+  height: 5.4rem;
+  overflow: hidden;
+  border-radius: var(--pico-border-radius);
+  background: var(--loom-band-background);
+}
+
+.entry-images img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* A card's other attachments, below its images: one row each, as wide as
+   the time and thread line, smaller than the text and on a lighter
+   background. */
+.entry-attachments {
+  margin: 0.5rem calc(var(--pico-block-spacing-horizontal) / 2) 0;
+  padding: 0;
+}
+
+.entry-attachments li {
+  margin-bottom: 0.25rem;
+  list-style: none;
+}
+
+.entry-attachments li:last-child {
+  margin-bottom: 0;
+}
+
+.entry-attachments a {
+  display: block;
+  overflow: hidden;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--pico-border-radius);
+  background: var(--loom-band-background);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entry-attachments a:hover {
+  background: var(--loom-band-background-hover);
+}
+
 /* An entry's text, rendered from Markdown (see `markdown.rs`). Pico styles
    the elements themselves; here they are fitted to a card. */
 

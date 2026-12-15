@@ -6,7 +6,7 @@
 //! attachment's id in a hidden field, and saving the knot attaches the ids
 //! it sends.
 
-mod attachment_id;
+pub(super) mod attachment_id;
 
 use topcoat::{
     Error, Result,
@@ -15,6 +15,7 @@ use topcoat::{
         BodyLimit,
         content::{Html, multipart::Multipart},
         error::{bad_request, internal_server_error},
+        href,
         response::{IntoResponse, Response},
         route,
     },
@@ -37,6 +38,55 @@ pub(super) const IMAGE_TYPES: [&str; 5] = [
     "image/png",
     "image/webp",
 ];
+
+/// A knot's attachments in a panel's form: the list of uploaded files (see
+/// `attachment_row`), starting with `attachments`, and below it the file
+/// input. The input uploads a file as soon as it's picked, adds its row to
+/// the list, and then empties itself for the next one.
+///
+/// The form must leave the input's file out of its own request
+/// (`hx-params="not file"`): saving the knot sends only the ids in the
+/// list's hidden fields.
+#[component]
+pub async fn attachments_field(
+    cx: &Cx,
+    attachments: &[db::attachment::Model],
+) -> Result<impl View> {
+    Ok(view! {
+        <ul class="attachments">
+            for attachment in attachments {
+                attachment_row(attachment: attachment)
+            }
+        </ul>
+        <label class="add-attachment">
+            "String a bead "
+            <small>"(attach a file)"</small>
+            <input
+                type="file"
+                name="file"
+                hx-post=(href!(add_attachment))
+                hx-encoding="multipart/form-data"
+                hx-params="file"
+                hx-trigger="change"
+                hx-target="previous .attachments"
+                hx-swap="beforeend"
+                hx-on:htmx:after-request="this.value = ''"
+            />
+        </label>
+    })
+}
+
+/// The ids in a knot form's `attachment` fields, one per file in its list.
+pub(super) fn attachment_ids(fields: &[(String, String)]) -> Result<Vec<i32>> {
+    let mut ids = Vec::new();
+    for (_, id) in fields.iter().filter(|(field, _)| field == "attachment") {
+        let Ok(id) = id.parse() else {
+            return Err(bad_request("invalid `attachment` field").into());
+        };
+        ids.push(id);
+    }
+    Ok(ids)
+}
 
 /// An uploaded attachment in a panel's list: its name, its id in a hidden
 /// field (sent when the knot is saved), and a button that takes it out of
@@ -84,7 +134,12 @@ pub(super) async fn add_attachment(cx: &Cx, mut multipart: Multipart) -> Result<
         return Err(bad_request("the file is empty").into());
     }
 
-    let sha256 = match context::<Storage>(cx).store(&content).await {
+    // The read side of the lock, although this writes: uploads can run
+    // together, only a sweep (which removes files) can't run meanwhile. See
+    // `Storage::lock_for_adding`.
+    let storage = context::<Storage>(cx);
+    let _adding = storage.lock_for_adding().await;
+    let sha256 = match storage.store(&content).await {
         Ok(sha256) => sha256,
         Err(error) => {
             eprintln!("Failed to store the file: {error:?}");

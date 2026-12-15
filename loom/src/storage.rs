@@ -8,6 +8,11 @@
 //! A file is written before its database row (see `db::attachment::add`), so
 //! a crash can leave a file without a row, which is harmless, but never a row
 //! without its file.
+//!
+//! Files nothing uses anymore are removed by `cleanup::sweep`. Adding and
+//! removing files are kept apart by a read-write lock (see
+//! `lock_for_adding`), so a sweep can't remove a file an upload just found
+//! already stored, before the upload adds its rows.
 
 use std::{
     fmt::Write as _,
@@ -18,16 +23,41 @@ use std::{
 };
 
 use sha2::{Digest, Sha256};
-use tokio::{fs, io::AsyncWriteExt};
+use tokio::{
+    fs,
+    io::AsyncWriteExt,
+    sync::{RwLock, RwLockReadGuard, RwLockWriteGuard},
+};
 
 /// Where the files are stored.
 pub struct Storage {
     root: PathBuf,
+    /// Shared by uploads, exclusive for sweeps (see `lock_for_adding`).
+    lock: RwLock<()>,
 }
 
 impl Storage {
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            lock: RwLock::new(()),
+        }
+    }
+
+    /// To hold while adding a file: from storing it to adding its rows.
+    ///
+    /// It's the lock's *read* side, although adding writes to the disk:
+    /// what matters is who can go at the same time. Any number of uploads
+    /// can (they never remove anything), so they share it; a sweep can't,
+    /// so it takes the write side (`lock_for_removing`), and uploads wait
+    /// only while one runs.
+    pub async fn lock_for_adding(&self) -> RwLockReadGuard<'_, ()> {
+        self.lock.read().await
+    }
+
+    /// To hold while removing files: no upload runs meanwhile.
+    pub async fn lock_for_removing(&self) -> RwLockWriteGuard<'_, ()> {
+        self.lock.write().await
     }
 
     /// Where the file with this hash is (or would be) stored.
@@ -63,6 +93,15 @@ impl Storage {
             return Err(error);
         }
         Ok(sha256)
+    }
+
+    /// Removes the file with this hash. One that is already gone counts as
+    /// removed.
+    pub async fn remove(&self, sha256: &str) -> io::Result<()> {
+        match fs::remove_file(self.path(sha256)).await {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
     }
 }
 

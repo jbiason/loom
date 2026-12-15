@@ -4,8 +4,6 @@
 pub(in crate::ui) mod delete;
 pub(in crate::ui) mod edit;
 
-use std::collections::HashMap;
-
 use topcoat::{
     Error, Result,
     context::{Cx, context},
@@ -21,7 +19,7 @@ use topcoat::{
 
 use crate::{
     db,
-    ui::{database, dates::DateFormatter},
+    ui::{attachments::attachment_ids, database, dates::DateFormatter},
 };
 
 module_param!(pub entry_id: i32 else bad_request);
@@ -33,11 +31,17 @@ module_param!(pub entry_id: i32 else bad_request);
 #[route(POST)]
 pub(in crate::ui) async fn update_entry(
     cx: &Cx,
-    Form(form): Form<HashMap<String, String>>,
+    Form(fields): Form<Vec<(String, String)>>,
 ) -> Result<Response> {
     let id = *entry_id(cx)?;
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|(field, _)| field == name)
+            .map(|(_, value)| value.as_str())
+    };
     let (Some(content), Some(thread), Some(date)) =
-        (form.get("content"), form.get("thread"), form.get("date"))
+        (field("content"), field("thread"), field("date"))
     else {
         return Err(bad_request("missing `content`, `thread` or `date` field").into());
     };
@@ -57,7 +61,7 @@ pub(in crate::ui) async fn update_entry(
     // (with its seconds) is kept, so entries saved in the same minute stay in
     // order.
     let dates = context::<DateFormatter>(cx);
-    let date = if *date == dates.input_value(&entry.date) {
+    let date = if date == dates.input_value(&entry.date) {
         entry.date
     } else {
         match dates.parse_input(date) {
@@ -66,10 +70,16 @@ pub(in crate::ui) async fn update_entry(
         }
     };
 
-    match db::entry::update(database(cx), id, content, thread, date).await {
+    let attachments = attachment_ids(&fields)?;
+
+    match db::entry::update(database(cx), id, content, thread, date, &attachments).await {
         Ok(_) => {}
         Err(db::Error::EntryNotFound) => return Err(not_found().into()),
-        Err(error @ (db::Error::EmptyEntry | db::Error::ThreadNotFound)) => {
+        Err(
+            error @ (db::Error::EmptyEntry
+            | db::Error::ThreadNotFound
+            | db::Error::AttachmentNotFound),
+        ) => {
             return Err(bad_request(error.to_string()).into());
         }
         Err(error) => {

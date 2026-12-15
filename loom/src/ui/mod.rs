@@ -1,6 +1,8 @@
 //! Web interface. This module maps to `/`.
 
 mod attachments;
+
+use attachments::{attachment_ids, attachments_field};
 mod components;
 pub mod dates;
 mod entries;
@@ -330,25 +332,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
                     entry_thread_select(threads: &threads, oob: false)
                     <textarea name="content" required="" autofocus=""></textarea>
                     <small>"Markdown enabled."</small>
-                    // The uploaded files (see `attachments::attachment_row`).
-                    <ul class="attachments"></ul>
-                    // Uploads a file as soon as it's picked, and adds its row
-                    // to the list; then empties itself for the next one.
-                    <label class="add-attachment">
-                        "String a bead "
-                        <small>"(attach a file)"</small>
-                        <input
-                            type="file"
-                            name="file"
-                            hx-post=(href!(attachments::add_attachment))
-                            hx-encoding="multipart/form-data"
-                            hx-params="file"
-                            hx-trigger="change"
-                            hx-target="previous .attachments"
-                            hx-swap="beforeend"
-                            hx-on:htmx:after-request="this.value = ''"
-                        />
-                    </label>
+                    attachments_field(attachments: &[])
                     <button type="submit">"Add"</button>
                 </form>
             </div>
@@ -431,32 +415,27 @@ async fn add_entry(cx: &Cx, Form(fields): Form<Vec<(String, String)>>) -> Result
     let Some(thread) = field("thread").and_then(|id| id.parse().ok()) else {
         return Err(bad_request("missing or invalid `thread` field").into());
     };
-    let mut attachments = Vec::new();
-    for (_, id) in fields.iter().filter(|(field, _)| field == "attachment") {
-        let Ok(id) = id.parse() else {
-            return Err(bad_request("invalid `attachment` field").into());
-        };
-        attachments.push(id);
-    }
+    let attachments = attachment_ids(&fields)?;
 
-    let (entry, thread) = match db::entry::add(database(cx), content, thread, &attachments).await {
-        Ok(saved) => saved,
-        Err(
-            error @ (db::Error::EmptyEntry
-            | db::Error::ThreadNotFound
-            | db::Error::AttachmentNotFound),
-        ) => {
-            return Err(bad_request(error.to_string()).into());
-        }
-        Err(error) => {
-            eprintln!("Failed to save the entry: {error:?}");
-            return Err(internal_server_error(Error::msg("failed to save the entry")).into());
-        }
-    };
+    let (entry, thread, attachments) =
+        match db::entry::add(database(cx), content, thread, &attachments).await {
+            Ok(saved) => saved,
+            Err(
+                error @ (db::Error::EmptyEntry
+                | db::Error::ThreadNotFound
+                | db::Error::AttachmentNotFound),
+            ) => {
+                return Err(bad_request(error.to_string()).into());
+            }
+            Err(error) => {
+                eprintln!("Failed to save the entry: {error:?}");
+                return Err(internal_server_error(Error::msg("failed to save the entry")).into());
+            }
+        };
     // Fails only when no event stream is open, which is fine.
     let _ = context::<Updates>(cx)
         .0
-        .send(Update::NewEntry(entry, thread));
+        .send(Update::NewEntry(entry, thread, attachments));
 
     if headers(cx).contains_key("hx-request") {
         StatusCode::NO_CONTENT.into_response(cx)

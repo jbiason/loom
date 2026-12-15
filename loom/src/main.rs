@@ -1,3 +1,4 @@
+mod cleanup;
 mod cli;
 mod config;
 mod db;
@@ -61,6 +62,9 @@ async fn main() -> std::io::Result<()> {
         process::exit(1);
     };
 
+    let storage = Storage::new(data_dir.join("attachments"));
+    cleanup::sweep(&db, &storage).await;
+
     let Ok(listener) = TcpListener::bind(cli.server_addr).await else {
         eprintln!("Failed to listen on {}", cli.server_addr);
         process::exit(1);
@@ -70,7 +74,6 @@ async fn main() -> std::io::Result<()> {
     // On Ctrl+C, open requests get 2 seconds to finish (instead of TopCoat's
     // 30). Event streams never finish on their own, so they are cut then;
     // browsers reconnect them when Loom is back.
-    let storage = Storage::new(data_dir.join("attachments"));
     let service = RouterService::new(ui::router(db, config.account, dates, storage))
         .shutdown_timeout(Duration::from_secs(2));
     topcoat::serve(listener, service).await

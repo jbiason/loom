@@ -3,7 +3,7 @@
 
 use std::time::SystemTime;
 
-use sea_orm::{ActiveValue::Set, TransactionTrait, entity::prelude::*};
+use sea_orm::{ActiveValue::Set, QueryOrder, TransactionTrait, entity::prelude::*};
 
 use super::{Error, file};
 
@@ -23,9 +23,41 @@ pub struct Model {
     pub created_at: DateTimeUtc,
     #[sea_orm(belongs_to, from = "sha256", to = "sha256")]
     pub file: BelongsTo<super::file::Entity>,
+    /// `Option`, since `entry_id` is empty until the entry is saved.
+    #[sea_orm(belongs_to, from = "entry_id", to = "id")]
+    pub entry: BelongsTo<Option<super::entry::Entity>>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}
+
+/// An attachment with its file, which holds its content type and size.
+pub type WithFile = (Model, file::Model);
+
+/// Deletes the uploads not attached to any entry that were made before
+/// `before`: a panel closed without saving its knot leaves them behind.
+/// Returns how many were deleted.
+pub async fn delete_unattached(
+    db: &impl ConnectionTrait,
+    before: DateTimeUtc,
+) -> Result<u64, Error> {
+    let deleted = Entity::delete_many()
+        .filter(Column::EntryId.is_null())
+        .filter(Column::CreatedAt.lt(before))
+        .exec(db)
+        .await
+        .map_err(Error::DeleteAttachments)?;
+    Ok(deleted.rows_affected)
+}
+
+/// The attachments of the entry `entry_id`, in the order they were uploaded.
+pub async fn of_entry(db: &DatabaseConnection, entry_id: i32) -> Result<Vec<Model>, Error> {
+    Entity::find()
+        .filter(Column::EntryId.eq(entry_id))
+        .order_by_asc(Column::Id)
+        .all(db)
+        .await
+        .map_err(Error::LoadAttachments)
+}
 
 /// The attachment with this id, with its file, if there is one.
 pub async fn get(db: &DatabaseConnection, id: i32) -> Result<Option<(Model, file::Model)>, Error> {

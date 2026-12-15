@@ -8,7 +8,13 @@ use topcoat::{
     view::{Child, Unescaped, View, component, view},
 };
 
-use super::{database, dates::DateFormatter, entries::entry_id, markdown};
+use super::{
+    attachments::{IMAGE_TYPES, attachment_id},
+    database,
+    dates::DateFormatter,
+    entries::entry_id,
+    markdown,
+};
 use crate::db;
 
 /// The "New entry" panel's thread select: the thread the entry goes into. The
@@ -91,18 +97,23 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
     // The stream starts after the newest entry shown here.
     let events = href!(super::events::events).resolve(cx);
     let events = match entries.first() {
-        Some((newest, _)) => format!("{events}?after={}", newest.id),
+        Some((newest, ..)) => format!("{events}?after={}", newest.id),
         None => events,
     };
 
-    // Group the entries, each with its thread, by day. They come newest
-    // first, so each day's entries are next to each other.
-    let mut days: Vec<(String, Vec<(db::entry::Model, db::thread::Model)>)> = Vec::new();
-    for (entry, thread) in entries {
-        let date = context::<DateFormatter>(cx).day(&entry.date);
+    // Group the entries, each with its thread and attachments, by day. They
+    // come newest first, so each day's entries are next to each other.
+    type Row = (
+        db::entry::Model,
+        db::thread::Model,
+        Vec<db::attachment::WithFile>,
+    );
+    let mut days: Vec<(String, Vec<Row>)> = Vec::new();
+    for row in entries {
+        let date = context::<DateFormatter>(cx).day(&row.0.date);
         match days.last_mut() {
-            Some((last, entries)) if *last == date => entries.push((entry, thread)),
-            _ => days.push((date, vec![(entry, thread)])),
+            Some((last, entries)) if *last == date => entries.push(row),
+            _ => days.push((date, vec![row])),
         }
     }
 
@@ -127,12 +138,13 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
             for (date, entries) in &days {
                 day(
                     date: date,
-                    for (item, thread) in entries {
+                    for (item, thread, attachments) in entries {
                         entry(
                             id: item.id,
                             content: &item.content,
                             date: &item.date,
                             thread: thread,
+                            attachments: attachments,
                         )
                     }
                 )
@@ -142,10 +154,13 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
 }
 
 /// A single journal entry: its text, then a line with its time on the left
-/// and its thread, as a label in the thread's color, on the right.
+/// and its thread, as a label in the thread's color, on the right, then its
+/// attachments: images as thumbnails, other files as rows with their names,
+/// each linking to the file.
 ///
-/// Clicking it (unless text is being selected), or pressing Enter on it,
-/// loads its edit form into the `#edit-entry` panel and opens the panel.
+/// Clicking it (unless text is being selected, or on a link), or pressing
+/// Enter on it (not on a link), loads its edit form into the `#edit-entry`
+/// panel and opens the panel.
 #[component]
 pub async fn entry(
     cx: &Cx,
@@ -153,8 +168,22 @@ pub async fn entry(
     content: &str,
     date: &DateTime<Utc>,
     thread: &db::thread::Model,
+    attachments: &[db::attachment::WithFile],
 ) -> Result<impl View> {
     let time = context::<DateFormatter>(cx).time(date);
+    // Images are shown as thumbnails; other files as rows with their names.
+    // Each as its address and name.
+    let mut images = Vec::new();
+    let mut files = Vec::new();
+    for (attachment, file) in attachments {
+        let url =
+            href!(attachment_id::download_attachment, attachment_id: attachment.id).resolve(cx);
+        if IMAGE_TYPES.contains(&file.content_type.as_str()) {
+            images.push((url, attachment.name.clone()));
+        } else {
+            files.push((url, attachment.name.clone()));
+        }
+    }
     // The exact moment, for screen readers and scripts.
     let moment = date.to_rfc3339_opts(SecondsFormat::Secs, true);
     Ok(view! {
@@ -162,7 +191,10 @@ pub async fn entry(
             class="entry"
             tabindex="0"
             hx-get=(href!(entry_id::edit::edit_entry, entry_id: id))
-            hx-trigger="click[!window.getSelection().toString()], keyup[key=='Enter']"
+            hx-trigger="
+                click[!window.getSelection().toString() && !target.closest('a')],
+                keyup[key=='Enter' && !target.closest('a')]
+            "
             hx-target="#edit-entry"
             // Replaces the panel's content. Without it, the card would inherit
             // `#timeline`'s `afterbegin` and add a form on every click.
@@ -180,6 +212,27 @@ pub async fn entry(
                 <time datetime=(moment)>(time)</time>
                 thread_label(thread: thread, oob: false)
             </div>
+            // Each opens in a new tab: images are shown there, other files
+            // are downloaded.
+            if !images.is_empty() {
+                <div class="entry-images">
+                    for (url, name) in &images {
+                        <a href=(url) target="_blank" rel="noopener">
+                            // Loaded only when scrolled into view.
+                            <img src=(url) alt=(name) loading="lazy" />
+                        </a>
+                    }
+                </div>
+            }
+            if !files.is_empty() {
+                <ul class="entry-attachments">
+                    for (url, name) in &files {
+                        <li>
+                            <a href=(url) target="_blank" rel="noopener">(name)</a>
+                        </li>
+                    }
+                </ul>
+            }
         </article>
     })
 }

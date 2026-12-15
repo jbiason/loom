@@ -38,8 +38,12 @@ pub struct Updates(pub broadcast::Sender<Update>);
 /// A change sent through `Updates`.
 #[derive(Clone)]
 pub enum Update {
-    /// An entry was saved, in this thread.
-    NewEntry(db::entry::Model, db::thread::Model),
+    /// An entry was saved, in this thread, with these attachments.
+    NewEntry(
+        db::entry::Model,
+        db::thread::Model,
+        Vec<db::attachment::WithFile>,
+    ),
     /// A thread was renamed or recolored; it holds the thread as saved.
     ThreadChanged(db::thread::Model),
 }
@@ -94,15 +98,23 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
     let (sender, receiver) = mpsc::channel(16);
     let cx = cx.clone();
     tokio::spawn(async move {
-        for (entry, thread) in missed {
-            if progress.send(&cx, &sender, entry, thread).await.is_err() {
+        for (entry, thread, attachments) in missed {
+            if progress
+                .send(&cx, &sender, entry, thread, attachments)
+                .await
+                .is_err()
+            {
                 return;
             }
         }
         loop {
             match updates.recv().await {
-                Ok(Update::NewEntry(entry, thread)) => {
-                    if progress.send(&cx, &sender, entry, thread).await.is_err() {
+                Ok(Update::NewEntry(entry, thread, attachments)) => {
+                    if progress
+                        .send(&cx, &sender, entry, thread, attachments)
+                        .await
+                        .is_err()
+                    {
                         return;
                     }
                 }
@@ -145,14 +157,16 @@ struct Progress {
 }
 
 impl Progress {
-    /// Sends `entry` (in `thread`), preceded by a `new-date` event if it
-    /// starts a new day. Fails when the browser is gone.
+    /// Sends `entry` (in `thread`, with `attachments`), preceded by a
+    /// `new-date` event if it starts a new day. Fails when the browser is
+    /// gone.
     async fn send(
         &mut self,
         cx: &Cx,
         sender: &mpsc::Sender<Result<Event>>,
         entry: db::entry::Model,
         thread: db::thread::Model,
+        attachments: Vec<db::attachment::WithFile>,
     ) -> std::result::Result<(), ()> {
         if self.last_id.is_some_and(|last| entry.id <= last) {
             return Ok(());
@@ -172,7 +186,13 @@ impl Progress {
         let html = render(
             cx,
             view! {
-                entry(id: entry.id, content: &entry.content, date: &entry.date, thread: &thread)
+                entry(
+                    id: entry.id,
+                    content: &entry.content,
+                    date: &entry.date,
+                    thread: &thread,
+                    attachments: &attachments,
+                )
             },
         )
         .await;

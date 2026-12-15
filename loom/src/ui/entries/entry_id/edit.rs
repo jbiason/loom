@@ -17,23 +17,25 @@ use topcoat::{
 use super::{delete::delete_entry, entry_id, update_entry};
 use crate::{
     db,
-    ui::{database, dates::DateFormatter, render},
+    ui::{attachments::attachments_field, database, dates::DateFormatter, render},
 };
 
 /// The content of the edit panel (`#edit-entry`) for an entry: its thread,
-/// text, and date and time, with "Save" and "Delete". "Delete" opens a
+/// text, attachments (which can be removed, or added to), and date and time,
+/// with "Save" and "Delete". "Delete" opens a
 /// confirmation popover on top of the panel, which deletes the entry (see
 /// `delete`). Clicking a card loads it there and
 /// opens the panel.
 #[route(GET)]
 pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
     let id = *entry_id(cx)?;
-    let (entry, threads) = match tokio::try_join!(
+    let (entry, threads, attachments) = match tokio::try_join!(
         db::entry::get(database(cx), id),
         db::thread::list(database(cx)),
+        db::attachment::of_entry(database(cx), id),
     ) {
-        Ok((Some(entry), threads)) => (entry, threads),
-        Ok((None, _)) => return Err(not_found().into()),
+        Ok((Some(entry), threads, attachments)) => (entry, threads, attachments),
+        Ok((None, ..)) => return Err(not_found().into()),
         Err(error) => {
             eprintln!("Failed to load the entry: {error:?}");
             return Err(internal_server_error(Error::msg("failed to load the entry")).into());
@@ -59,7 +61,9 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
                         "×"
                     </button>
                 </div>
-                <form hx-post=(save) hx-swap="none">
+                // The file input's uploads aren't sent again when saving:
+                // only their ids, in the list's hidden fields, are.
+                <form hx-post=(save) hx-swap="none" hx-params="not file">
                     <select name="thread" aria-label="Thread" required="">
                         for thread in &threads {
                             if thread.id == entry.thread_id {
@@ -73,6 +77,7 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
                     </select>
                     <textarea name="content" required="">(&entry.content)</textarea>
                     <small>"Markdown enabled."</small>
+                    attachments_field(attachments: &attachments)
                     <input
                         type="datetime-local"
                         name="date"
