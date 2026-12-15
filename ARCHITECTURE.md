@@ -117,7 +117,7 @@ Loom is back.
   `Cache-Control: no-cache`, so a new build's files show on a normal reload.
 - **Panels are popovers.** "New entry", the entry editor and the threads list
   are `popover` elements shown as side panels, so they open and close without
-  scripts.
+  scripts. The image viewer is a popover too, in the middle of the window.
 - **One answer can update several places.** When a change affects more than
   the element that asked for it, the answer also carries the other parts
   marked with `hx-swap-oob`, and htmx puts each in place (for example, adding
@@ -180,6 +180,10 @@ channel (`events::Updates`), and each open stream turns it into events.
   This is also the order the API will use: upload, then send the entry.
 - **On a card,** images are shown as thumbnails (for now, the original images
   scaled down by the browser), and other files as rows with their names.
+  Clicking a thumbnail shows the image in a viewer over the page (a single
+  popover shared by all cards, filled by a small handler on the thumbnail's
+  link); with a modifier key, or without JavaScript, the link opens the image
+  in a new tab instead. Other files open in a new tab, which downloads them.
 - **Unused files are removed at startup.** Removing an attachment, or deleting
   an entry or thread, only deletes rows. When Loom starts, a sweep deletes
   uploads left without an entry for over 24 hours, then the files no

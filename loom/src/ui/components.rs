@@ -212,12 +212,33 @@ pub async fn entry(
                 <time datetime=(moment)>(time)</time>
                 thread_label(thread: thread, oob: false)
             </div>
-            // Each opens in a new tab: images are shown there, other files
-            // are downloaded.
+            // Other files open in a new tab, where they're downloaded; images
+            // are shown in the page's image viewer.
             if !images.is_empty() {
                 <div class="entry-images">
                     for (url, name) in &images {
-                        <a href=(url) target="_blank" rel="noopener">
+                        // A plain click shows the image in the page's viewer
+                        // instead; with a modifier key (to open it in a new
+                        // tab or window), the link works as usual.
+                        <a
+                            href=(url)
+                            target="_blank"
+                            rel="noopener"
+                            hx-on:click="
+                                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+                                    return;
+                                }
+                                event.preventDefault();
+                                const viewer = document.getElementById('image-viewer');
+                                const image = viewer.querySelector('img');
+                                const name = this.querySelector('img').alt;
+                                image.removeAttribute('src');
+                                image.src = this.href;
+                                image.alt = name;
+                                viewer.querySelector('.name').textContent = name;
+                                viewer.showPopover();
+                            "
+                        >
                             // Loaded only when scrolled into view.
                             <img src=(url) alt=(name) loading="lazy" />
                         </a>

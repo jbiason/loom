@@ -179,6 +179,7 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
 
 .entry-images a {
   display: block;
+  cursor: zoom-in;
   width: 5.4rem;
   height: 5.4rem;
   overflow: hidden;
@@ -191,6 +192,49 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* The image viewer: an attached image as large as fits the window, without
+   cropping, over a darkened page, with its name and a close button below.
+   It stays where browsers put popovers, in the middle of the window. */
+#image-viewer {
+  max-width: 95vw;
+  max-height: 95vh;
+  padding: 0.5rem;
+  border: none;
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  color: var(--pico-color);
+  box-shadow: var(--pico-card-box-shadow);
+  cursor: zoom-out;
+}
+
+#image-viewer::backdrop {
+  background: rgb(0 0 0 / 0.7);
+}
+
+#image-viewer img {
+  display: block;
+  max-width: calc(95vw - 1rem);
+  max-height: calc(95vh - 3.5rem);
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+.viewer-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.viewer-footer .name {
+  flex: 1;
+  overflow: hidden;
+  color: var(--pico-muted-color);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* A card's other attachments, below its images: one row each, as wide as

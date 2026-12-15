@@ -340,6 +340,16 @@ async fn home(cx: &Cx) -> Result<impl View> {
             // Filled by the server with an entry's edit form when its card is
             // clicked (see `components::entry`).
             <div id="edit-entry" class="side-panel left" popover=""></div>
+            // Shows an attached image over the page, when its thumbnail is
+            // clicked (see `components::entry`). Clicking anywhere on it
+            // closes it, like clicking outside or pressing Esc.
+            <div id="image-viewer" popover="" hx-on:click="this.hidePopover()">
+                <img alt="" />
+                <div class="viewer-footer">
+                    <span class="name"></span>
+                    <button type="button" class="panel-close" aria-label="Close">"×"</button>
+                </div>
+            </div>
             // A tab on the window's right edge that opens the threads panel.
             <button
                 type="button"
