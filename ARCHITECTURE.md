@@ -10,7 +10,7 @@ changing when the structure changes.
 Loom is a single-user personal journal, served as a web application. You
 write entries in the browser; each entry belongs to a *thread* (a category
 with a name and a color) and is shown on a timeline, newest first, grouped by
-day.
+day. Files can be attached to entries; images are shown on the entry's card.
 
 Later, entries will also come from *spinners*: small separate programs that
 pull your content from other places and push it into Loom through an API (see
@@ -20,11 +20,12 @@ pull your content from other places and push it into Loom through an API (see
 
 The interface names things after weaving; the code uses plainer names:
 
-| On screen | In the code             |
-| --------- | ----------------------- |
-| knot      | entry (`entry`)         |
-| tapestry  | timeline (`timeline`)   |
-| thread    | thread (`thread`)       |
+| On screen | In the code               |
+| --------- | ------------------------- |
+| knot      | entry (`entry`)           |
+| tapestry  | timeline (`timeline`)     |
+| thread    | thread (`thread`)         |
+| bead      | attachment (`attachment`) |
 
 Text shown to people (titles, buttons, messages) uses the names on the left.
 Everything else (modules, types, routes, HTML ids, CSS classes, terminal
@@ -53,7 +54,9 @@ The spinners will be added as their own crates in the workspace.
 4. Checks the display settings (timezone and date formats), so a mistake in
    the file stops Loom at startup instead of on the first page.
 5. Connects to the database and applies any pending migrations (`db`).
-6. Serves the web interface (`ui`) on the server address.
+6. Removes attachments and files nothing uses anymore (`cleanup`, see
+   [Attachments](#attachments)).
+7. Serves the web interface (`ui`) on the server address.
 
 On Ctrl+C, open requests get 2 seconds to finish. The live update streams
 never finish on their own, so they are cut then; browsers reconnect them when
@@ -61,6 +64,7 @@ Loom is back.
 
 ### Code map
 
+- `cleanup`: the sweep that removes unused attachments and files.
 - `cli`: command line options.
 - `config`: the configuration file: the account (username and password hash,
   Argon2id) and the display settings (timezone, date and time formats).
@@ -69,7 +73,11 @@ Loom is back.
   - `thread`: threads, and the rules for them (unique names ignoring case,
     `#rrggbb` colors, never deleting the last one).
   - `entry`: entries.
+  - `attachment`: files attached to entries, or uploaded and waiting for
+    their entry to be saved.
+  - `file`: the stored files, one row per file on disk.
   - `migrations`: the schema.
+- `storage`: the attached files on disk.
 - `ui`: the web interface, through TopCoat. Its module tree follows the URLs:
   `ui/threads/thread_id/edit.rs` serves `/threads/{thread_id}/edit`.
   - `mod.rs`: the router, the page layout, the home page, logging in being
@@ -77,6 +85,8 @@ Loom is back.
   - `components`: pieces shared by several pages and responses (the timeline,
     a day, an entry's card, a thread's label, the "New entry" thread select).
   - `entries`, `threads`: the routes that edit entries and threads.
+  - `attachments`: uploading and serving attached files, and the panels'
+    attachment list.
   - `login`, `logout`, `sessions`, `session_cookie`: logging in and sessions.
   - `events`: the live updates (see below).
   - `dates`: showing dates in the configured timezone and formats, and reading
@@ -147,13 +157,46 @@ channel (`events::Updates`), and each open stream turns it into events.
   addresses, and images become links. This is the only place where HTML that
   TopCoat doesn't escape enters the page.
 
+- **Attached files can't run as Loom.** Anything can be uploaded, including
+  HTML and SVG, which can contain scripts. Every file is served with
+  `Content-Security-Policy: sandbox` and `X-Content-Type-Options: nosniff`,
+  and only common image formats (AVIF, GIF, JPEG, PNG, WebP) are shown in the
+  browser; everything else, SVG included, is downloaded.
+
+### Attachments
+
+- **Files are named by the SHA-256 of their content**, under
+  `attachments/ab/cd/<sha256>` in the data directory. The same content is
+  stored once, however many times it's attached, and a file never changes once
+  written. A file is written (to a temporary name, then renamed) before its
+  rows, so a row never points to a missing file.
+- **Two tables:** `files` (one row per stored file, keyed by its hash, with
+  its content type and size) and `attachments` (one row per file attached to
+  an entry, with the name it was uploaded with). Deleting an entry deletes its
+  attachments.
+- **Files are uploaded as soon as they're picked** in a panel, before the
+  entry is saved. The answer is a row for the panel's list, holding the new
+  attachment's id; saving the entry sends the ids, and Loom attaches them.
+  This is also the order the API will use: upload, then send the entry.
+- **On a card,** images are shown as thumbnails (for now, the original images
+  scaled down by the browser), and other files as rows with their names.
+- **Unused files are removed at startup.** Removing an attachment, or deleting
+  an entry or thread, only deletes rows. When Loom starts, a sweep deletes
+  uploads left without an entry for over 24 hours, then the files no
+  attachment uses: their rows first, then the files on disk. Files on disk
+  without a row (left by a crash during an upload) aren't checked yet.
+- **Uploads and sweeps are kept apart** by a read-write lock in `storage`:
+  uploads take the shared side (they can run together, although they write),
+  a sweep takes the exclusive side. Otherwise a sweep could remove a file that
+  an upload had just found already stored, before the upload added its rows.
+
 ### Files
 
 Loom follows the XDG Base Directory specification:
 
 - Configuration: `$XDG_CONFIG_HOME/loom/loom.toml` (`~/.config/loom/loom.toml`).
-- Data, including the SQLite database: `$XDG_DATA_HOME/loom/`
-  (`~/.local/share/loom/`).
+- Data, including the SQLite database and the attached files:
+  `$XDG_DATA_HOME/loom/` (`~/.local/share/loom/`).
 
 ## Planned
 
@@ -164,5 +207,7 @@ None of these exist yet.
   own token.
 - **Spinners:** separate programs that pull content from other sources
   (Mastodon, Last.fm, email) and push it through the API.
-- **Attachments:** images attached to entries, stored on disk and shown as
-  thumbnails on the cards.
+- **Thumbnails:** small copies of attached images, generated when they're
+  uploaded, instead of the originals scaled by the browser.
+- **GPX and KML attachments:** shown as routes on the card, together with the
+  entries' locations.
