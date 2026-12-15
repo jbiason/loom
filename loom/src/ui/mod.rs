@@ -13,8 +13,6 @@ mod sessions;
 mod static_files;
 mod threads;
 
-use std::collections::HashMap;
-
 use sea_orm::DatabaseConnection;
 use tokio::sync::broadcast;
 use topcoat::{
@@ -316,9 +314,15 @@ async fn home(cx: &Cx) -> Result<impl View> {
                     method="post"
                     hx-post=(href!(add_entry))
                     hx-swap="none"
+                    // The file input's uploads aren't part of the knot: only
+                    // their ids, in the list's hidden fields, are.
+                    hx-params="not file"
+                    // Only for the form's own request: the uploads' events
+                    // bubble up here too.
                     hx-on:htmx:after-request="
-                        if (event.detail.successful) {
+                        if (event.detail.elt === this && event.detail.successful) {
                             this.reset();
+                            this.querySelector('.attachments').replaceChildren();
                             this.closest('[popover]').hidePopover();
                         }
                     "
@@ -326,6 +330,25 @@ async fn home(cx: &Cx) -> Result<impl View> {
                     entry_thread_select(threads: &threads, oob: false)
                     <textarea name="content" required="" autofocus=""></textarea>
                     <small>"Markdown enabled."</small>
+                    // The uploaded files (see `attachments::attachment_row`).
+                    <ul class="attachments"></ul>
+                    // Uploads a file as soon as it's picked, and adds its row
+                    // to the list; then empties itself for the next one.
+                    <label class="add-attachment">
+                        "String a bead "
+                        <small>"(attach a file)"</small>
+                        <input
+                            type="file"
+                            name="file"
+                            hx-post=(href!(attachments::add_attachment))
+                            hx-encoding="multipart/form-data"
+                            hx-params="file"
+                            hx-trigger="change"
+                            hx-target="previous .attachments"
+                            hx-swap="beforeend"
+                            hx-on:htmx:after-request="this.value = ''"
+                        />
+                    </label>
                     <button type="submit">"Add"</button>
                 </form>
             </div>
@@ -388,23 +411,41 @@ async fn home(cx: &Cx) -> Result<impl View> {
     })
 }
 
-/// Receives the form on the home page.
+/// Receives the form on the home page: the knot's `content` and `thread`,
+/// and an `attachment` field for each uploaded file to attach.
 ///
 /// The new entry reaches the page through the event stream, so htmx requests
 /// get an empty response. Without JavaScript, it redirects back to the home
 /// page, so reloading it doesn't send the form again.
 #[route(POST)]
-async fn add_entry(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result<Response> {
-    let Some(content) = form.get("content") else {
+async fn add_entry(cx: &Cx, Form(fields): Form<Vec<(String, String)>>) -> Result<Response> {
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|(field, _)| field == name)
+            .map(|(_, value)| value.as_str())
+    };
+    let Some(content) = field("content") else {
         return Err(bad_request("missing `content` field").into());
     };
-    let Some(thread) = form.get("thread").and_then(|id| id.parse().ok()) else {
+    let Some(thread) = field("thread").and_then(|id| id.parse().ok()) else {
         return Err(bad_request("missing or invalid `thread` field").into());
     };
+    let mut attachments = Vec::new();
+    for (_, id) in fields.iter().filter(|(field, _)| field == "attachment") {
+        let Ok(id) = id.parse() else {
+            return Err(bad_request("invalid `attachment` field").into());
+        };
+        attachments.push(id);
+    }
 
-    let (entry, thread) = match db::entry::add(database(cx), content, thread).await {
+    let (entry, thread) = match db::entry::add(database(cx), content, thread, &attachments).await {
         Ok(saved) => saved,
-        Err(error @ (db::Error::EmptyEntry | db::Error::ThreadNotFound)) => {
+        Err(
+            error @ (db::Error::EmptyEntry
+            | db::Error::ThreadNotFound
+            | db::Error::AttachmentNotFound),
+        ) => {
             return Err(bad_request(error.to_string()).into());
         }
         Err(error) => {

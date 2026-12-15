@@ -2,9 +2,9 @@
 
 use std::time::SystemTime;
 
-use sea_orm::{ActiveValue::Set, QueryOrder, entity::prelude::*};
+use sea_orm::{ActiveValue::Set, QueryOrder, TransactionTrait, entity::prelude::*};
 
-use super::{Error, thread};
+use super::{Error, attachment, thread};
 
 #[sea_orm::model]
 #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
@@ -22,33 +22,55 @@ pub struct Model {
 
 impl ActiveModelBehavior for ActiveModel {}
 
-/// Saves a new entry in the thread `thread_id`, dated now, and returns it as
-/// saved, with its thread.
+/// Saves a new entry in the thread `thread_id`, dated now, with the uploaded
+/// attachments `attachments`, and returns it as saved, with its thread.
 ///
 /// Content that is empty or only whitespace is rejected with
-/// `Error::EmptyEntry`, and a thread that doesn't exist with
-/// `Error::ThreadNotFound`. Otherwise the content is stored as given.
+/// `Error::EmptyEntry`, a thread that doesn't exist with
+/// `Error::ThreadNotFound`, and an attachment that doesn't exist or is
+/// already attached to an entry with `Error::AttachmentNotFound`; nothing is
+/// saved then. Otherwise the content is stored as given.
 pub async fn add(
     db: &DatabaseConnection,
     content: &str,
     thread_id: i32,
+    attachments: &[i32],
 ) -> Result<(Model, thread::Model), Error> {
     if content.trim().is_empty() {
         return Err(Error::EmptyEntry);
     }
-    let Some(thread) = thread::get(db, thread_id).await? else {
+
+    // All or nothing: the entry isn't saved if its attachments can't be
+    // attached.
+    let txn = db.begin().await.map_err(Error::SaveEntry)?;
+    let Some(thread) = thread::get(&txn, thread_id).await? else {
         return Err(Error::ThreadNotFound);
     };
-
     let entry = ActiveModel {
         date: Set(DateTimeUtc::from(SystemTime::now())),
         content: Set(content.to_owned()),
         thread_id: Set(thread_id),
         ..Default::default()
     }
-    .insert(db)
+    .insert(&txn)
     .await
     .map_err(Error::SaveEntry)?;
+
+    let mut attachments = attachments.to_vec();
+    attachments.sort_unstable();
+    attachments.dedup();
+    let attached = attachment::Entity::update_many()
+        .col_expr(attachment::Column::EntryId, Expr::value(entry.id))
+        .filter(attachment::Column::Id.is_in(attachments.iter().copied()))
+        .filter(attachment::Column::EntryId.is_null())
+        .exec(&txn)
+        .await
+        .map_err(Error::SaveEntry)?;
+    if attached.rows_affected != attachments.len() as u64 {
+        return Err(Error::AttachmentNotFound);
+    }
+
+    txn.commit().await.map_err(Error::SaveEntry)?;
     Ok((entry, thread))
 }
 

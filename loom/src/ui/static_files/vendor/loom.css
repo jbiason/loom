@@ -474,6 +474,78 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   line-height: 1;
 }
 
+/* A knot's uploaded files in a panel, one row each: the name, and a "x"
+   that takes it out of the list. */
+.attachments {
+  margin: 0 0 0.5rem;
+  padding: 0;
+}
+
+.attachments li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--pico-border-radius);
+  background: var(--loom-band-background);
+  font-size: 0.875rem;
+  list-style: none;
+}
+
+.attachments .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachments button {
+  margin: 0;
+  padding: 0 0.25rem;
+  border: none;
+  background: none;
+  color: inherit;
+  line-height: 1;
+}
+
+/* The file input under the list: its label is the button, a small one the
+   panel's width, in Pico's "secondary outline" look. Clicking a label opens
+   its input's file picker, so the input itself is hidden; it stays in the
+   page, so it can still be reached with the keyboard. */
+.add-attachment {
+  position: relative;
+  margin-bottom: var(--pico-spacing);
+  padding: 0.25rem 0.75rem;
+  border: var(--pico-border-width) solid var(--pico-secondary);
+  border-radius: var(--pico-border-radius);
+  color: var(--pico-secondary);
+  font-size: 0.875rem;
+  text-align: center;
+  cursor: pointer;
+}
+
+.add-attachment:is(:hover, :focus-within) {
+  border-color: var(--pico-secondary-hover);
+  color: var(--pico-secondary-hover);
+}
+
+/* The label's hint, in the same color as the rest of the button. */
+.add-attachment small {
+  color: inherit;
+}
+
+.add-attachment input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+}
+
 /* A panel's buttons on one line, below its form: the main action (Save, or
    Delete when deleting) takes 75% of the width, the other one 25%. */
 .panel-actions {
