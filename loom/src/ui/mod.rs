@@ -1,5 +1,6 @@
 //! Web interface. This module maps to `/`.
 
+mod attachments;
 mod components;
 pub mod dates;
 mod entries;
@@ -40,9 +41,14 @@ use self::{
     sessions::Sessions,
     threads::thread_list,
 };
-use crate::{config::AccountConfig, db};
+use crate::{config::AccountConfig, db, storage::Storage};
 
-pub fn router(db: DatabaseConnection, account: AccountConfig, dates: DateFormatter) -> Router {
+pub fn router(
+    db: DatabaseConnection,
+    account: AccountConfig,
+    dates: DateFormatter,
+    storage: Storage,
+) -> Router {
     // Only the newest few updates wait for slow event streams; one that
     // falls further behind misses some.
     let (updates, _) = broadcast::channel(16);
@@ -50,6 +56,7 @@ pub fn router(db: DatabaseConnection, account: AccountConfig, dates: DateFormatt
         .with(db)
         .with(account)
         .with(dates)
+        .with(storage)
         .with(Updates(updates))
         .with(Sessions::default())
         .with(SessionTokenStore::new(CookieTokenStore))

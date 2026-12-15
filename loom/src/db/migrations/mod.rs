@@ -7,12 +7,16 @@
 use sea_orm_migration::prelude::*;
 
 mod m20261209_000001_create_entries;
+mod m20261215_000001_create_attachments;
 
 pub struct Migrator;
 
 #[async_trait::async_trait]
 impl MigratorTrait for Migrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(m20261209_000001_create_entries::Migration)]
+        vec![
+            Box::new(m20261209_000001_create_entries::Migration),
+            Box::new(m20261215_000001_create_attachments::Migration),
+        ]
     }
 }

@@ -1,6 +1,7 @@
 mod cli;
 mod config;
 mod db;
+mod storage;
 mod ui;
 
 use std::{
@@ -19,6 +20,7 @@ use topcoat::router::RouterService;
 use crate::{
     cli::Cli,
     config::{AccountConfig, Config, DisplayConfig},
+    storage::Storage,
     ui::dates::DateFormatter,
 };
 
@@ -68,7 +70,8 @@ async fn main() -> std::io::Result<()> {
     // On Ctrl+C, open requests get 2 seconds to finish (instead of TopCoat's
     // 30). Event streams never finish on their own, so they are cut then;
     // browsers reconnect them when Loom is back.
-    let service = RouterService::new(ui::router(db, config.account, dates))
+    let storage = Storage::new(data_dir.join("attachments"));
+    let service = RouterService::new(ui::router(db, config.account, dates, storage))
         .shutdown_timeout(Duration::from_secs(2));
     topcoat::serve(listener, service).await
 }

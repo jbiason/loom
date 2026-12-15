@@ -1,7 +1,9 @@
 //! Database: one module per table (its model and the operations on it), plus
 //! the migrations that create and change the tables.
 
+pub mod attachment;
 pub mod entry;
+pub mod file;
 pub mod migrations;
 pub mod thread;
 
@@ -49,6 +51,10 @@ pub enum Error {
     LastThread,
     #[error("knots can't be moved to the thread being deleted")]
     MoveToSameThread,
+    #[error("failed to save the attachment")]
+    SaveAttachment(#[source] DbErr),
+    #[error("failed to load the attachments")]
+    LoadAttachments(#[source] DbErr),
 }
 
 /// URL of the default database: a SQLite file in Loom's data directory.

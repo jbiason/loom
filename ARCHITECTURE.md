@@ -45,7 +45,7 @@ The spinners will be added as their own crates in the workspace.
 `main.rs` runs these steps in order, and exits with a message if any fails:
 
 1. Parses the command line (`cli`). Every option can also come from an
-   environment variable (`LOOM_SERVER_ADDR`, `LOOM_DATABASE_URL`, …).
+   environment variable (`LOOM_SERVER_ADDR`, `LOOM_DATABASE_URL`, ...).
 2. Creates the data directory.
 3. Loads the configuration file (`config`). If there is none, it asks for a
    username, a password and the timezone in the terminal, and writes the file

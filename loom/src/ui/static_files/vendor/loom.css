@@ -169,7 +169,7 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
 /* An entry's text, rendered from Markdown (see `markdown.rs`). Pico styles
    the elements themselves; here they are fitted to a card. */
 
-/* No space under the last element (paragraph, list, table…): the card's own
+/* No space under the last element (paragraph, list, table...): the card's own
    padding is enough. */
 .entry-content > :last-child {
   margin-bottom: 0;

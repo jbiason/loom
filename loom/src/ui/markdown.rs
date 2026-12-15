@@ -5,7 +5,7 @@
 //! or load anything on its own. `to_html` changes the parsed Markdown before
 //! rendering it:
 //!
-//! - Raw HTML in the text (`<script>`, `<img onerror=…>`) is shown as text,
+//! - Raw HTML in the text (`<script>`, `<img onerror=...>`) is shown as text,
 //!   as typed.
 //! - Links only keep `http:`, `https:` and `mailto:` addresses; any other
 //!   (such as `javascript:`) leaves the link's text without a link.
