@@ -188,9 +188,9 @@ channel (`events::Updates`), and each open stream turns it into events.
   Clicking a thumbnail shows the image in a viewer over the page (a single
   popover shared by all cards, filled by a small handler on the thumbnail's
   link); with a modifier key, or without JavaScript, the link opens the image
-  in a new tab instead. GPX files are tiles too, with a route icon, and open
-  the map viewer the same way (see [Maps](#maps)). Other files open in a new
-  tab, which downloads them.
+  in a new tab instead. GPX files come first, as rows with a globe before
+  their names, and open the map viewer the same way (see [Maps](#maps)).
+  Other files open in a new tab, which downloads them.
 - **Unused files are removed at startup.** Removing an attachment, or deleting
   an entry or thread, only deletes rows. When Loom starts, a sweep deletes
   uploads left without an entry for over 24 hours, then the files no
@@ -241,8 +241,8 @@ None of these exist yet.
   (Mastodon, Last.fm, email) and push it through the API.
 - **Thumbnails:** small copies of attached images, generated when they're
   uploaded, instead of the originals scaled by the browser.
-- **Track previews:** a GPX tile showing the track's shape, drawn as SVG from
-  its points, instead of the route icon.
+- **Track previews:** the track's shape, drawn as SVG from its points,
+  instead of the globe.
 - **KML attachments:** shown on the map like GPX files.
 - **Entry locations:** a location per entry, set in the edit panel (and later
   by spinners), shown as a globe next to the thread's label that opens the
