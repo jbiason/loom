@@ -234,6 +234,25 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   border-radius: var(--pico-border-radius);
 }
 
+/* A message over the middle of the map, above Leaflet's panes and controls
+   (which go up to z-index 1000). */
+#map-viewer .map-area {
+  position: relative;
+}
+
+#map-viewer .map-message {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1001;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  box-shadow: var(--pico-card-box-shadow);
+  transform: translate(-50%, -50%);
+}
+
 .viewer-footer {
   display: flex;
   align-items: center;

@@ -357,7 +357,11 @@ async fn home(cx: &Cx) -> Result<impl View> {
             // Clicks on the map are for moving it, so only the close button,
             // clicking outside or pressing Esc close it.
             <div id="map-viewer" popover="">
-                <div class="map"></div>
+                <div class="map-area">
+                    <div class="map"></div>
+                    // Loading, or why there's nothing to draw.
+                    <p class="map-message" hidden=""></p>
+                </div>
                 <div class="viewer-footer">
                     <span class="name"></span>
                     <button
