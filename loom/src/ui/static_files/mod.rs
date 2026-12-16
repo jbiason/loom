@@ -28,6 +28,11 @@ const SSE: &str = include_str!("vendor/sse.min.js");
 /// Pico CSS 2.1.1, the classless version, from npm (`@picocss/pico`, MIT; the
 /// license is in `vendor/pico-LICENSE.md`).
 const PICO: &str = include_str!("vendor/pico.classless.min.css");
+/// Leaflet 1.9.4, for maps, from npm (`leaflet`, BSD-2-Clause; the license
+/// is in `vendor/leaflet-LICENSE`). Its CSS refers to a few images (marker
+/// icons, the layers control) that aren't served: Loom doesn't use them.
+const LEAFLET_JS: &str = include_str!("vendor/leaflet.js");
+const LEAFLET_CSS: &str = include_str!("vendor/leaflet.css");
 /// Loom's own styles, on top of Pico.
 const LOOM: &str = include_str!("vendor/loom.css");
 
@@ -64,6 +69,16 @@ pub(super) async fn sse(cx: &Cx) -> Result<Js<&'static str>> {
 #[route(GET "./pico.css")]
 pub(super) async fn pico(cx: &Cx) -> Result<Css<&'static str>> {
     Ok(Css(PICO))
+}
+
+#[route(GET "./leaflet.js")]
+pub(super) async fn leaflet_js(cx: &Cx) -> Result<Js<&'static str>> {
+    Ok(Js(LEAFLET_JS))
+}
+
+#[route(GET "./leaflet.css")]
+pub(super) async fn leaflet_css(cx: &Cx) -> Result<Css<&'static str>> {
+    Ok(Css(LEAFLET_CSS))
 }
 
 #[route(GET "./loom.css")]

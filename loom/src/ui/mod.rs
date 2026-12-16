@@ -227,9 +227,11 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <meta name="htmx-config" content=(HTMX_CONFIG) />
                 <title>(title)</title>
                 <link rel="stylesheet" href=(href!(static_files::pico)) />
+                <link rel="stylesheet" href=(href!(static_files::leaflet_css)) />
                 <link rel="stylesheet" href=(href!(static_files::loom)) />
                 <script src=(href!(static_files::htmx))></script>
                 <script src=(href!(static_files::sse))></script>
+                <script src=(href!(static_files::leaflet_js))></script>
             </head>
             <body>
                 <header>
