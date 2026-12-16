@@ -137,8 +137,8 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   outline: none;
 }
 
-/* The card's bottom line: the time on the left (later the thread on the
-   right), smaller and fainter than the text. */
+/* The card's bottom line, after its text and attachments: the time on the
+   left and the thread on the right, smaller and fainter than the text. */
 .entry-meta {
   display: flex;
   justify-content: space-between;
@@ -154,6 +154,11 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
 /* The card's thread: a label with its name, tinted with its color (set on
    the element as `--thread-color`) and bordered in the full color. The text
    keeps the page's color, so it's readable whatever color was picked. */
+/* After attachments, the same space as between them and the text. */
+:is(.entry-images, .entry-attachments) + .entry-meta {
+  margin-top: 0.5rem;
+}
+
 .entry-meta .thread {
   display: inline-block;
   padding: 0.125rem 0.5rem;
@@ -166,7 +171,7 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   line-height: 1.4;
 }
 
-/* A card's images, below the time and thread line: squares of the same
+/* A card's images, below its text: squares of the same
    size, as many per row as fit, the images cropped to fill them. Until
    there are real thumbnails, these are the original images, scaled down by
    the browser. */

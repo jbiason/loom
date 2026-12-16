@@ -157,11 +157,11 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
 /// at the text's size; the name says what it is, so screen readers skip it.
 const GLOBE_ICON: &str = r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>"#;
 
-/// A single journal entry: its text, then a line with its time on the left
-/// and its thread, as a label in the thread's color, on the right, then its
-/// attachments: GPX files as rows with a globe before their names (opening a
-/// map), images as thumbnails, and other files as rows with their names,
-/// each linking to the file.
+/// A single journal entry: its text, then its attachments (GPX files as rows
+/// with a globe before their names, opening a map; images as thumbnails;
+/// other files as rows with their names; each linking to the file), then a
+/// line with its time on the left and its thread, as a label in the thread's
+/// color, on the right.
 ///
 /// Clicking it (unless text is being selected, or on a link), or pressing
 /// Enter on it (not on a link), loads its edit form into the `#edit-entry`
@@ -217,10 +217,6 @@ pub async fn entry(
             // Safe to insert as is: `to_html` escapes raw HTML and drops
             // unsafe links (see `markdown`).
             <div class="entry-content">(Unescaped::new_unchecked(markdown::to_html(content)))</div>
-            <div class="entry-meta">
-                <time datetime=(moment)>(time)</time>
-                thread_label(thread: thread, oob: false)
-            </div>
             // GPX files are shown in the page's map viewer, images in its
             // image viewer; other files open in a new tab, where they're
             // downloaded.
@@ -292,6 +288,11 @@ pub async fn entry(
                     }
                 </ul>
             }
+            // Last, after the attachments, so it closes the card.
+            <div class="entry-meta">
+                <time datetime=(moment)>(time)</time>
+                thread_label(thread: thread, oob: false)
+            </div>
         </article>
     })
 }
