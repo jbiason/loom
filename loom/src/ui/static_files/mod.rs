@@ -33,6 +33,8 @@ const PICO: &str = include_str!("vendor/pico.classless.min.css");
 /// icons, the layers control) that aren't served: Loom doesn't use them.
 const LEAFLET_JS: &str = include_str!("vendor/leaflet.js");
 const LEAFLET_CSS: &str = include_str!("vendor/leaflet.css");
+/// Loom's own script for maps, on top of Leaflet.
+const MAP: &str = include_str!("vendor/map.js");
 /// Loom's own styles, on top of Pico.
 const LOOM: &str = include_str!("vendor/loom.css");
 
@@ -79,6 +81,11 @@ pub(super) async fn leaflet_js(cx: &Cx) -> Result<Js<&'static str>> {
 #[route(GET "./leaflet.css")]
 pub(super) async fn leaflet_css(cx: &Cx) -> Result<Css<&'static str>> {
     Ok(Css(LEAFLET_CSS))
+}
+
+#[route(GET "./map.js")]
+pub(super) async fn map(cx: &Cx) -> Result<Js<&'static str>> {
+    Ok(Js(MAP))
 }
 
 #[route(GET "./loom.css")]

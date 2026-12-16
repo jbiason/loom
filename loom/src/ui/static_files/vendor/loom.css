@@ -194,10 +194,10 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   object-fit: cover;
 }
 
-/* The image viewer: an attached image as large as fits the window, without
-   cropping, over a darkened page, with its name and a close button below.
-   It stays where browsers put popovers, in the middle of the window. */
-#image-viewer {
+/* The image and map viewers: a card over a darkened page, with a name and a
+   close button below. They stay where browsers put popovers, in the middle
+   of the window. */
+:is(#image-viewer, #map-viewer) {
   max-width: 95vw;
   max-height: 95vh;
   padding: 0.5rem;
@@ -206,11 +206,16 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   background: var(--pico-card-background-color);
   color: var(--pico-color);
   box-shadow: var(--pico-card-box-shadow);
-  cursor: zoom-out;
 }
 
-#image-viewer::backdrop {
+:is(#image-viewer, #map-viewer)::backdrop {
   background: rgb(0 0 0 / 0.7);
+}
+
+/* The image viewer shows an attached image as large as fits the window,
+   without cropping; clicking anywhere on it closes it. */
+#image-viewer {
+  cursor: zoom-out;
 }
 
 #image-viewer img {
@@ -219,6 +224,14 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   max-height: calc(95vh - 3.5rem);
   margin: 0 auto;
   object-fit: contain;
+}
+
+/* The map viewer's map: a fixed size, since Leaflet fills its element rather
+   than sizing it. */
+#map-viewer .map {
+  width: min(calc(95vw - 1rem), 60rem);
+  height: min(calc(95vh - 3.5rem), 40rem);
+  border-radius: var(--pico-border-radius);
 }
 
 .viewer-footer {

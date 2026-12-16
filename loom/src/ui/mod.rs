@@ -232,6 +232,7 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <script src=(href!(static_files::htmx))></script>
                 <script src=(href!(static_files::sse))></script>
                 <script src=(href!(static_files::leaflet_js))></script>
+                <script src=(href!(static_files::map))></script>
             </head>
             <body>
                 <header>
@@ -350,6 +351,24 @@ async fn home(cx: &Cx) -> Result<impl View> {
                 <div class="viewer-footer">
                     <span class="name"></span>
                     <button type="button" class="panel-close" aria-label="Close">"×"</button>
+                </div>
+            </div>
+            // Shows a map over the page (see `static_files/vendor/map.js`).
+            // Clicks on the map are for moving it, so only the close button,
+            // clicking outside or pressing Esc close it.
+            <div id="map-viewer" popover="">
+                <div class="map"></div>
+                <div class="viewer-footer">
+                    <span class="name"></span>
+                    <button
+                        type="button"
+                        class="panel-close"
+                        aria-label="Close"
+                        popovertarget="map-viewer"
+                        popovertargetaction="hide"
+                    >
+                        "×"
+                    </button>
                 </div>
             </div>
             // A tab on the window's right edge that opens the threads panel.
