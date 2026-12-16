@@ -39,6 +39,13 @@ pub(super) const IMAGE_TYPES: [&str; 5] = [
     "image/webp",
 ];
 
+/// Whether an attachment is a GPX file (a track, a route, or waypoints),
+/// shown on a map. Browsers rarely know GPX files' type, and send them as
+/// `application/octet-stream`, so the name's extension counts too.
+pub(super) fn is_track(name: &str, content_type: &str) -> bool {
+    content_type == "application/gpx+xml" || name.to_ascii_lowercase().ends_with(".gpx")
+}
+
 /// A knot's attachments in a panel's form: the list of uploaded files (see
 /// `attachment_row`), starting with `attachments`, and below it the file
 /// input. The input uploads a file as soon as it's picked, adds its row to
@@ -174,7 +181,16 @@ fn display_name(sent: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::display_name;
+    use super::{display_name, is_track};
+
+    #[test]
+    fn tracks() {
+        assert!(is_track("walk.gpx", "application/octet-stream"));
+        assert!(is_track("WALK.GPX", "application/octet-stream"));
+        assert!(is_track("walk", "application/gpx+xml"));
+        assert!(!is_track("walk.gpx.txt", "text/plain"));
+        assert!(!is_track("gpx", "application/octet-stream"));
+    }
 
     #[test]
     fn display_names() {

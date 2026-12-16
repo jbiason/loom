@@ -10,7 +10,8 @@ changing when the structure changes.
 Loom is a single-user personal journal, served as a web application. You
 write entries in the browser; each entry belongs to a *thread* (a category
 with a name and a color) and is shown on a timeline, newest first, grouped by
-day. Files can be attached to entries; images are shown on the entry's card.
+day. Files can be attached to entries; images are shown on the entry's card,
+and GPX files (recorded tracks and routes) on a map.
 
 Later, entries will also come from *spinners*: small separate programs that
 pull your content from other places and push it into Loom through an API (see
@@ -92,7 +93,9 @@ Loom is back.
   - `dates`: showing dates in the configured timezone and formats, and reading
     them back from forms.
   - `markdown`: rendering entries (see [Security](#security)).
-  - `static_files`: the CSS and JavaScript files.
+  - `static_files`: the CSS and JavaScript files: the vendored libraries
+    (Pico CSS, htmx and its SSE extension, Leaflet), and Loom's own
+    `loom.css` and `map.js`.
 
 ## Decisions
 
@@ -112,12 +115,15 @@ Loom is back.
 - **Server-rendered HTML, no frontend build.** Pages and fragments are
   rendered by TopCoat; htmx sends forms and swaps the HTML that comes back.
   The only styles are Pico CSS (classless) and Loom's own `loom.css`.
+  Scripts are small handlers inline in the HTML (`hx-on`), except for maps
+  (see [Maps](#maps)).
 - **A single binary.** The CSS and JavaScript files are compiled into it, so
   there is nothing to install next to it. They are served with
   `Cache-Control: no-cache`, so a new build's files show on a normal reload.
 - **Panels are popovers.** "New entry", the entry editor and the threads list
   are `popover` elements shown as side panels, so they open and close without
-  scripts. The image viewer is a popover too, in the middle of the window.
+  scripts. The image and map viewers are popovers too, in the middle of the
+  window.
 - **One answer can update several places.** When a change affects more than
   the element that asked for it, the answer also carries the other parts
   marked with `hx-swap-oob`, and htmx puts each in place (for example, adding
@@ -156,7 +162,6 @@ channel (`events::Updates`), and each open stream turns it into events.
   an entry is shown as text, links only keep `http:`, `https:` and `mailto:`
   addresses, and images become links. This is the only place where HTML that
   TopCoat doesn't escape enters the page.
-
 - **Attached files can't run as Loom.** Anything can be uploaded, including
   HTML and SVG, which can contain scripts. Every file is served with
   `Content-Security-Policy: sandbox` and `X-Content-Type-Options: nosniff`,
@@ -183,7 +188,9 @@ channel (`events::Updates`), and each open stream turns it into events.
   Clicking a thumbnail shows the image in a viewer over the page (a single
   popover shared by all cards, filled by a small handler on the thumbnail's
   link); with a modifier key, or without JavaScript, the link opens the image
-  in a new tab instead. Other files open in a new tab, which downloads them.
+  in a new tab instead. GPX files are tiles too, with a route icon, and open
+  the map viewer the same way (see [Maps](#maps)). Other files open in a new
+  tab, which downloads them.
 - **Unused files are removed at startup.** Removing an attachment, or deleting
   an entry or thread, only deletes rows. When Loom starts, a sweep deletes
   uploads left without an entry for over 24 hours, then the files no
@@ -193,6 +200,27 @@ channel (`events::Updates`), and each open stream turns it into events.
   uploads take the shared side (they can run together, although they write),
   a sweep takes the exclusive side. Otherwise a sweep could remove a file that
   an upload had just found already stored, before the upload added its rows.
+
+### Maps
+
+- **Leaflet draws the maps,** on OpenStreetMap's tiles. It's vendored like
+  htmx, and Loom's own `map.js` builds on it.
+- **One map, in a popover shared by all cards** (`#map-viewer`). It's created
+  the first time the popover opens (a map created while hidden would measure
+  0x0), and reused after that, cleared each time.
+- **GPX files are read in the browser.** `map.js` fetches the attachment and
+  parses it with `DOMParser`: track segments and routes become lines, and
+  waypoints circles, and the view is fitted to them. Loom itself doesn't
+  parse GPX, so it needs no Rust dependency for it.
+- **GPX files are recognized by name or type:** a `.gpx` extension, or
+  `application/gpx+xml`. Browsers rarely know the type, and send GPX files as
+  `application/octet-stream`. It's decided when the card is drawn, so nothing
+  about it is stored.
+- **OpenStreetMap's tile servers** are free under a usage policy: the
+  attribution is shown on the map, and a personal journal is light use.
+  Opening a map loads tiles from them, which tells them roughly what area is
+  being looked at; nothing is loaded until a map is opened. Another tile
+  provider, or a self-hosted one, is a single address in `map.js`.
 
 ### Files
 
@@ -213,5 +241,9 @@ None of these exist yet.
   (Mastodon, Last.fm, email) and push it through the API.
 - **Thumbnails:** small copies of attached images, generated when they're
   uploaded, instead of the originals scaled by the browser.
-- **GPX and KML attachments:** shown as routes on the card, together with the
-  entries' locations.
+- **Track previews:** a GPX tile showing the track's shape, drawn as SVG from
+  its points, instead of the route icon.
+- **KML attachments:** shown on the map like GPX files.
+- **Entry locations:** a location per entry, set in the edit panel (and later
+  by spinners), shown as a globe next to the thread's label that opens the
+  map viewer with a marker.

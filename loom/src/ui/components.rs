@@ -9,7 +9,7 @@ use topcoat::{
 };
 
 use super::{
-    attachments::{IMAGE_TYPES, attachment_id},
+    attachments::{IMAGE_TYPES, attachment_id, is_track},
     database,
     dates::DateFormatter,
     entries::entry_id,
@@ -153,10 +153,16 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
     })
 }
 
+/// The icon on a GPX file's tile: a winding route between two points. Drawn
+/// in the text's color; the tile's name says what it is, so screen readers
+/// skip it.
+const ROUTE_ICON: &str = r#"<svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><path d="M7 19c4 0 3-7 5-7s1-7 5-7"/></svg>"#;
+
 /// A single journal entry: its text, then a line with its time on the left
 /// and its thread, as a label in the thread's color, on the right, then its
-/// attachments: images as thumbnails, other files as rows with their names,
-/// each linking to the file.
+/// attachments: images and GPX files as tiles (thumbnails, and a route icon
+/// that opens a map), other files as rows with their names, each linking to
+/// the file.
 ///
 /// Clicking it (unless text is being selected, or on a link), or pressing
 /// Enter on it (not on a link), loads its edit form into the `#edit-entry`
@@ -171,17 +177,21 @@ pub async fn entry(
     attachments: &[db::attachment::WithFile],
 ) -> Result<impl View> {
     let time = context::<DateFormatter>(cx).time(date);
-    // Images are shown as thumbnails; other files as rows with their names.
-    // Each as its address and name.
-    let mut images = Vec::new();
+    // Images and GPX files are shown as tiles, in the order they were
+    // attached; other files as rows with their names. Each as its address
+    // and name (and, for tiles, whether it's a track).
+    let mut tiles = Vec::new();
     let mut files = Vec::new();
     for (attachment, file) in attachments {
         let url =
             href!(attachment_id::download_attachment, attachment_id: attachment.id).resolve(cx);
+        let name = attachment.name.clone();
         if IMAGE_TYPES.contains(&file.content_type.as_str()) {
-            images.push((url, attachment.name.clone()));
+            tiles.push((false, url, name));
+        } else if is_track(&name, &file.content_type) {
+            tiles.push((true, url, name));
         } else {
-            files.push((url, attachment.name.clone()));
+            files.push((url, name));
         }
     }
     // The exact moment, for screen readers and scripts.
@@ -213,35 +223,60 @@ pub async fn entry(
                 thread_label(thread: thread, oob: false)
             </div>
             // Other files open in a new tab, where they're downloaded; images
-            // are shown in the page's image viewer.
-            if !images.is_empty() {
+            // are shown in the page's image viewer, GPX files in its map
+            // viewer.
+            if !tiles.is_empty() {
                 <div class="entry-images">
-                    for (url, name) in &images {
-                        // A plain click shows the image in the page's viewer
-                        // instead; with a modifier key (to open it in a new
-                        // tab or window), the link works as usual.
-                        <a
-                            href=(url)
-                            target="_blank"
-                            rel="noopener"
-                            hx-on:click="
-                                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
-                                    return;
-                                }
-                                event.preventDefault();
-                                const viewer = document.getElementById('image-viewer');
-                                const image = viewer.querySelector('img');
-                                const name = this.querySelector('img').alt;
-                                image.removeAttribute('src');
-                                image.src = this.href;
-                                image.alt = name;
-                                viewer.querySelector('.name').textContent = name;
-                                viewer.showPopover();
-                            "
-                        >
-                            // Loaded only when scrolled into view.
-                            <img src=(url) alt=(name) loading="lazy" />
-                        </a>
+                    for (track, url, name) in &tiles {
+                        // A plain click shows the track in the page's map
+                        // viewer instead (see `static_files/vendor/map.js`);
+                        // with a modifier key, the link works as usual, and
+                        // downloads the file.
+                        if *track {
+                            <a
+                                class="track"
+                                href=(url)
+                                target="_blank"
+                                rel="noopener"
+                                title=(name)
+                                hx-on:click="
+                                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+                                        return;
+                                    }
+                                    event.preventDefault();
+                                    showTrack(this.href, this.title);
+                                "
+                            >
+                                (Unescaped::new_unchecked(ROUTE_ICON))
+                                <span class="name">(name)</span>
+                            </a>
+                        } else {
+                            // A plain click shows the image in the page's viewer
+                            // instead; with a modifier key (to open it in a new
+                            // tab or window), the link works as usual.
+                            <a
+                                href=(url)
+                                target="_blank"
+                                rel="noopener"
+                                hx-on:click="
+                                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+                                        return;
+                                    }
+                                    event.preventDefault();
+                                    const viewer = document.getElementById('image-viewer');
+                                    const image = viewer.querySelector('img');
+                                    const name = this.querySelector('img').alt;
+                                    image.removeAttribute('src');
+                                    image.src = this.href;
+                                    image.alt = name;
+                                    viewer.querySelector('.name').textContent = name;
+                                    viewer.showPopover();
+                                "
+                            >
+                                // Loaded only when scrolled into view.
+                                <img src=(url) alt=(name) loading="lazy" />
+                            </a>
+                        }
                     }
                 </div>
             }
