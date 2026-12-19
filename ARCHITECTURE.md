@@ -91,8 +91,10 @@ Loom is back.
 - `storage`: the attached files on disk.
 - `ui`: the web interface, through TopCoat. Its module tree follows the URLs:
   `ui/threads/thread_id/edit.rs` serves `/threads/{thread_id}/edit`.
-  - `mod.rs`: the router, the page layout, the home page, logging in being
+  - `mod.rs`: the router, the page layout, the journal's pages' frame (the
+    tabs, panels and viewers) and the "Current" tab, logging in being
     required, and turning errors into messages.
+  - `on_this_day`: the "On this day" tab.
   - `components`: pieces shared by several pages and responses (the timeline,
     a month, a day, an entry's card, a thread's label, the "New entry" thread
     select).
@@ -152,11 +154,23 @@ Loom is back.
   the first (newest) card of each day, so a new entry arriving live on top
   of its day takes the day over from the card below, without the server
   changing that card.
+- **The journal has tabs, each its own page:** "Current" (`/`, the whole
+  timeline) and "On this day" (`/on-this-day`). Switching is a plain link,
+  so a tab can be reloaded or bookmarked. Both pages share the same panels
+  and viewers, so cards work the same on either.
+- **"On this day" shows today's day and month in earlier years,** one heading
+  per year, with the year and how long ago it was, from the oldest entry's year. Since
+  dates are stored in UTC, each year's day is turned into its start and end
+  in the configured timezone, and the entries inside any of those ranges are
+  loaded, which works the same on SQLite and PostgreSQL. A February 29 only
+  matches February 29.
 
 ### Live updates
 
-Each page keeps a server-sent events stream open (`/events`), so changes show
-in every open tab without reloading. The events are:
+The "Current" page keeps a server-sent events stream open (`/events`), so
+changes show in every open tab without reloading. "On this day" has none:
+new entries never belong to an earlier year, and thread changes show there
+after a reload. The events are:
 
 | Event            | Carries                                 | Effect on the page                                                                                  |
 | ---------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------- |

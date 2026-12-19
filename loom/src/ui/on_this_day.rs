@@ -21,7 +21,7 @@ use crate::db;
 segment!(rename: "on-this-day");
 
 /// Today's day and month in every earlier year, from the oldest entry's year,
-/// newest first: a heading per year (e.g. "2025 · 1 year ago") followed by
+/// newest first: a heading per year (the year and how long ago it was) followed by
 /// its entries. A February 29 only matches February 29.
 ///
 /// It doesn't listen for updates: new entries happen today, never in an
