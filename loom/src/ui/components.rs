@@ -138,11 +138,22 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
         }
     };
 
-    // The stream starts after the newest entry shown here.
+    // The stream starts after the last entry saved among those shown here
+    // (the highest id: not the newest date, since an entry may be dated
+    // before others saved earlier), and sends only the shown thread's
+    // entries.
+    let mut query = Vec::new();
+    if let Some(last) = entries.iter().map(|(entry, ..)| entry.id).max() {
+        query.push(format!("after={last}"));
+    }
+    if let Some(thread) = thread {
+        query.push(format!("thread={thread}"));
+    }
     let events = href!(super::events::events).resolve(cx);
-    let events = match entries.first() {
-        Some((newest, ..)) => format!("{events}?after={}", newest.id),
-        None => events,
+    let events = if query.is_empty() {
+        events
+    } else {
+        format!("{events}?{}", query.join("&"))
     };
 
     // Group the entries, each with its thread and attachments, by month,

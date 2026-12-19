@@ -5,6 +5,8 @@
 //! entry and the entry id as the event id. When an entry starts a new day, a
 //! `new-date` event with an empty day is sent before it, and when it also
 //! starts a new month, a `new-month` event with an empty month before that.
+//! A page showing only one thread asks for its entries only (`thread` in the
+//! query); the others are skipped.
 //!
 //! A new thread is sent as a `thread-added` event, carrying its option marked
 //! for an out-of-band swap, so htmx adds it to every thread select.
@@ -73,18 +75,24 @@ pub enum Update {
 
 #[query_params(error = bad_request)]
 struct EventsQuery {
-    /// The id of the newest entry on the page.
+    /// The id of the last entry saved among those on the page (the highest).
     after: Option<i32>,
+    /// The only thread whose entries to send, if the page shows only one.
+    thread: Option<i32>,
 }
 
 #[route(GET)]
 pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Event>> + use<>>> {
+    // The browser reconnects to the same address, so the query (and its
+    // `thread`) is there on reconnects too.
+    let query = query_params::<EventsQuery>(cx)?;
+
     // Where the browser left off: on a reconnect, the browser sends the id of
     // the last event it got; on the first connection, the page passes the
-    // newest entry it shows.
+    // last entry saved among those it shows.
     let after = match last_event_id(cx).and_then(|id| id.parse().ok()) {
         Some(id) => Some(id),
-        None => query_params::<EventsQuery>(cx)?.after,
+        None => query.after,
     };
 
     // Subscribe before loading the missed entries, so an entry saved in
@@ -92,6 +100,7 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
     let mut updates = context::<Updates>(cx).0.subscribe();
 
     let mut progress = Progress {
+        thread: query.thread,
         last_id: after,
         last_day: None,
     };
@@ -236,6 +245,8 @@ async fn send_thread(
 
 /// How far one browser has got: what it has been sent so far.
 struct Progress {
+    /// The only thread whose entries are sent, if the page shows only one.
+    thread: Option<i32>,
     /// The id of the last entry sent.
     last_id: Option<i32>,
     /// The day of the last entry sent.
@@ -245,7 +256,8 @@ struct Progress {
 impl Progress {
     /// Sends `entry` (in `thread`, with `attachments`), preceded by a
     /// `new-date` event if it starts a new day, itself preceded by a
-    /// `new-month` event if it also starts a new month. Fails when the
+    /// `new-month` event if it also starts a new month. Skips it if it's
+    /// already sent, or in a thread the page doesn't show. Fails when the
     /// browser is gone.
     async fn send(
         &mut self,
@@ -255,7 +267,9 @@ impl Progress {
         thread: db::thread::Model,
         attachments: Vec<db::attachment::WithFile>,
     ) -> std::result::Result<(), ()> {
-        if self.last_id.is_some_and(|last| entry.id <= last) {
+        if self.last_id.is_some_and(|last| entry.id <= last)
+            || self.thread.is_some_and(|shown| entry.thread_id != shown)
+        {
             return Ok(());
         }
 
