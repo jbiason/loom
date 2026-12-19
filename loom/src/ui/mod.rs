@@ -299,6 +299,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         journal(
             threads: &threads,
+            shown: shown,
             tabs(current: Tab::Current, thread: shown)
             thread_filter(threads: &threads, shown: shown)
             timeline(thread: shown)
@@ -372,11 +373,13 @@ async fn load_threads(cx: &Cx) -> Result<Vec<db::thread::Model>> {
 /// The journal's pages ("Current" and "On this day"): their content, with
 /// the panels and viewers around it (the edge tabs, "New knot", the entry
 /// editor, the image and map viewers, and the threads panel), so cards work
-/// the same on every tab.
+/// the same on every tab. `shown` is the thread the page shows, if only one,
+/// which "New knot" starts with.
 #[component]
 async fn journal(
     cx: &Cx,
     threads: &[db::thread::Model],
+    shown: Option<i32>,
     #[default] child: Child<'_>,
 ) -> Result<impl View> {
     Ok(view! {
@@ -444,7 +447,7 @@ async fn journal(
                         }
                     "
                 >
-                    entry_thread_select(threads: &threads)
+                    entry_thread_select(threads: &threads, selected: shown)
                     <textarea name="content" required="" autofocus=""></textarea>
                     <small>"Markdown enabled."</small>
                     attachments_field(attachments: &[])

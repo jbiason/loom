@@ -17,17 +17,26 @@ use super::{
 };
 use crate::db;
 
-/// The "New entry" panel's thread select: the thread the entry goes into. The
-/// first one (usually "Journal") is chosen by default.
+/// The "New entry" panel's thread select: the thread the entry goes into.
+/// The `selected` one is chosen (the thread the page shows, if only one), or
+/// else the first one (usually "Journal").
 ///
 /// Threads added or renamed later reach it through events (see
 /// `thread_option` and `thread_option_name`).
 #[component]
-pub async fn entry_thread_select(cx: &Cx, threads: &[db::thread::Model]) -> Result<impl View> {
+pub async fn entry_thread_select(
+    cx: &Cx,
+    threads: &[db::thread::Model],
+    selected: Option<i32>,
+) -> Result<impl View> {
     Ok(view! {
         <select id="new-entry-thread" name="thread" aria-label="Thread" required="">
             for thread in threads {
-                <option value=(thread.id.to_string())>(&thread.name)</option>
+                if selected == Some(thread.id) {
+                    <option value=(thread.id.to_string()) selected="">(&thread.name)</option>
+                } else {
+                    <option value=(thread.id.to_string())>(&thread.name)</option>
+                }
             }
         </select>
     })
@@ -217,7 +226,14 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
             // entry reloads the page, which brings it back. Only rendered
             // when the page loads without entries: cards removed by events
             // don't bring it back until a reload.
-            if months.is_empty() {
+            // Showing only one thread, it's that thread that's empty (and
+            // "New knot" starts with it chosen).
+            if months.is_empty() && thread.is_some() {
+                <div class="empty-tapestry">
+                    <h2>"Nothing in this thread yet."</h2>
+                    <button type="button" popovertarget="new-entry">"Tie a knot"</button>
+                </div>
+            } else if months.is_empty() {
                 <div class="empty-tapestry">
                     <h2>"Your tapestry is empty."</h2>
                     <p>"Every knot you tie is woven into it."</p>

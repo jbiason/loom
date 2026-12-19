@@ -72,6 +72,7 @@ pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         journal(
             threads: &threads,
+            shown: shown,
             tabs(current: Tab::OnThisDay, thread: shown)
             thread_filter(threads: &threads, shown: shown)
             if years.is_empty() {

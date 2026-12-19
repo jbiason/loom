@@ -281,6 +281,11 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   font-size: 0.875rem;
 }
 
+/* Without a text in between (an empty thread), the same space as with one. */
+.empty-tapestry h2 + button {
+  margin-top: 1rem;
+}
+
 #timeline:has(.entry) .empty-tapestry {
   display: none;
 }
