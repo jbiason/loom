@@ -1,7 +1,7 @@
 //! The "On this day" tab: entries from today's day and month in earlier
 //! years. This module maps to `/on-this-day`.
 
-use chrono::Datelike;
+use chrono::{Datelike, NaiveDate};
 use topcoat::{
     Error, Result,
     context::{Cx, context},
@@ -48,24 +48,26 @@ pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
     );
     let dates = context::<DateFormatter>(cx);
     let this_year = dates.today().year();
-    let mut years: Vec<(i32, Vec<Row>)> = Vec::new();
+    // Each year's day, and its entries.
+    let mut years: Vec<(NaiveDate, Vec<Row>)> = Vec::new();
     for row in entries {
-        let year = dates.local_day(&row.0.date).year();
+        let day = dates.local_day(&row.0.date);
         match years.last_mut() {
-            Some((last, entries)) if *last == year => entries.push(row),
-            _ => years.push((year, vec![row])),
+            Some((last, entries)) if last.year() == day.year() => entries.push(row),
+            _ => years.push((day, vec![row])),
         }
     }
-    let years: Vec<(String, Vec<Row>)> = years
+    let years: Vec<(NaiveDate, String, Vec<Row>)> = years
         .into_iter()
-        .map(|(year, entries)| {
+        .map(|(day, entries)| {
+            let year = day.year();
             let ago = this_year - year;
             let ago = if ago == 1 {
                 "1 year ago".to_owned()
             } else {
                 format!("{ago} years ago")
             };
-            (format!("{year} · {ago}"), entries)
+            (day, format!("{year} · {ago}"), entries)
         })
         .collect();
 
@@ -80,10 +82,12 @@ pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
                 </div>
             }
             // Each year is a single day, so it has a single day group.
-            for (name, entries) in &years {
+            for (day, name, entries) in &years {
                 month(
+                    day: *day,
                     name: name,
                     day(
+                        day: *day,
                         for (item, thread, attachments) in entries {
                             entry(
                                 id: item.id,

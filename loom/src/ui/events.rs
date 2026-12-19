@@ -302,14 +302,14 @@ impl Progress {
         let day = dates.local_day(&entry.date);
         if !self.last_day.is_some_and(|last| same_month(last, day)) {
             let name = dates.month(day);
-            let html = render(cx, view! { month(name: &name) }).await;
+            let html = render(cx, view! { month(day: day, name: &name) }).await;
             sender
                 .send(html.map(|html| Event::new().event("new-month").data(html)))
                 .await
                 .map_err(|_| ())?;
         }
         if self.last_day != Some(day) {
-            let html = render(cx, view! { day() }).await;
+            let html = render(cx, view! { day(day: day) }).await;
             sender
                 .send(html.map(|html| Event::new().event("new-date").data(html)))
                 .await

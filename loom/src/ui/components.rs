@@ -187,9 +187,9 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
             _ => months.push((day, vec![(day, vec![row])])),
         }
     }
-    let months: Vec<(String, Vec<Day>)> = months
+    let months: Vec<(NaiveDate, String, Vec<Day>)> = months
         .into_iter()
-        .map(|(day, days)| (dates.month(day), days))
+        .map(|(day, days)| (day, dates.month(day), days))
         .collect();
 
     Ok(view! {
@@ -243,11 +243,13 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
                     <button type="button" popovertarget="new-entry">"Tie your first knot"</button>
                 </div>
             }
-            for (name, days) in &months {
+            for (first_day, name, days) in &months {
                 month(
+                    day: *first_day,
                     name: name,
-                    for (_, entries) in days {
+                    for (day, entries) in days {
                         day(
+                            day: *day,
                             for (item, thread, attachments) in entries {
                                 entry(
                                     id: item.id,
@@ -325,6 +327,7 @@ pub async fn entry(
     let moment = date.to_rfc3339_opts(SecondsFormat::Secs, true);
     Ok(view! {
         <article
+            id=(format!("entry-{id}"))
             class="entry"
             tabindex="0"
             hx-get=(href!(entry_id::edit::edit_entry, entry_id: id))
@@ -510,11 +513,16 @@ pub fn same_month(a: NaiveDate, b: NaiveDate) -> bool {
 }
 
 /// A month in the timeline: its name (see `DateFormatter::month`) followed
-/// by its days.
+/// by its days. `day` is any day in it, for its id (`month-2026-08`).
 #[component]
-pub async fn month(cx: &Cx, name: &str, #[default] child: Child<'_>) -> Result<impl View> {
+pub async fn month(
+    cx: &Cx,
+    day: NaiveDate,
+    name: &str,
+    #[default] child: Child<'_>,
+) -> Result<impl View> {
     Ok(view! {
-        <section class="month">
+        <section id=(day.format("month-%Y-%m").to_string()) class="month">
             <h2>(name)</h2>
             <div class="days">
                 (child)
@@ -524,11 +532,12 @@ pub async fn month(cx: &Cx, name: &str, #[default] child: Child<'_>) -> Result<i
 }
 
 /// A day's entries in the timeline, without a heading of its own: the first
-/// entry shows the day (see `entry`).
+/// entry shows the day (see `entry`). `day` is the day, in the configured
+/// timezone, for its id (`day-2026-08-02`).
 #[component]
-pub async fn day(cx: &Cx, #[default] child: Child<'_>) -> Result<impl View> {
+pub async fn day(cx: &Cx, day: NaiveDate, #[default] child: Child<'_>) -> Result<impl View> {
     Ok(view! {
-        <div class="day">
+        <div id=(day.format("day-%Y-%m-%d").to_string()) class="day">
             (child)
         </div>
     })
