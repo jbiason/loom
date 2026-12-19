@@ -80,7 +80,8 @@ pub async fn thread_label(cx: &Cx, thread: &db::thread::Model, oob: bool) -> Res
     })
 }
 
-/// All entries, grouped by day, newest first.
+/// All entries, grouped by day, newest first, or a message inviting to write
+/// the first one when there are none.
 ///
 /// Also listens for new entries (see `events`): a `new-date` event goes at the
 /// top of the timeline, and a `new-entry` event at the top of the newest day.
@@ -135,6 +136,16 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
             // marked for an out-of-band swap, which htmx applies to the
             // thread's labels; nothing goes into this element itself.
             <div hidden="" sse-swap="thread-update" hx-swap="none"></div>
+            // Hidden by CSS as soon as a day is added (a new entry, from this
+            // tab or another), so it needs no event of its own. Deleting the
+            // last entry reloads the page, which brings it back.
+            if days.is_empty() {
+                <div class="empty-tapestry">
+                    <h2>"Your tapestry is empty."</h2>
+                    <p>"Every knot you tie is woven into it."</p>
+                    <button type="button" popovertarget="new-entry">"Tie your first knot"</button>
+                </div>
+            }
             for (date, entries) in &days {
                 day(
                     date: date,

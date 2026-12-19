@@ -171,6 +171,30 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   line-height: 1.4;
 }
 
+/* The timeline with no entries yet: a message and a button that opens the
+   "New knot" panel, centered where the days would be. It's hidden once a
+   day arrives (see `components::timeline`). */
+.empty-tapestry {
+  margin: 4rem auto;
+  text-align: center;
+  color: var(--pico-muted-color);
+}
+
+.empty-tapestry h2 {
+  margin-bottom: 0.5rem;
+  color: var(--pico-muted-color);
+  font-size: 1.25rem;
+}
+
+.empty-tapestry p {
+  margin-bottom: 1.5rem;
+  font-size: 0.875rem;
+}
+
+#timeline:has(.day) .empty-tapestry {
+  display: none;
+}
+
 /* A card's images, below its text: squares of the same
    size, as many per row as fit, the images cropped to fill them. Until
    there are real thumbnails, these are the original images, scaled down by

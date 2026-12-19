@@ -14,8 +14,8 @@ day. Files can be attached to entries; images are shown on the entry's card,
 and GPX files (recorded tracks and routes) on a map.
 
 Later, entries will also come from *spinners*: small separate programs that
-pull your content from other places and push it into Loom through an API (see
-[Planned](#planned)). Today, only the web interface exists.
+pull your content from other places and push it into Loom through an API.
+Today, only the web interface exists.
 
 ## Vocabulary
 
@@ -229,21 +229,3 @@ Loom follows the XDG Base Directory specification:
 - Configuration: `$XDG_CONFIG_HOME/loom/loom.toml` (`~/.config/loom/loom.toml`).
 - Data, including the SQLite database and the attached files:
   `$XDG_DATA_HOME/loom/` (`~/.local/share/loom/`).
-
-## Planned
-
-None of these exist yet.
-
-- **The Loom API:** JSON, on its own listener (`--api-addr`), so it can stay
-  on a private network. Spinners will use it to push entries, each with its
-  own token.
-- **Spinners:** separate programs that pull content from other sources
-  (Mastodon, Last.fm, email) and push it through the API.
-- **Thumbnails:** small copies of attached images, generated when they're
-  uploaded, instead of the originals scaled by the browser.
-- **Track previews:** the track's shape, drawn as SVG from its points,
-  instead of the globe.
-- **KML attachments:** shown on the map like GPX files.
-- **Entry locations:** a location per entry, set in the edit panel (and later
-  by spinners), shown as a globe next to the thread's label that opens the
-  map viewer with a marker.
