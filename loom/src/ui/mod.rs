@@ -257,6 +257,7 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <script src=(href!(static_files::sse))></script>
                 <script src=(href!(static_files::leaflet_js))></script>
                 <script src=(href!(static_files::map))></script>
+                <script src=(href!(static_files::loom_js))></script>
             </head>
             // N opens the "New knot" panel, when not typing in a field and
             // with nothing else open. Its default is prevented, so the "n"

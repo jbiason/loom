@@ -134,9 +134,9 @@ pub async fn thread_label(
 /// each month, by day, newest first, or a message inviting to write the first
 /// one when there are none.
 ///
-/// Also listens for new entries (see `events`): a `new-month` event goes at
-/// the top of the timeline, a `new-date` event at the top of the newest
-/// month, and a `new-entry` event at the top of the newest day.
+/// Also listens for new entries (see `events`): a `new-entry` event brings
+/// an entry wrapped in its day and month, and `placeEntry` (in
+/// `static_files/vendor/loom.js`) moves it where it belongs.
 #[component]
 pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
     let entries = match db::entry::list(database(cx), thread).await {
@@ -197,30 +197,19 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
             id="timeline"
             hx-ext="sse"
             sse-connect=(events)
-            sse-swap="new-month"
-            hx-swap="afterbegin"
         >
-            // A target is the first element it matches: the newest month, or
-            // the newest day.
-            <div
-                hidden=""
-                sse-swap="new-date"
-                hx-target="#timeline .days"
-                hx-swap="afterbegin"
-            ></div>
+            // Receives `new-entry` events, adding each at the end; once htmx
+            // has set them up, `placeEntry` moves them into the timeline.
             <div
                 hidden=""
                 sse-swap="new-entry"
-                hx-target="#timeline .day"
-                hx-swap="afterbegin"
+                hx-swap="beforeend"
+                hx-on:htmx:after-settle="placeEntry(this)"
             ></div>
             // Receive `thread-added`, `thread-changed` and `thread-deleted`
             // events. Their content is marked for out-of-band swaps, which
             // htmx applies to the thread selects, labels and cards; nothing
             // goes into these elements themselves.
-            // Receives `reload` events, whose content reloads the page as
-            // soon as it's added here.
-            <div hidden="" sse-swap="reload" hx-swap="innerHTML"></div>
             <div hidden="" sse-swap="thread-added" hx-swap="none"></div>
             <div hidden="" sse-swap="thread-changed" hx-swap="none"></div>
             <div hidden="" sse-swap="thread-deleted" hx-swap="none"></div>

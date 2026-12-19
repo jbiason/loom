@@ -136,7 +136,7 @@ they are printed as they are.
   - `markdown`: rendering entries (see [Security](#security)).
   - `static_files`: the CSS and JavaScript files: the vendored libraries
     (Pico CSS, htmx and its SSE extension, Leaflet), and Loom's own
-    `loom.css` and `map.js`.
+    `loom.css`, `loom.js` (placing new entries) and `map.js`.
 
 ## Decisions
 
@@ -217,15 +217,12 @@ changes show in every open tab without reloading. "On this day" has none:
 new entries never belong to an earlier year, and thread changes show there
 after a reload. The events are:
 
-| Event            | Carries                                 | Effect on the page                                                                                  |
-| ---------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `new-month`      | an empty month, with its name           | added at the top of the timeline                                                                    |
-| `new-date`       | an empty day                            | added at the top of the newest month                                                                |
-| `new-entry`      | an entry's card; its id is the event id | added at the top of the newest day                                                                  |
-| `thread-added`   | the thread's option                     | added at the end of every thread select                                                             |
-| `thread-changed` | the thread's label and name             | replaces every label of the thread, and the text of its options                                     |
-| `thread-deleted` | removals, and maybe another label       | removes its options; replaces its labels with the thread its entries moved to, or removes its cards |
-| `reload`         | a script reloading the page             | reloads the page, for an entry that doesn't belong at the top                                       |
+| Event            | Carries                                                           | Effect on the page                                                                                  |
+| ---------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `new-entry`      | an entry's card, inside its day and month; its id is the event id | placed where it belongs in the timeline (see below)                                                 |
+| `thread-added`   | the thread's option                                               | added at the end of every thread select                                                             |
+| `thread-changed` | the thread's label and name                                       | replaces every label of the thread, and the text of its options                                     |
+| `thread-deleted` | removals, and maybe another label                                 | removes its options; replaces its labels with the thread its entries moved to, or removes its cards |
 
 The thread events' content is marked for out-of-band swaps (see
 [Web interface](#web-interface)), and every tab gets them, including the one
@@ -245,12 +242,30 @@ sends the last id it got, and Loom sends the entries it missed. The thread
 events have no id, so a thread change made while a tab is disconnected only
 shows after a reload.
 
-New entries are added at the top, so one dated before the newest entry on
-the page (dated by a photo, see [Attachments](#attachments)) is sent as a
-`reload` event instead: the page reloads, and shows it in its place. The
-stream knows the page's newest date from the highest id it shows, and
-follows it as entries are sent. Placing the card instead would mean finding
-or making its month and day down the page, for a rare case.
+**New entries are placed by the page.** An entry isn't always the newest:
+a photo can date it earlier (see [Attachments](#attachments)), and
+reconnecting brings several at once. So Loom sends every entry the same
+way, its card inside its day inside its month, and `placeEntry` in
+`loom.js` finds its place:
+
+- Months, days and cards have ids built from their data, the same in every
+  render: `month-2026-08`, `day-2026-08-02` (in the configured timezone),
+  `entry-42`.
+- If the entry's day is on the page, the card goes before the first card in
+  it with an earlier or the same time; else, if its month is, the day goes
+  before the first earlier day; else, the month goes before the first
+  earlier month. Each falls back to the end.
+- Everything compares as text: ISO dates in the ids, and the cards' times
+  (`<time datetime>`), always in UTC and in the same format.
+- Entries saved at the same time are listed by id, newest first, both by
+  Loom and by `placeEntry`.
+- htmx calls `placeEntry` after a short delay, so a few entries may arrive
+  meanwhile: the hidden element receiving them appends, and `placeEntry`
+  takes them all out, then places them in order, having htmx set up what it
+  moves.
+
+Loom works this out in the browser rather than on the server, which would
+need to know what each page shows: the page has the answer at hand.
 
 A page showing only one thread opens the stream with that thread
 (`/events?thread=3`), and Loom skips the other threads' entries, both the

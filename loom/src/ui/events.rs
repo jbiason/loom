@@ -2,15 +2,11 @@
 //! `/events`.
 //!
 //! Each saved entry is sent as a `new-entry` event, carrying the rendered
-//! entry and the entry id as the event id. When an entry starts a new day, a
-//! `new-date` event with an empty day is sent before it, and when it also
-//! starts a new month, a `new-month` event with an empty month before that.
-//! A page showing only one thread asks for its entries only (`thread` in the
-//! query); the others are skipped.
-//!
-//! An entry dated before the newest one the page shows (one dated by a
-//! photo) doesn't belong at the top, so a `reload` event is sent instead,
-//! and the page reloads.
+//! entry inside its day and its month, and the entry id as the event id. The
+//! page finds where it goes, by the days' and months' ids and the cards'
+//! times, so an entry dated earlier than others (by a photo) lands in its
+//! place too. A page showing only one thread asks for its entries only
+//! (`thread` in the query); the others are skipped.
 //!
 //! A new thread is sent as a `thread-added` event, carrying its option marked
 //! for an out-of-band swap, so htmx adds it to every thread select.
@@ -28,7 +24,6 @@
 //! sent, for resuming after a reconnect. A thread update sent while a browser
 //! is disconnected is lost; the labels are right again on the next reload.
 
-use chrono::{DateTime, NaiveDate, Utc};
 use tokio::sync::{broadcast, mpsc};
 use tokio_stream::{Stream, wrappers::ReceiverStream};
 use topcoat::{
@@ -44,8 +39,8 @@ use topcoat::{
 
 use super::{
     components::{
-        day, entry, month, same_month, thread_entries_removal, thread_label, thread_option,
-        thread_option_name, thread_option_removal,
+        day, entry, month, thread_entries_removal, thread_label, thread_option, thread_option_name,
+        thread_option_removal,
     },
     database,
     dates::DateFormatter,
@@ -106,25 +101,11 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
     let mut progress = Progress {
         thread: query.thread,
         last_id: after,
-        newest: None,
-        last_day: None,
     };
     let mut missed = Vec::new();
     if let Some(id) = after {
-        let loaded = match db::entry::newest_up_to(database(cx), id, query.thread).await {
-            Ok(last) => db::entry::after(database(cx), id)
-                .await
-                .map(|missed| (last, missed)),
-            Err(error) => Err(error),
-        };
-        match loaded {
-            Ok((newest, entries)) => {
-                if let Some(newest) = newest {
-                    progress.last_day = Some(context::<DateFormatter>(cx).local_day(&newest.date));
-                    progress.newest = Some(newest.date);
-                }
-                missed = entries;
-            }
+        match db::entry::after(database(cx), id).await {
+            Ok(entries) => missed = entries,
             Err(error) => {
                 tracing::error!(?error, "Failed to load the entries");
                 return Err(internal_server_error(Error::msg("failed to load the entries")).into());
@@ -256,20 +237,12 @@ struct Progress {
     thread: Option<i32>,
     /// The id of the last entry sent.
     last_id: Option<i32>,
-    /// The date of the newest entry on the page: an entry dated before it
-    /// doesn't belong at the top.
-    newest: Option<DateTime<Utc>>,
-    /// The day of the last entry sent.
-    last_day: Option<NaiveDate>,
 }
 
 impl Progress {
-    /// Sends `entry` (in `thread`, with `attachments`), preceded by a
-    /// `new-date` event if it starts a new day, itself preceded by a
-    /// `new-month` event if it also starts a new month. Skips it if it's
-    /// already sent, or in a thread the page doesn't show, and sends a
-    /// `reload` event instead if it's dated before the newest entry on the
-    /// page. Fails when the browser is gone.
+    /// Sends `entry` (in `thread`, with `attachments`), inside its day and
+    /// its month, for the page to place. Skips it if it's already sent, or
+    /// in a thread the page doesn't show. Fails when the browser is gone.
     async fn send(
         &mut self,
         cx: &Cx,
@@ -283,53 +256,29 @@ impl Progress {
         {
             return Ok(());
         }
-        // Its place is somewhere down the page: the page reloads (it won't
-        // need anything else from this stream, which ends with it).
-        if self.newest.is_some_and(|newest| entry.date < newest) {
-            let html = render(
-                cx,
-                view! { <span hx-on:htmx:load="location.reload()"></span> },
-            )
-            .await;
-            return sender
-                .send(html.map(|html| Event::new().event("reload").data(html)))
-                .await
-                .map_err(|_| ());
-        }
-        self.newest = Some(entry.date);
-
         let dates = context::<DateFormatter>(cx);
         let day = dates.local_day(&entry.date);
-        if !self.last_day.is_some_and(|last| same_month(last, day)) {
-            let name = dates.month(day);
-            let html = render(cx, view! { month(day: day, name: &name) }).await;
-            sender
-                .send(html.map(|html| Event::new().event("new-month").data(html)))
-                .await
-                .map_err(|_| ())?;
-        }
-        if self.last_day != Some(day) {
-            let html = render(cx, view! { day(day: day) }).await;
-            sender
-                .send(html.map(|html| Event::new().event("new-date").data(html)))
-                .await
-                .map_err(|_| ())?;
-            self.last_day = Some(day);
-        }
-
+        let name = dates.month(day);
         // Taken out first: a method call inside `view!` would move `entry`
         // into it.
         let location = entry.location();
         let html = render(
             cx,
             view! {
-                entry(
-                    id: entry.id,
-                    content: &entry.content,
-                    date: &entry.date,
-                    thread: &thread,
-                    location: location,
-                    attachments: &attachments,
+                month(
+                    day: day,
+                    name: &name,
+                    day(
+                        day: day,
+                        entry(
+                            id: entry.id,
+                            content: &entry.content,
+                            date: &entry.date,
+                            thread: &thread,
+                            location: location,
+                            attachments: &attachments,
+                        )
+                    )
                 )
             },
         )

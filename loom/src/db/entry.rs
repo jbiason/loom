@@ -256,6 +256,8 @@ pub async fn list(
     }
     let entries = query
         .order_by_desc(Column::Date)
+        // Entries saved at the same time: the last saved first.
+        .order_by_desc(Column::Id)
         .all(db)
         .await
         .map_err(Error::LoadEntries)?;
@@ -299,6 +301,8 @@ pub async fn within(
     }
     let entries = query
         .order_by_desc(Column::Date)
+        // Entries saved at the same time: the last saved first.
+        .order_by_desc(Column::Id)
         .all(db)
         .await
         .map_err(Error::LoadEntries)?;
@@ -308,25 +312,6 @@ pub async fn within(
 /// The entry with this id, if there is one.
 pub async fn get(db: &impl ConnectionTrait, id: i32) -> Result<Option<Model>, Error> {
     Entity::find_by_id(id)
-        .one(db)
-        .await
-        .map_err(Error::LoadEntries)
-}
-
-/// The newest entry (by date) among those saved up to the one with this id,
-/// all of them or only the thread `thread_id`'s: the newest a page shows,
-/// when the highest id it shows is `id`.
-pub async fn newest_up_to(
-    db: &DatabaseConnection,
-    id: i32,
-    thread_id: Option<i32>,
-) -> Result<Option<Model>, Error> {
-    let mut query = Entity::find().filter(Column::Id.lte(id));
-    if let Some(thread_id) = thread_id {
-        query = query.filter(Column::ThreadId.eq(thread_id));
-    }
-    query
-        .order_by_desc(Column::Date)
         .one(db)
         .await
         .map_err(Error::LoadEntries)

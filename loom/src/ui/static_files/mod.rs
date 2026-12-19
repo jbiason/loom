@@ -35,6 +35,8 @@ const LEAFLET_JS: &str = include_str!("vendor/leaflet.js");
 const LEAFLET_CSS: &str = include_str!("vendor/leaflet.css");
 /// Loom's own script for maps, on top of Leaflet.
 const MAP: &str = include_str!("vendor/map.js");
+/// Loom's own script for the timeline.
+const LOOM_JS: &str = include_str!("vendor/loom.js");
 /// Loom's own styles, on top of Pico.
 const LOOM: &str = include_str!("vendor/loom.css");
 
@@ -86,6 +88,11 @@ pub(super) async fn leaflet_css(cx: &Cx) -> Result<Css<&'static str>> {
 #[route(GET "./map.js")]
 pub(super) async fn map(cx: &Cx) -> Result<Js<&'static str>> {
     Ok(Js(MAP))
+}
+
+#[route(GET "./loom.js")]
+pub(super) async fn loom_js(cx: &Cx) -> Result<Js<&'static str>> {
+    Ok(Js(LOOM_JS))
 }
 
 #[route(GET "./loom.css")]
