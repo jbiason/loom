@@ -15,6 +15,16 @@ and GPX files (recorded tracks and routes) on a map.
 
 Later, entries will also come from *spinners*: small separate programs that
 pull your content from other places and push it into Loom through an API.
+Two other kinds of programs are planned, also named after weaving:
+
+- *Spools*: importers that load an existing archive into Loom once (like
+  another journal app's export), instead of running all the time. A spool
+  holds a lot of thread at once, while a spinner makes it a little at a
+  time.
+- *Gallery*: an API for other services to show Loom's content, the opposite
+  direction of the spinners' API. A tapestry is made to be shown, and the
+  gallery is where others see it.
+
 Today, only the web interface exists.
 
 ## Vocabulary
