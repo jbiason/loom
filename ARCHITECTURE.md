@@ -112,6 +112,7 @@ they are printed as they are.
   - `file`: the stored files, one row per file on disk.
   - `migrations`: the schema.
 - `kmz`: reading the KML file inside a KMZ archive.
+- `photo`: reading where and when a photo was taken, from its EXIF data.
 - `storage`: the attached files and their thumbnails on disk.
 - `thumbnail`: making the thumbnails of images.
 - `ui`: the web interface, through TopCoat. Its module tree follows the URLs:
@@ -224,6 +225,7 @@ after a reload. The events are:
 | `thread-added`   | the thread's option                     | added at the end of every thread select                                                             |
 | `thread-changed` | the thread's label and name             | replaces every label of the thread, and the text of its options                                     |
 | `thread-deleted` | removals, and maybe another label       | removes its options; replaces its labels with the thread its entries moved to, or removes its cards |
+| `reload`         | a script reloading the page             | reloads the page, for an entry that doesn't belong at the top                                       |
 
 The thread events' content is marked for out-of-band swaps (see
 [Web interface](#web-interface)), and every tab gets them, including the one
@@ -242,6 +244,13 @@ earlier, as imported ones will be). When the stream reconnects, the browser
 sends the last id it got, and Loom sends the entries it missed. The thread
 events have no id, so a thread change made while a tab is disconnected only
 shows after a reload.
+
+New entries are added at the top, so one dated before the newest entry on
+the page (dated by a photo, see [Attachments](#attachments)) is sent as a
+`reload` event instead: the page reloads, and shows it in its place. The
+stream knows the page's newest date from the highest id it shows, and
+follows it as entries are sent. Placing the card instead would mean finding
+or making its month and day down the page, for a rare case.
 
 A page showing only one thread opens the stream with that thread
 (`/events?thread=3`), and Loom skips the other threads' entries, both the
@@ -318,6 +327,23 @@ channel (`events::Updates`), and each open stream turns it into events.
   thumbnail, makes a missing one (an image uploaded before thumbnails
   existed, or a failure on upload), or sends the image itself when there
   can be none. The viewer and the link show the image itself.
+- **Photos can date and place a new entry.** In the "New entry" panel, an
+  uploaded image whose EXIF data (read by `photo`, with the `kamadak-exif`
+  crate, from JPEG, PNG, WebP, HEIC and AVIF files) says when or where it
+  was taken gets a question under its row: whether to use that for the
+  entry. The panel's uploads ask for it (`/attachments?ask=photo`); the
+  entry editor's don't, since it can change the date already.
+  - Time and place come together: when a photo has both, they are used, or
+    removed, together.
+  - "Use" adds a read-only row to the form, with hidden `date` and
+    `location` fields; it waits in a `<template>` under the question until
+    then, so its fields aren't sent before. Another photo's "Use" replaces
+    it.
+  - The photo's time has no timezone of its own unless the camera saved its
+    offset (most recent phones do); without one, it's taken as the
+    configured timezone's.
+  - Values that make no sense (a latitude past the poles, a 13th month)
+    are left out, as is anything from a file that can't be read.
 - **Unused files are removed at startup.** Removing an attachment, or deleting
   an entry or thread, only deletes rows. When Loom starts, a sweep deletes
   uploads left without an entry for over 24 hours, then the files no
@@ -341,7 +367,7 @@ channel (`events::Updates`), and each open stream turns it into events.
   key, the link opens it on OpenStreetMap's site, which is its address.
 - **A location can't be typed,** only removed: the edit panel shows it
   read-only, with a button that removes it. Locations come from elsewhere
-  (images, spinners): picking one on a map would first need finding the
+  (photos, see [Attachments](#attachments); later, spinners): picking one on a map would first need finding the
   place, and OpenStreetMap's search (Nominatim) is weak for many places, and
   would send what's typed to an outside server. The form is still checked
   when saved, since it can be changed in the browser.
