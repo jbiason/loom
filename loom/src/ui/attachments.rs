@@ -27,7 +27,7 @@ use crate::{db, storage::Storage};
 
 /// The largest upload accepted, in bytes. One file per request, so this is
 /// also the largest file.
-const MAX_UPLOAD: usize = 25 * 1024 * 1024;
+pub(super) const MAX_UPLOAD: usize = 25 * 1024 * 1024;
 
 /// The content types shown in the page as images. Everything else (SVG
 /// included, since it can contain scripts) is only offered as a download.

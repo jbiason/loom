@@ -164,13 +164,19 @@ fn turn_errors_into_callouts<'a>(cx: &'a Cx, body: Body, next: Next<'a>) -> Laye
             return Ok(response);
         }
 
-        let message = description.unwrap_or_else(|| {
-            match status {
-                StatusCode::UNAUTHORIZED => "Not logged in, or wrong username or password.",
-                StatusCode::INTERNAL_SERVER_ERROR => "Something went wrong on the server.",
-                _ => status.canonical_reason().unwrap_or("Something went wrong."),
-            }
-            .to_owned()
+        let message = description.unwrap_or_else(|| match status {
+            StatusCode::UNAUTHORIZED => "Not logged in, or wrong username or password.".to_owned(),
+            // Only uploads come close to a body limit: the other forms are
+            // a few fields of text, far below TopCoat's default 2 MiB.
+            StatusCode::PAYLOAD_TOO_LARGE => format!(
+                "This bead is too big (the limit is {} MB).",
+                attachments::MAX_UPLOAD / (1024 * 1024)
+            ),
+            StatusCode::INTERNAL_SERVER_ERROR => "Something went wrong on the server.".to_owned(),
+            _ => status
+                .canonical_reason()
+                .unwrap_or("Something went wrong.")
+                .to_owned(),
         });
         error_response(cx, status, &message).await
     })
