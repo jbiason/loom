@@ -7,7 +7,7 @@
 
 /** The map in `#map-viewer`, once it's been opened. */
 let loomMap = null;
-/** What's drawn on the map: lines, points and areas. */
+/** What's drawn on the map: lines, points and areas, or a knot's spot. */
 let loomMapLayers = null;
 /**
  * Counts the times the map was opened, so a file that finishes loading after
@@ -54,6 +54,16 @@ function showMapMessage(text) {
 /** Shows the whole world, with `name` below the map. */
 function showMap(name) {
   openMapViewer(name).setView([20, 0], 2);
+}
+
+/**
+ * Shows the spot at `latitude` and `longitude` (a knot's location) as a
+ * circle, close up, with `name` below the map.
+ */
+function showLocation(latitude, longitude, name) {
+  const map = openMapViewer(name);
+  L.circleMarker([latitude, longitude], { radius: 8 }).addTo(loomMapLayers);
+  map.setView([latitude, longitude], 16);
 }
 
 /**

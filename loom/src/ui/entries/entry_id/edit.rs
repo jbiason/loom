@@ -42,6 +42,9 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
         }
     };
     let date = context::<DateFormatter>(cx).input_value(&entry.date);
+    let location = entry
+        .location()
+        .map(|location| format!("{}, {}", location.latitude(), location.longitude()));
     let save = href!(update_entry, entry_id: entry.id);
     let delete = href!(delete_entry, entry_id: entry.id);
 
@@ -97,6 +100,28 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
                         aria-label="Date and time"
                         required=""
                     />
+                    // The location can't be typed, only removed: it comes
+                    // from elsewhere (an image's, or a spinner's). Removing
+                    // the row leaves the form without the field, which
+                    // removes the location when saved.
+                    if let Some(location) = location {
+                        <div class="location-field">
+                            <input
+                                type="text"
+                                name="location"
+                                value=(location)
+                                readonly=""
+                                aria-label="Location"
+                            />
+                            <button
+                                type="button"
+                                aria-label="Remove the location"
+                                hx-on:click="this.closest('.location-field').remove()"
+                            >
+                                "×"
+                            </button>
+                        </div>
+                    }
                     <div class="panel-actions">
                         <button type="submit">"Save"</button>
                         <button

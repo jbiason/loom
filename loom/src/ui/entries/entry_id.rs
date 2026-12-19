@@ -24,7 +24,9 @@ use crate::{
 
 module_param!(pub entry_id: i32 else bad_request);
 
-/// Saves the edit form: the entry's date, thread and content.
+/// Saves the edit form: the entry's date, thread, content, location and
+/// attachments. Without a `location` field, the entry's location is
+/// removed (see `edit`).
 ///
 /// The entry may now belong to another day or thread, so the page is
 /// reloaded (`HX-Refresh`) instead of updating its parts.
@@ -71,6 +73,13 @@ pub(in crate::ui) async fn update_entry(
     };
 
     let attachments = attachment_ids(&fields)?;
+    let location = match field("location") {
+        Some(text) => match parse_location(text) {
+            Ok(location) => Some(location),
+            Err(error) => return Err(bad_request(error.to_string()).into()),
+        },
+        None => None,
+    };
 
     match db::entry::update(
         database(cx),
@@ -78,7 +87,7 @@ pub(in crate::ui) async fn update_entry(
         content,
         thread,
         date,
-        entry.location(),
+        location,
         &attachments,
     )
     .await
@@ -88,7 +97,8 @@ pub(in crate::ui) async fn update_entry(
         Err(
             error @ (db::Error::EmptyEntry
             | db::Error::ThreadNotFound
-            | db::Error::AttachmentNotFound),
+            | db::Error::AttachmentNotFound
+            | db::Error::InvalidLocation),
         ) => {
             return Err(bad_request(error.to_string()).into());
         }
@@ -103,4 +113,49 @@ pub(in crate::ui) async fn update_entry(
         HeaderValue::from_static("true"),
     );
     StatusCode::NO_CONTENT.into_response(cx)
+}
+
+/// A location written as "latitude, longitude" (as the edit form shows
+/// it): two numbers, separated by a comma, spaces, or both.
+fn parse_location(text: &str) -> Result<db::entry::Location, db::Error> {
+    let mut numbers = text
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|part| !part.is_empty())
+        .map(str::parse::<f64>);
+    match (numbers.next(), numbers.next(), numbers.next()) {
+        (Some(Ok(latitude)), Some(Ok(longitude)), None) => {
+            db::entry::Location::new(latitude, longitude)
+        }
+        _ => Err(db::Error::InvalidLocation),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_location;
+
+    #[test]
+    fn locations() {
+        for text in [
+            "-30.0346, -51.2177",
+            "-30.0346,-51.2177",
+            "-30.0346 -51.2177",
+            "  -30.0346 ,  -51.2177  ",
+        ] {
+            let location = parse_location(text).unwrap();
+            assert_eq!(
+                (location.latitude(), location.longitude()),
+                (-30.0346, -51.2177)
+            );
+        }
+        for text in [
+            "",
+            "-30.0346",
+            "-30.0346, -51.2177, 10",
+            "north, west",
+            "91, 0",
+        ] {
+            assert!(parse_location(text).is_err(), "{text:?}");
+        }
+    }
 }

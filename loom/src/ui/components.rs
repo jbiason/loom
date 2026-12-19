@@ -251,6 +251,7 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
                                     content: &item.content,
                                     date: &item.date,
                                     thread: thread,
+                                    location: item.location(),
                                     attachments: attachments,
                                 )
                             }
@@ -262,9 +263,10 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
     })
 }
 
-/// The icon before a map file's name (GPX, KML or KMZ): a globe. Drawn in the
-/// text's color, at the text's size; the name says what it is, so screen
-/// readers skip it.
+/// The icon of what opens the map viewer: before a map file's name (GPX, KML
+/// or KMZ), and after a card's thread label when its entry has a location. A
+/// globe, drawn in the text's color, at the text's size; the name, or the
+/// link's label, says what it is, so screen readers skip it.
 const GLOBE_ICON: &str = r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>"#;
 
 /// A single journal entry: on the left, its day of the month and weekday; on
@@ -272,7 +274,7 @@ const GLOBE_ICON: &str = r#"<svg viewBox="0 0 24 24" fill="none" stroke="current
 /// before their names, opening a map; images as thumbnails; other files as
 /// rows with their names; each linking to the file), then a line with its
 /// time on the left and its thread, as a label in the thread's color, on the
-/// right.
+/// right, followed by a globe opening its location on a map, if it has one.
 ///
 /// Clicking it (unless text is being selected, or on a link), or pressing
 /// Enter on it (not on a link), loads its edit form into the `#edit-entry`
@@ -284,6 +286,7 @@ pub async fn entry(
     content: &str,
     date: &DateTime<Utc>,
     thread: &db::thread::Model,
+    location: Option<db::entry::Location>,
     attachments: &[db::attachment::WithFile],
 ) -> Result<impl View> {
     let dates = context::<DateFormatter>(cx);
@@ -424,9 +427,53 @@ pub async fn entry(
             // Last, after the attachments, so it closes the card.
             <div class="entry-meta">
                 <time datetime=(moment)>(time)</time>
-                thread_label(thread: thread, replaces: None)
+                <span class="entry-tags">
+                    thread_label(thread: thread, replaces: None)
+                    if let Some(location) = location {
+                        location_link(location: location)
+                    }
+                </span>
             </div>
         </article>
+    })
+}
+
+/// The globe after a card's thread label, for its entry's `location`: a
+/// plain click shows the spot in the page's map viewer (see
+/// `static_files/vendor/map.js`); with a modifier key, the link opens it on
+/// OpenStreetMap's site, which is its address.
+#[component]
+pub async fn location_link(cx: &Cx, location: db::entry::Location) -> Result<impl View> {
+    let (latitude, longitude) = (location.latitude(), location.longitude());
+    let url = format!(
+        "https://www.openstreetmap.org/?mlat={latitude}&mlon={longitude}#map=16/{latitude}/{longitude}"
+    );
+    let name = format!("{latitude}, {longitude}");
+    Ok(view! {
+        <a
+            class="entry-location"
+            href=(url)
+            target="_blank"
+            rel="noopener"
+            title=(&name)
+            aria-label=(format!("Show {name} on a map"))
+            data-latitude=(latitude.to_string())
+            data-longitude=(longitude.to_string())
+            data-name=(&name)
+            hx-on:click="
+                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+                    return;
+                }
+                event.preventDefault();
+                showLocation(
+                    Number(this.dataset.latitude),
+                    Number(this.dataset.longitude),
+                    this.dataset.name,
+                );
+            "
+        >
+            (Unescaped::new_unchecked(GLOBE_ICON))
+        </a>
     })
 }
 

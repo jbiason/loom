@@ -196,6 +196,27 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   color: var(--pico-muted-color);
 }
 
+/* The card's thread label, and the globe of its location after it. */
+.entry-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.entry-location {
+  display: inline-flex;
+  color: var(--pico-muted-color);
+}
+
+.entry-location:hover {
+  color: var(--pico-primary);
+}
+
+.entry-location svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+
 /* After attachments, the same space as between them and the text. */
 .entry-body:has(.entry-images, .entry-attachments) + .entry-meta {
   margin-top: 0.5rem;
@@ -781,6 +802,30 @@ body > header .thread-filter select {
   border: none;
   background: none;
   color: inherit;
+  line-height: 1;
+}
+
+/* The edit panel's location: read-only, with a button that removes it,
+   like the attachments' rows. */
+.location-field {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: var(--pico-spacing);
+}
+
+.location-field input {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+.location-field button {
+  margin: 0;
+  padding: 0 0.25rem;
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: 1.25rem;
   line-height: 1;
 }
 

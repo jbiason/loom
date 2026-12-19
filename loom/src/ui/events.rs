@@ -292,6 +292,9 @@ impl Progress {
             self.last_day = Some(day);
         }
 
+        // Taken out first: a method call inside `view!` would move `entry`
+        // into it.
+        let location = entry.location();
         let html = render(
             cx,
             view! {
@@ -300,6 +303,7 @@ impl Progress {
                     content: &entry.content,
                     date: &entry.date,
                     thread: &thread,
+                    location: location,
                     attachments: &attachments,
                 )
             },

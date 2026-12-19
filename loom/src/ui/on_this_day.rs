@@ -90,6 +90,7 @@ pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
                                 content: &item.content,
                                 date: &item.date,
                                 thread: thread,
+                                location: item.location(),
                                 attachments: attachments,
                             )
                         }
