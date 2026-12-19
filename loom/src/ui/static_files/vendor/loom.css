@@ -805,6 +805,36 @@ body > header .thread-filter select {
   line-height: 1;
 }
 
+/* A photo's question about its time and place, on its own line under its
+   row, with small buttons. */
+.attachments li:has(.photo-question) {
+  flex-wrap: wrap;
+}
+
+.photo-question {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  color: var(--pico-muted-color);
+}
+
+.photo-question span {
+  flex-basis: 100%;
+}
+
+.attachments .photo-question button {
+  padding: 0.125rem 0.75rem;
+  border: 1px solid var(--pico-secondary-border);
+  border-radius: var(--pico-border-radius);
+}
+
+/* Its answer, once used: smaller, so time and place fit on one line. */
+.photo-taken input {
+  font-size: 0.875rem;
+}
+
 /* The edit panel's location: read-only, with a button that removes it,
    like the attachments' rows. */
 .location-field {

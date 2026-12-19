@@ -52,6 +52,11 @@ impl TryFrom<DisplayConfig> for DateFormatter {
 }
 
 impl DateFormatter {
+    /// The configured timezone.
+    pub fn timezone(&self) -> Tz {
+        self.timezone
+    }
+
     /// The day `date` falls on, in the configured timezone. Entries are
     /// grouped by it, and by its month.
     pub fn local_day(&self, date: &DateTime<Utc>) -> NaiveDate {
@@ -122,6 +127,13 @@ impl DateFormatter {
     /// month. Not configurable either.
     pub fn weekday(&self, date: &DateTime<Utc>) -> String {
         date.with_timezone(&self.timezone).format("%a").to_string()
+    }
+
+    /// The day and time of `date`, e.g. "2 August 2026, 22:30", for a
+    /// date in a sentence.
+    pub fn day_and_time(&self, date: &DateTime<Utc>) -> String {
+        let day = date.with_timezone(&self.timezone).format("%-d %B %Y");
+        format!("{day}, {}", self.time(date))
     }
 
     /// The time of day of `date`, e.g. "22:30".

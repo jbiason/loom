@@ -460,6 +460,7 @@ async fn journal(
                         if (event.detail.elt === this && event.detail.successful) {
                             this.reset();
                             this.querySelector('.attachments').replaceChildren();
+                            this.querySelector('.photo-taken').replaceChildren();
                             this.closest('[popover]').hidePopover();
                         }
                     "
@@ -467,7 +468,10 @@ async fn journal(
                     entry_thread_select(threads: &threads, selected: shown)
                     <textarea name="content" required="" autofocus=""></textarea>
                     <small>"Markdown enabled."</small>
-                    attachments_field(attachments: &[])
+                    attachments_field(attachments: &[], ask_photo: true)
+                    // A photo's time and place, when its question is
+                    // answered with "Use" (see `attachments::photo_question`).
+                    <div class="photo-taken"></div>
                     <button type="submit">"Add"</button>
                 </form>
             </div>
