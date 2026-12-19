@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use topcoat::{
     Error, Result,
-    context::Cx,
+    context::{Cx, context},
     router::{
         content::{Form, Html},
         error::{bad_request, internal_server_error},
@@ -19,7 +19,11 @@ use topcoat::{
     view::{View, component, view},
 };
 
-use super::{components::entry_thread_select, database, render};
+use super::{
+    database,
+    events::{Update, Updates},
+    render,
+};
 use crate::db;
 
 /// The threads, each with its color and name. Replaced as a whole when a
@@ -66,8 +70,8 @@ pub async fn thread_row(cx: &Cx, thread: &db::thread::Model) -> Result<impl View
 }
 
 /// Creates a thread from the popover's form, and answers with the updated
-/// list, plus the "New entry" thread select as an out-of-band swap, so the
-/// new thread can be picked there without a reload.
+/// list. Every open page, this one included, adds the thread to its thread
+/// selects from the event (see `events`).
 #[route(POST)]
 pub(super) async fn add_thread(
     cx: &Cx,
@@ -78,7 +82,10 @@ pub(super) async fn add_thread(
     };
 
     match db::thread::add(database(cx), name, color).await {
-        Ok(_) => {}
+        // Fails only when no event stream is open, which is fine.
+        Ok(thread) => {
+            let _ = context::<Updates>(cx).0.send(Update::ThreadAdded(thread));
+        }
         Err(
             error @ (db::Error::EmptyThreadName
             | db::Error::DuplicateThreadName(_)
@@ -99,15 +106,5 @@ pub(super) async fn add_thread(
             return Err(internal_server_error(Error::msg("failed to load the threads")).into());
         }
     };
-    Html(
-        render(
-            cx,
-            view! {
-                thread_list(threads: &threads)
-                entry_thread_select(threads: &threads, oob: true)
-            },
-        )
-        .await?,
-    )
-    .into_response(cx)
+    Html(render(cx, view! { thread_list(threads: &threads) }).await?).into_response(cx)
 }

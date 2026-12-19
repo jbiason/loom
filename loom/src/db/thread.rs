@@ -77,8 +77,9 @@ pub async fn update(
     .map_err(Error::SaveThread)
 }
 
-/// Deletes a thread after moving its entries to the thread `to`.
-pub async fn delete_moving(db: &DatabaseConnection, id: i32, to: i32) -> Result<(), Error> {
+/// Deletes a thread after moving its entries to the thread `to`, and returns
+/// that thread.
+pub async fn delete_moving(db: &DatabaseConnection, id: i32, to: i32) -> Result<Model, Error> {
     if id == to {
         return Err(Error::MoveToSameThread);
     }
@@ -89,17 +90,18 @@ pub async fn delete_moving(db: &DatabaseConnection, id: i32, to: i32) -> Result<
     let Some(thread) = get(&txn, id).await? else {
         return Err(Error::ThreadNotFound);
     };
-    if get(&txn, to).await?.is_none() {
+    let Some(to) = get(&txn, to).await? else {
         return Err(Error::ThreadNotFound);
-    }
+    };
     entry::Entity::update_many()
-        .col_expr(entry::Column::ThreadId, Expr::value(to))
+        .col_expr(entry::Column::ThreadId, Expr::value(to.id))
         .filter(entry::Column::ThreadId.eq(id))
         .exec(&txn)
         .await
         .map_err(Error::DeleteThread)?;
     thread.delete(&txn).await.map_err(Error::DeleteThread)?;
-    txn.commit().await.map_err(Error::DeleteThread)
+    txn.commit().await.map_err(Error::DeleteThread)?;
+    Ok(to)
 }
 
 /// Deletes a thread and all its entries.

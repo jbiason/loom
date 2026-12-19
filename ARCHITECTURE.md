@@ -125,10 +125,12 @@ Loom is back.
   are `popover` elements shown as side panels, so they open and close without
   scripts. The image and map viewers are popovers too, in the middle of the
   window.
-- **One answer can update several places.** When a change affects more than
-  the element that asked for it, the answer also carries the other parts
-  marked with `hx-swap-oob`, and htmx puts each in place (for example, adding
-  a thread also refreshes the "New entry" thread select).
+- **One message can update several places.** When a change affects more than
+  one element, the HTML sent carries the parts marked with `hx-swap-oob`,
+  each with a CSS selector, and htmx applies each to every element it
+  matches: replacing it, adding to it, or removing it. Thread changes work
+  this way (see [Live updates](#live-updates)), so no script of Loom's own is
+  needed to keep labels and selects in step.
 - **Errors become messages.** When an htmx request fails, the error is shown
   as a message next to the element that sent it. Changes that alter much of
   the page (editing or deleting an entry, deleting a thread) reload it
@@ -146,16 +148,29 @@ Loom is back.
 Each page keeps a server-sent events stream open (`/events`), so changes show
 in every open tab without reloading. The events are:
 
-| Event           | Carries                                          | Effect on the page                   |
-| --------------- | ------------------------------------------------ | ------------------------------------ |
-| `new-month`     | an empty month, with its name                    | added at the top of the timeline     |
-| `new-date`      | an empty day                                     | added at the top of the newest month |
-| `new-entry`     | an entry's card; its id is the event id          | added at the top of the newest day   |
-| `thread-update` | a thread's label, marked for an out-of-band swap | replaces every label of that thread  |
+| Event            | Carries                                 | Effect on the page                                                                                  |
+| ---------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `new-month`      | an empty month, with its name           | added at the top of the timeline                                                                    |
+| `new-date`       | an empty day                            | added at the top of the newest month                                                                |
+| `new-entry`      | an entry's card; its id is the event id | added at the top of the newest day                                                                  |
+| `thread-added`   | the thread's option                     | added at the end of every thread select                                                             |
+| `thread-changed` | the thread's label and name             | replaces every label of the thread, and the text of its options                                     |
+| `thread-deleted` | removals, and maybe another label       | removes its options; replaces its labels with the thread its entries moved to, or removes its cards |
+
+The thread events' content is marked for out-of-band swaps (see
+[Web interface](#web-interface)), and every tab gets them, including the one
+that made the change. Some details:
+
+- **The thread selects** are the "New entry" panel's, the entry editor's, and
+  the threads panel's "move the entries to". A renamed option stays the same
+  element, so a select keeps its choice. A new option is sent inside a
+  `<datalist>`, since inside a `<select>` it would arrive selected.
+- **Removed cards** are found by their thread's label. Days and months left
+  without cards are hidden by CSS.
 
 The event ids are entry ids. When the stream reconnects, the browser sends the
-last one it got, and Loom sends the entries it missed. `thread-update` has no
-id, so a thread change made while a tab is disconnected only shows after a
+last one it got, and Loom sends the entries it missed. The thread events have
+no id, so a thread change made while a tab is disconnected only shows after a
 reload.
 
 Inside Loom, the routes that change something send an update on a broadcast

@@ -23,7 +23,6 @@ use super::thread_row;
 use crate::{
     db,
     ui::{
-        components::entry_thread_select,
         database,
         events::{Update, Updates},
         render,
@@ -68,28 +67,13 @@ pub(in crate::ui) async fn update_thread(
             return Err(internal_server_error(Error::msg("failed to save the thread")).into());
         }
     };
-    // Fails only when no event stream is open, which is fine.
+    // Every open page, this one included, updates the thread's labels and
+    // options from the event (see `events`). Fails only when no event stream
+    // is open, which is fine.
     let _ = context::<Updates>(cx)
         .0
         .send(Update::ThreadChanged(thread.clone()));
-    let threads = match db::thread::list(database(cx)).await {
-        Ok(threads) => threads,
-        Err(error) => {
-            eprintln!("Failed to load the threads: {error:?}");
-            return Err(internal_server_error(Error::msg("failed to load the threads")).into());
-        }
-    };
-    Html(
-        render(
-            cx,
-            view! {
-                thread_row(thread: &thread)
-                entry_thread_select(threads: &threads, oob: true)
-            },
-        )
-        .await?,
-    )
-    .into_response(cx)
+    Html(render(cx, view! { thread_row(thread: &thread) }).await?).into_response(cx)
 }
 
 /// The thread in the path, or a `404` if there's none.

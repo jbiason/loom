@@ -20,55 +20,96 @@ use crate::db;
 /// The "New entry" panel's thread select: the thread the entry goes into. The
 /// first one (usually "Journal") is chosen by default.
 ///
-/// With `oob`, it's marked for an out-of-band swap (`hx-swap-oob`): sent along
-/// with another answer, htmx uses it to replace the select on the page, by
-/// its id, so it shows threads added or renamed since the page loaded.
+/// Threads added or renamed later reach it through events (see
+/// `thread_option` and `thread_option_name`).
 #[component]
-pub async fn entry_thread_select(
-    cx: &Cx,
-    threads: &[db::thread::Model],
-    oob: bool,
-) -> Result<impl View> {
+pub async fn entry_thread_select(cx: &Cx, threads: &[db::thread::Model]) -> Result<impl View> {
     Ok(view! {
-        if oob {
-            <select
-                id="new-entry-thread"
-                name="thread"
-                aria-label="Thread"
-                required=""
-                hx-swap-oob="true"
-            >
-                for thread in threads {
-                    <option value=(thread.id.to_string())>(&thread.name)</option>
-                }
-            </select>
-        } else {
-            <select id="new-entry-thread" name="thread" aria-label="Thread" required="">
-                for thread in threads {
-                    <option value=(thread.id.to_string())>(&thread.name)</option>
-                }
-            </select>
-        }
+        <select id="new-entry-thread" name="thread" aria-label="Thread" required="">
+            for thread in threads {
+                <option value=(thread.id.to_string())>(&thread.name)</option>
+            }
+        </select>
+    })
+}
+
+/// The thread selects on the page that list every thread (or every other
+/// thread): the "New knot" panel's, the edit panel's, and the threads
+/// panel's "move the knots to".
+const THREAD_SELECTS: &str = "select:is([name='thread'], [name='move_to'])";
+
+/// A new thread's option, added at the end of every thread select on the
+/// page (threads are listed in the order they were added). Marked for an
+/// out-of-band swap; the `<datalist>` around it is only a wrapper, where an
+/// option is a valid child: htmx adds only its content. A `<select>` wrapper
+/// would make the option selected (the first option of a select is), and it
+/// would stay selected in every select it's added to.
+#[component]
+pub async fn thread_option(cx: &Cx, thread: &db::thread::Model) -> Result<impl View> {
+    let target = format!("beforeend:{THREAD_SELECTS}");
+    Ok(view! {
+        <datalist hx-swap-oob=(target)>
+            <option value=(thread.id.to_string())>(&thread.name)</option>
+        </datalist>
+    })
+}
+
+/// A thread's new name for its options in every thread select on the page
+/// (see `THREAD_SELECTS`). Marked for an out-of-band swap that replaces only
+/// the options' text, so each option stays the same element, and stays
+/// selected if it was.
+#[component]
+pub async fn thread_option_name(cx: &Cx, thread: &db::thread::Model) -> Result<impl View> {
+    let target = format!("innerHTML:{THREAD_SELECTS} > option[value='{}']", thread.id);
+    Ok(view! {
+        <span hx-swap-oob=(target)>(&thread.name)</span>
+    })
+}
+
+/// Removes a deleted thread's options from every thread select on the page
+/// (see `THREAD_SELECTS`), as an out-of-band swap. A select that had it
+/// chosen falls back to its first option.
+#[component]
+pub async fn thread_option_removal(cx: &Cx, id: i32) -> Result<impl View> {
+    let target = format!("delete:{THREAD_SELECTS} > option[value='{id}']");
+    Ok(view! {
+        <div hx-swap-oob=(target)></div>
+    })
+}
+
+/// Removes the cards of a thread deleted with its entries, as an
+/// out-of-band swap. They're found by their label, which says their thread
+/// even after an earlier move. Days and months left empty are hidden by CSS.
+#[component]
+pub async fn thread_entries_removal(cx: &Cx, id: i32) -> Result<impl View> {
+    let target = format!("delete:.entry:has(.thread[data-thread='{id}'])");
+    Ok(view! {
+        <div hx-swap-oob=(target)></div>
     })
 }
 
 /// A card's thread label: the thread's name, on its color. `data-thread`
 /// holds the thread's id, so all of a thread's labels can be found at once.
 ///
-/// With `oob`, it's marked for an out-of-band swap that replaces every label
-/// of the thread on the page, so a renamed or recolored thread shows on all
-/// its cards without a reload.
+/// With `replaces`, it's marked for an out-of-band swap that replaces every
+/// label of that thread on the page: the same thread, so a renamed or
+/// recolored thread shows on all its cards without a reload, or a deleted
+/// thread whose entries were moved to this one.
 #[component]
-pub async fn thread_label(cx: &Cx, thread: &db::thread::Model, oob: bool) -> Result<impl View> {
+pub async fn thread_label(
+    cx: &Cx,
+    thread: &db::thread::Model,
+    replaces: Option<i32>,
+) -> Result<impl View> {
     let id = thread.id.to_string();
     let style = format!("--thread-color: {}", thread.color);
     Ok(view! {
-        if oob {
+        if let Some(replaced) = replaces {
             <span
                 class="thread"
                 data-thread=(&id)
                 style=(&style)
-                hx-swap-oob=(format!("outerHTML:.thread[data-thread='{id}']"))
+                hx-swap-oob=(format!("outerHTML:.thread[data-thread='{replaced}']"))
             >
                 (&thread.name)
             </span>
@@ -152,13 +193,18 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
                 hx-target="#timeline .day"
                 hx-swap="afterbegin"
             ></div>
-            // Receives `thread-update` events. Their content is a label
-            // marked for an out-of-band swap, which htmx applies to the
-            // thread's labels; nothing goes into this element itself.
-            <div hidden="" sse-swap="thread-update" hx-swap="none"></div>
-            // Hidden by CSS as soon as a day is added (a new entry, from this
-            // tab or another), so it needs no event of its own. Deleting the
-            // last entry reloads the page, which brings it back.
+            // Receive `thread-added`, `thread-changed` and `thread-deleted`
+            // events. Their content is marked for out-of-band swaps, which
+            // htmx applies to the thread selects, labels and cards; nothing
+            // goes into these elements themselves.
+            <div hidden="" sse-swap="thread-added" hx-swap="none"></div>
+            <div hidden="" sse-swap="thread-changed" hx-swap="none"></div>
+            <div hidden="" sse-swap="thread-deleted" hx-swap="none"></div>
+            // Hidden by CSS as soon as an entry is added (from this tab or
+            // another), so it needs no event of its own. Deleting the last
+            // entry reloads the page, which brings it back. Only rendered
+            // when the page loads without entries: cards removed by events
+            // don't bring it back until a reload.
             if months.is_empty() {
                 <div class="empty-tapestry">
                     <h2>"Your tapestry is empty."</h2>
@@ -339,7 +385,7 @@ pub async fn entry(
             // Last, after the attachments, so it closes the card.
             <div class="entry-meta">
                 <time datetime=(moment)>(time)</time>
-                thread_label(thread: thread, oob: false)
+                thread_label(thread: thread, replaces: None)
             </div>
         </article>
     })

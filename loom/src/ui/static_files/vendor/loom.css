@@ -216,8 +216,8 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
 }
 
 /* The timeline with no entries yet: a message and a button that opens the
-   "New knot" panel, centered where the days would be. It's hidden once a
-   day arrives (see `components::timeline`). */
+   "New knot" panel, centered where the days would be. It's hidden once an
+   entry arrives (see `components::timeline`). */
 .empty-tapestry {
   margin: 4rem auto;
   text-align: center;
@@ -235,7 +235,13 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   font-size: 0.875rem;
 }
 
-#timeline:has(.month) .empty-tapestry {
+#timeline:has(.entry) .empty-tapestry {
+  display: none;
+}
+
+/* Days and months whose cards were all removed from the page, by deleting a
+   thread with its entries in another tab (see `events`). */
+#timeline :is(.day, .month):not(:has(.entry)) {
   display: none;
 }
 

@@ -363,7 +363,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
                         }
                     "
                 >
-                    entry_thread_select(threads: &threads, oob: false)
+                    entry_thread_select(threads: &threads)
                     <textarea name="content" required="" autofocus=""></textarea>
                     <small>"Markdown enabled."</small>
                     attachments_field(attachments: &[])

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use topcoat::{
     Error, Result,
-    context::Cx,
+    context::{Cx, context},
     router::{
         HeaderName, HeaderValue, StatusCode,
         content::{Form, Html},
@@ -19,7 +19,11 @@ use topcoat::{
 use super::{load, show_thread, thread_id};
 use crate::{
     db,
-    ui::{database, render},
+    ui::{
+        database,
+        events::{Update, Updates},
+        render,
+    },
 };
 
 /// A form in place of the thread's row, asking what happens to its entries:
@@ -118,13 +122,23 @@ pub(in crate::ui) async fn delete_thread(
             let Ok(to) = to.parse() else {
                 return Err(bad_request("invalid `move_to` field").into());
             };
-            db::thread::delete_moving(database(cx), id, to).await
+            db::thread::delete_moving(database(cx), id, to)
+                .await
+                .map(Some)
         }
-        None => db::thread::delete_with_entries(database(cx), id).await,
+        None => db::thread::delete_with_entries(database(cx), id)
+            .await
+            .map(|()| None),
     };
 
     match deleted {
-        Ok(()) => {}
+        // This page reloads; the others update from the event (see
+        // `events`). Fails only when no event stream is open, which is fine.
+        Ok(moved_to) => {
+            let _ = context::<Updates>(cx)
+                .0
+                .send(Update::ThreadDeleted { id, moved_to });
+        }
         Err(db::Error::ThreadNotFound) => return Err(not_found().into()),
         Err(error @ (db::Error::LastThread | db::Error::MoveToSameThread)) => {
             return Err(bad_request(error.to_string()).into());

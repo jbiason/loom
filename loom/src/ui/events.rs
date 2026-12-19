@@ -6,9 +6,19 @@
 //! `new-date` event with an empty day is sent before it, and when it also
 //! starts a new month, a `new-month` event with an empty month before that.
 //!
-//! A renamed or recolored thread is sent as a `thread-update` event, carrying
-//! its label marked for an out-of-band swap, so htmx updates the thread's
-//! labels on every card. It has no event id: the ids mark the last entry
+//! A new thread is sent as a `thread-added` event, carrying its option marked
+//! for an out-of-band swap, so htmx adds it to every thread select.
+//!
+//! A renamed or recolored thread is sent as a `thread-changed` event,
+//! carrying its label and its name, marked for out-of-band swaps, so htmx
+//! updates the thread's labels on every card and its options in every thread
+//! select.
+//!
+//! A deleted thread is sent as a `thread-deleted` event, which removes its
+//! options from every thread select and, if its entries were moved, replaces
+//! its labels with the other thread's, or else removes its cards.
+//!
+//! Thread events have no event id: the ids mark the last entry
 //! sent, for resuming after a reconnect. A thread update sent while a browser
 //! is disconnected is lost; the labels are right again on the next reload.
 
@@ -27,7 +37,10 @@ use topcoat::{
 };
 
 use super::{
-    components::{day, entry, month, same_month, thread_label},
+    components::{
+        day, entry, month, same_month, thread_entries_removal, thread_label, thread_option,
+        thread_option_name, thread_option_removal,
+    },
     database,
     dates::DateFormatter,
     render,
@@ -46,8 +59,16 @@ pub enum Update {
         db::thread::Model,
         Vec<db::attachment::WithFile>,
     ),
+    /// A thread was added.
+    ThreadAdded(db::thread::Model),
     /// A thread was renamed or recolored; it holds the thread as saved.
     ThreadChanged(db::thread::Model),
+    /// The thread with this id was deleted, after moving its entries to
+    /// `moved_to`, or with them if there's none.
+    ThreadDeleted {
+        id: i32,
+        moved_to: Option<db::thread::Model>,
+    },
 }
 
 #[query_params(error = bad_request)]
@@ -120,6 +141,19 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
                         return;
                     }
                 }
+                Ok(Update::ThreadAdded(thread)) => {
+                    if send_new_thread(&cx, &sender, &thread).await.is_err() {
+                        return;
+                    }
+                }
+                Ok(Update::ThreadDeleted { id, moved_to }) => {
+                    if send_deleted_thread(&cx, &sender, id, moved_to.as_ref())
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
                 Ok(Update::ThreadChanged(thread)) => {
                     if send_thread(&cx, &sender, &thread).await.is_err() {
                         return;
@@ -136,16 +170,66 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
     Ok(Sse::new(ReceiverStream::new(receiver)).keep_alive(KeepAlive::new()))
 }
 
-/// Sends a renamed or recolored thread as a `thread-update` event, with its
-/// label marked for an out-of-band swap. Fails when the browser is gone.
+/// Sends a new thread as a `thread-added` event, with its option marked for
+/// an out-of-band swap. Fails when the browser is gone.
+async fn send_new_thread(
+    cx: &Cx,
+    sender: &mpsc::Sender<Result<Event>>,
+    thread: &db::thread::Model,
+) -> std::result::Result<(), ()> {
+    let html = render(cx, view! { thread_option(thread: thread) }).await;
+    sender
+        .send(html.map(|html| Event::new().event("thread-added").data(html)))
+        .await
+        .map_err(|_| ())
+}
+
+/// Sends a deleted thread as a `thread-deleted` event: the removal of its
+/// options, and either the thread its entries were moved to, as a label
+/// replacing its labels, or the removal of its cards. Fails when the browser
+/// is gone.
+async fn send_deleted_thread(
+    cx: &Cx,
+    sender: &mpsc::Sender<Result<Event>>,
+    id: i32,
+    moved_to: Option<&db::thread::Model>,
+) -> std::result::Result<(), ()> {
+    let html = render(
+        cx,
+        view! {
+            thread_option_removal(id: id)
+            if let Some(to) = moved_to {
+                thread_label(thread: to, replaces: Some(id))
+            } else {
+                thread_entries_removal(id: id)
+            }
+        },
+    )
+    .await;
+    sender
+        .send(html.map(|html| Event::new().event("thread-deleted").data(html)))
+        .await
+        .map_err(|_| ())
+}
+
+/// Sends a renamed or recolored thread as a `thread-changed` event, with its
+/// label and its options' name marked for out-of-band swaps. Fails when the
+/// browser is gone.
 async fn send_thread(
     cx: &Cx,
     sender: &mpsc::Sender<Result<Event>>,
     thread: &db::thread::Model,
 ) -> std::result::Result<(), ()> {
-    let html = render(cx, view! { thread_label(thread: thread, oob: true) }).await;
+    let html = render(
+        cx,
+        view! {
+            thread_label(thread: thread, replaces: Some(thread.id))
+            thread_option_name(thread: thread)
+        },
+    )
+    .await;
     sender
-        .send(html.map(|html| Event::new().event("thread-update").data(html)))
+        .send(html.map(|html| Event::new().event("thread-changed").data(html)))
         .await
         .map_err(|_| ())
 }
