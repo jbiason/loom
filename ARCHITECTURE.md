@@ -10,9 +10,10 @@ changing when the structure changes.
 Loom is a single-user personal journal, served as a web application. You
 write entries in the browser; each entry belongs to a *thread* (a category
 with a name and a color) and is shown on a timeline, newest first, grouped by
-month and, inside each month, by day. Files can be attached to entries;
-images are shown on the entry's card, and GPX, KML and KMZ files (recorded
-tracks, routes, places and areas) on a map.
+month and, inside each month, by day. An entry can have a location, shown on
+a map. Files can be attached to entries; images are shown on the entry's
+card, and GPX, KML and KMZ files (recorded tracks, routes, places and areas)
+on a map.
 
 Later, entries will also come from *spinners*: small separate programs that
 pull your content from other places and push it into Loom through an API.
@@ -105,7 +106,7 @@ they are printed as they are.
   and the operations on it, plus the migrations:
   - `thread`: threads, and the rules for them (unique names ignoring case,
     `#rrggbb` colors, never deleting the last one).
-  - `entry`: entries.
+  - `entry`: entries, and their locations (`Location`).
   - `attachment`: files attached to entries, or uploaded and waiting for
     their entry to be saved.
   - `file`: the stored files, one row per file on disk.
@@ -121,8 +122,8 @@ they are printed as they are.
     errors into messages.
   - `on_this_day`: the "On this day" tab.
   - `components`: pieces shared by several pages and responses (the timeline,
-    a month, a day, an entry's card, a thread's label, the "New entry" thread
-    select).
+    a month, a day, an entry's card, a thread's label, an entry's location
+    link, the "New entry" thread select).
   - `entries`, `threads`: the routes that edit entries and threads.
   - `attachments`: uploading and serving attached files (and the
     thumbnails of images, and the KML inside a KMZ), and the panels'
@@ -144,6 +145,12 @@ they are printed as they are.
   starts with a "Journal" thread, the last thread can't be deleted, and
   deleting a thread either moves its entries to another one or deletes them
   with it.
+- **An entry may have a location:** two nullable columns, `latitude` and
+  `longitude`, in degrees (WGS 84, as GPS and maps use), both or neither.
+  Two numeric columns keep the location queryable on both databases (SeaORM
+  maps one field to one column, and SQLite has no point type); in the code,
+  `Model::location` gives them as a single `Location`, which can only be
+  made inside the map's range (`Location::new`).
 - **Dates are stored in UTC.** They are converted to the configured timezone
   only when shown, and that timezone decides which day an entry falls on.
 - **SQLite or PostgreSQL.** SeaORM supports both; the database URL chooses.
@@ -329,6 +336,15 @@ channel (`events::Updates`), and each open stream turns it into events.
 - **One map, in a popover shared by all cards** (`#map-viewer`). It's created
   the first time the popover opens (a map created while hidden would measure
   0x0), and reused after that, cleared each time.
+- **An entry's location** shows as a globe after its card's thread label. A
+  plain click shows the spot in the map viewer, close up; with a modifier
+  key, the link opens it on OpenStreetMap's site, which is its address.
+- **A location can't be typed,** only removed: the edit panel shows it
+  read-only, with a button that removes it. Locations come from elsewhere
+  (images, spinners): picking one on a map would first need finding the
+  place, and OpenStreetMap's search (Nominatim) is weak for many places, and
+  would send what's typed to an outside server. The form is still checked
+  when saved, since it can be changed in the browser.
 - **GPX and KML files are read in the browser.** `map.js` fetches the
   attachment, parses it with `DOMParser`, and tells the format by the root
   element (not the file's name):

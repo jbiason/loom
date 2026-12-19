@@ -3,6 +3,7 @@ mod cli;
 mod config;
 mod db;
 mod kmz;
+mod photo;
 mod storage;
 mod thumbnail;
 mod ui;
