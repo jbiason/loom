@@ -110,7 +110,7 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
                 missed = entries;
             }
             Err(error) => {
-                eprintln!("Failed to load the entries: {error:?}");
+                tracing::error!(?error, "Failed to load the entries");
                 return Err(internal_server_error(Error::msg("failed to load the entries")).into());
             }
         }

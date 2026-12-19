@@ -53,7 +53,7 @@ pub(in crate::ui) async fn update_entry(
         Ok(Some(entry)) => entry,
         Ok(None) => return Err(not_found().into()),
         Err(error) => {
-            eprintln!("Failed to load the entry: {error:?}");
+            tracing::error!(?error, "Failed to load the entry");
             return Err(internal_server_error(Error::msg("failed to load the entry")).into());
         }
     };
@@ -83,7 +83,7 @@ pub(in crate::ui) async fn update_entry(
             return Err(bad_request(error.to_string()).into());
         }
         Err(error) => {
-            eprintln!("Failed to save the entry: {error:?}");
+            tracing::error!(?error, "Failed to save the entry");
             return Err(internal_server_error(Error::msg("failed to save the entry")).into());
         }
     }

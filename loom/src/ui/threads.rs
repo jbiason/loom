@@ -94,7 +94,7 @@ pub(super) async fn add_thread(
             return Err(bad_request(error.to_string()).into());
         }
         Err(error) => {
-            eprintln!("Failed to save the thread: {error:?}");
+            tracing::error!(?error, "Failed to save the thread");
             return Err(internal_server_error(Error::msg("failed to save the thread")).into());
         }
     }
@@ -102,7 +102,7 @@ pub(super) async fn add_thread(
     let threads = match db::thread::list(database(cx)).await {
         Ok(threads) => threads,
         Err(error) => {
-            eprintln!("Failed to load the threads: {error:?}");
+            tracing::error!(?error, "Failed to load the threads");
             return Err(internal_server_error(Error::msg("failed to load the threads")).into());
         }
     };

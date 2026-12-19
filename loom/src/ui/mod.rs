@@ -307,7 +307,7 @@ async fn load_threads(cx: &Cx) -> Result<Vec<db::thread::Model>> {
     match db::thread::list(database(cx)).await {
         Ok(threads) => Ok(threads),
         Err(error) => {
-            eprintln!("Failed to load the threads: {error:?}");
+            tracing::error!(?error, "Failed to load the threads");
             Err(internal_server_error(Error::msg("failed to load the threads")).into())
         }
     }
@@ -552,7 +552,7 @@ async fn add_entry(cx: &Cx, Form(fields): Form<Vec<(String, String)>>) -> Result
                 return Err(bad_request(error.to_string()).into());
             }
             Err(error) => {
-                eprintln!("Failed to save the entry: {error:?}");
+                tracing::error!(?error, "Failed to save the entry");
                 return Err(internal_server_error(Error::msg("failed to save the entry")).into());
             }
         };

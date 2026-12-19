@@ -149,7 +149,7 @@ pub(super) async fn add_attachment(cx: &Cx, mut multipart: Multipart) -> Result<
     let sha256 = match storage.store(&content).await {
         Ok(sha256) => sha256,
         Err(error) => {
-            eprintln!("Failed to store the file: {error:?}");
+            tracing::error!(?error, "Failed to store the file");
             return Err(internal_server_error(Error::msg("failed to store the file")).into());
         }
     };
@@ -159,7 +159,7 @@ pub(super) async fn add_attachment(cx: &Cx, mut multipart: Multipart) -> Result<
     {
         Ok(attachment) => attachment,
         Err(error) => {
-            eprintln!("Failed to save the attachment: {error:?}");
+            tracing::error!(?error, "Failed to save the attachment");
             return Err(internal_server_error(Error::msg("failed to save the attachment")).into());
         }
     };

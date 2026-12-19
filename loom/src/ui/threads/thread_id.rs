@@ -63,7 +63,7 @@ pub(in crate::ui) async fn update_thread(
             return Err(bad_request(error.to_string()).into());
         }
         Err(error) => {
-            eprintln!("Failed to save the thread: {error:?}");
+            tracing::error!(?error, "Failed to save the thread");
             return Err(internal_server_error(Error::msg("failed to save the thread")).into());
         }
     };
@@ -83,7 +83,7 @@ async fn load(cx: &Cx) -> Result<db::thread::Model> {
         Ok(Some(thread)) => Ok(thread),
         Ok(None) => Err(not_found().into()),
         Err(error) => {
-            eprintln!("Failed to load the thread: {error:?}");
+            tracing::error!(?error, "Failed to load the thread");
             Err(internal_server_error(Error::msg("failed to load the thread")).into())
         }
     }

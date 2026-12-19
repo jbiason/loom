@@ -56,22 +56,43 @@ The spinners will be added as their own crates in the workspace.
 
 `main.rs` runs these steps in order, and exits with a message if any fails:
 
-1. Parses the command line (`cli`). Every option can also come from an
+1. Sets up logging (`tracing`, see [Logging](#logging)).
+2. Parses the command line (`cli`). Every option can also come from an
    environment variable (`LOOM_SERVER_ADDR`, `LOOM_DATABASE_URL`, ...).
-2. Creates the data directory.
-3. Loads the configuration file (`config`). If there is none, it asks for a
+3. Creates the data directory.
+4. Loads the configuration file (`config`). If there is none, it asks for a
    username, a password and the timezone in the terminal, and writes the file
    (the *first run*).
-4. Checks the display settings (timezone and date formats), so a mistake in
+5. Checks the display settings (timezone and date formats), so a mistake in
    the file stops Loom at startup instead of on the first page.
-5. Connects to the database and applies any pending migrations (`db`).
-6. Removes attachments and files nothing uses anymore (`cleanup`, see
+6. Connects to the database and applies any pending migrations (`db`).
+7. Removes attachments and files nothing uses anymore (`cleanup`, see
    [Attachments](#attachments)).
-7. Serves the web interface (`ui`) on the server address.
+8. Serves the web interface (`ui`) on the server address.
 
 On Ctrl+C, open requests get 2 seconds to finish. The live update streams
 never finish on their own, so they are cut then; browsers reconnect them when
 Loom is back.
+
+### Logging
+
+Logs go to stderr through `tracing` and `tracing-subscriber` (plain text, no
+colours). The level is "info" unless `RUST_LOG` says otherwise, e.g.
+`RUST_LOG=debug` or `RUST_LOG=loom=debug`:
+
+- `error`: anything that failed, at startup (before exiting) or in a
+  request (which then answers with an error page).
+- `warn`: a failure Loom carries on after, such as the sweep not removing a
+  file from disk.
+- `info`: the address Loom listens on and the sweep's summary.
+
+The error and the values involved (paths, hashes) go in fields, not in the
+message. sqlx logs every query at "info" (SeaORM's choice), so the default
+filter keeps only its warnings (slow queries); "sqlx=info" in `RUST_LOG`
+brings the queries back.
+
+The first run's questions are a conversation in the terminal, not logs, so
+they are printed as they are.
 
 ### Code map
 

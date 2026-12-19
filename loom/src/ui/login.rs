@@ -61,7 +61,7 @@ async fn log_in(cx: &Cx, Form(form): Form<HashMap<String, String>>) -> Result<Re
     let password_matches = match account.verify(password) {
         Ok(matches) => matches,
         Err(error) => {
-            eprintln!("Failed to check the password: {error}");
+            tracing::error!(%error, "Failed to check the password");
             return Err(internal_server_error(Error::msg("failed to check the password")).into());
         }
     };

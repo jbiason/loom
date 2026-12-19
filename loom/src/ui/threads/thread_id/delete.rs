@@ -42,7 +42,7 @@ pub(in crate::ui) async fn delete_form(cx: &Cx) -> Result<Response> {
     ) {
         Ok(loaded) => loaded,
         Err(error) => {
-            eprintln!("Failed to load the threads: {error:?}");
+            tracing::error!(?error, "Failed to load the threads");
             return Err(internal_server_error(Error::msg("failed to load the threads")).into());
         }
     };
@@ -144,7 +144,7 @@ pub(in crate::ui) async fn delete_thread(
             return Err(bad_request(error.to_string()).into());
         }
         Err(error) => {
-            eprintln!("Failed to delete the thread: {error:?}");
+            tracing::error!(?error, "Failed to delete the thread");
             return Err(internal_server_error(Error::msg("failed to delete the thread")).into());
         }
     }

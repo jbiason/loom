@@ -37,7 +37,7 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
         Ok((Some(entry), threads, attachments)) => (entry, threads, attachments),
         Ok((None, ..)) => return Err(not_found().into()),
         Err(error) => {
-            eprintln!("Failed to load the entry: {error:?}");
+            tracing::error!(?error, "Failed to load the entry");
             return Err(internal_server_error(Error::msg("failed to load the entry")).into());
         }
     };

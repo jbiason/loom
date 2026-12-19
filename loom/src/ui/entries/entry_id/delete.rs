@@ -24,7 +24,7 @@ pub(in crate::ui) async fn delete_entry(cx: &Cx) -> Result<Response> {
         Ok(()) => {}
         Err(db::Error::EntryNotFound) => return Err(not_found().into()),
         Err(error) => {
-            eprintln!("Failed to delete the entry: {error:?}");
+            tracing::error!(?error, "Failed to delete the entry");
             return Err(internal_server_error(Error::msg("failed to delete the entry")).into());
         }
     }

@@ -32,7 +32,7 @@ pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
     let entries = match load(cx).await {
         Ok(entries) => entries,
         Err(error) => {
-            eprintln!("Failed to load the entries: {error:?}");
+            tracing::error!(?error, "Failed to load the entries");
             return Err(internal_server_error(Error::msg("failed to load the entries")).into());
         }
     };

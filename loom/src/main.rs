@@ -17,6 +17,8 @@ use clap::Parser;
 use etcetera::base_strategy::{BaseStrategy, Xdg};
 use tokio::net::TcpListener;
 use topcoat::router::RouterService;
+use tracing::{error, info};
+use tracing_subscriber::EnvFilter;
 
 use crate::{
     cli::Cli,
@@ -27,16 +29,24 @@ use crate::{
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
+    // Logs go to stderr, at "info" and above unless RUST_LOG says otherwise
+    // (e.g. "debug", or "loom=debug"). sqlx logs every query at "info" (SeaORM's
+    // choice), so by default only its warnings (slow queries) show; RUST_LOG
+    // with "sqlx=info" brings the queries back.
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn")),
+        )
+        .with_writer(io::stderr)
+        .init();
+
     let cli = Cli::parse();
 
     let data_dir = data_dir();
     match tokio::fs::create_dir_all(&data_dir).await {
         Ok(()) => {}
         Err(error) => {
-            eprintln!(
-                "Failed to create the data directory {}: {error}",
-                data_dir.display()
-            );
+            error!(%error, path = %data_dir.display(), "Failed to create the data directory");
             process::exit(1);
         }
     }
@@ -45,31 +55,37 @@ async fn main() -> std::io::Result<()> {
         Ok(Some(config)) => config,
         Ok(None) => first_run().await,
         Err(error) => {
-            eprintln!("Failed to load {}: {error}", config::path().display());
+            error!(%error, path = %config::path().display(), "Failed to load the configuration");
             process::exit(1);
         }
     };
     let dates = match DateFormatter::try_from(config.display) {
         Ok(dates) => dates,
         Err(error) => {
-            eprintln!("Failed to load {}: {error}", config::path().display());
+            error!(%error, path = %config::path().display(), "Failed to load the configuration");
             process::exit(1);
         }
     };
 
-    let Ok(db) = db::connect(&cli.database_url).await else {
-        eprintln!("Failed to set up the database");
-        process::exit(1);
+    let db = match db::connect(&cli.database_url).await {
+        Ok(db) => db,
+        Err(error) => {
+            error!(?error, "Failed to set up the database");
+            process::exit(1);
+        }
     };
 
     let storage = Storage::new(data_dir.join("attachments"));
     cleanup::sweep(&db, &storage).await;
 
-    let Ok(listener) = TcpListener::bind(cli.server_addr).await else {
-        eprintln!("Failed to listen on {}", cli.server_addr);
-        process::exit(1);
+    let listener = match TcpListener::bind(cli.server_addr).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            error!(%error, addr = %cli.server_addr, "Failed to listen");
+            process::exit(1);
+        }
     };
-    println!("Loom listening on http://{}", cli.server_addr);
+    info!("Loom listening on http://{}", cli.server_addr);
 
     // On Ctrl+C, open requests get 2 seconds to finish (instead of TopCoat's
     // 30). Event streams never finish on their own, so they are cut then;
@@ -99,12 +115,12 @@ async fn first_run() -> Config {
             },
         },
         Err(error) => {
-            eprintln!("Failed to create the account: {error}");
+            error!(%error, "Failed to create the account");
             process::exit(1);
         }
     };
     if let Err(error) = config.save().await {
-        eprintln!("Failed to save {}: {error}", config::path().display());
+        error!(%error, path = %config::path().display(), "Failed to save the configuration");
         process::exit(1);
     }
     config

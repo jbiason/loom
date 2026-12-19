@@ -37,14 +37,14 @@ pub(in crate::ui) async fn download_attachment(cx: &Cx) -> Result<Response> {
         Ok(Some(found)) => found,
         Ok(None) => return Err(not_found().into()),
         Err(error) => {
-            eprintln!("Failed to load the attachment: {error:?}");
+            tracing::error!(?error, "Failed to load the attachment");
             return Err(internal_server_error(Error::msg("failed to load the attachment")).into());
         }
     };
     let content = match fs::read(context::<Storage>(cx).path(&file.sha256)).await {
         Ok(content) => content,
         Err(error) => {
-            eprintln!("Failed to read the file {}: {error:?}", file.sha256);
+            tracing::error!(?error, sha256 = %file.sha256, "Failed to read the file");
             if error.kind() == io::ErrorKind::NotFound {
                 return Err(not_found().into());
             }
