@@ -215,6 +215,40 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   line-height: 1.4;
 }
 
+/* The journal's tabs ("Current", "On this day"), above the content: each
+   link fills its share of the bar (the left half, the right half), so
+   anywhere in it switches tabs. The current one is in the text's color and
+   underlined with the theme's color; the others are muted, and lighten
+   under the pointer. */
+.tabs {
+  display: flex;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+
+.tabs a {
+  flex: 1;
+  margin-bottom: -1px;
+  padding: 0.75rem 1rem;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--pico-border-radius) var(--pico-border-radius) 0 0;
+  color: var(--pico-muted-color);
+  text-align: center;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+
+.tabs a:hover {
+  background: var(--loom-band-background);
+  color: var(--pico-color);
+}
+
+.tabs a[aria-current="page"] {
+  border-bottom-color: var(--pico-primary);
+  color: var(--pico-color);
+  font-weight: 600;
+}
+
 /* The timeline with no entries yet: a message and a button that opens the
    "New knot" panel, centered where the days would be. It's hidden once an
    entry arrives (see `components::timeline`). */

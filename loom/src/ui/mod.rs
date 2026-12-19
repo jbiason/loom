@@ -10,6 +10,7 @@ mod events;
 mod login;
 mod logout;
 mod markdown;
+mod on_this_day;
 mod session_cookie;
 mod sessions;
 mod static_files;
@@ -30,7 +31,7 @@ use topcoat::{
         route,
     },
     session::{self, SessionTokenStore},
-    view::{View, ViewExt, view},
+    view::{Child, View, ViewExt, component, view},
 };
 
 use self::dates::DateFormatter;
@@ -288,16 +289,40 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     })
 }
 
+/// The "Current" tab: the whole timeline, newest first.
 #[page]
 async fn home(cx: &Cx) -> Result<impl View> {
-    let threads = match db::thread::list(database(cx)).await {
-        Ok(threads) => threads,
+    let threads = load_threads(cx).await?;
+    Ok(view! {
+        journal(
+            threads: &threads,
+            tabs(current: Tab::Current)
+            timeline()
+        )
+    })
+}
+
+/// The threads, for the panels' selects and list.
+async fn load_threads(cx: &Cx) -> Result<Vec<db::thread::Model>> {
+    match db::thread::list(database(cx)).await {
+        Ok(threads) => Ok(threads),
         Err(error) => {
             eprintln!("Failed to load the threads: {error:?}");
-            return Err(internal_server_error(Error::msg("failed to load the threads")).into());
+            Err(internal_server_error(Error::msg("failed to load the threads")).into())
         }
-    };
+    }
+}
 
+/// The journal's pages ("Current" and "On this day"): their content, with
+/// the panels and viewers around it (the edge tabs, "New knot", the entry
+/// editor, the image and map viewers, and the threads panel), so cards work
+/// the same on every tab.
+#[component]
+async fn journal(
+    cx: &Cx,
+    threads: &[db::thread::Model],
+    #[default] child: Child<'_>,
+) -> Result<impl View> {
     Ok(view! {
         <main>
             // A tab on the window's left edge that opens the new entry panel,
@@ -456,8 +481,41 @@ async fn home(cx: &Cx) -> Result<impl View> {
                     <button type="submit">"Add"</button>
                 </form>
             </div>
-            timeline()
+            (child)
         </main>
+    })
+}
+
+/// The journal's tabs.
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Current,
+    OnThisDay,
+}
+
+/// The bar of tabs above a journal page's content: links to each tab's page,
+/// with the `current` one marked (`aria-current`), which is also what the CSS
+/// highlights.
+#[component]
+async fn tabs(cx: &Cx, current: Tab) -> Result<impl View> {
+    let tabs = [
+        (Tab::Current, href!(home).resolve(cx), "Current"),
+        (
+            Tab::OnThisDay,
+            href!(on_this_day::on_this_day).resolve(cx),
+            "On this day",
+        ),
+    ];
+    Ok(view! {
+        <nav class="tabs" aria-label="Views">
+            for (tab, url, name) in &tabs {
+                if *tab == current {
+                    <a href=(url) aria-current="page">(*name)</a>
+                } else {
+                    <a href=(url)>(*name)</a>
+                }
+            }
+        </nav>
     })
 }
 
