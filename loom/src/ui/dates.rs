@@ -82,6 +82,18 @@ impl DateFormatter {
         Some(date.with_timezone(&Utc))
     }
 
+    /// The day of the month of `date`, e.g. "18", for an entry's day column.
+    /// Not configurable: the column is sized for a number.
+    pub fn day_number(&self, date: &DateTime<Utc>) -> String {
+        date.with_timezone(&self.timezone).format("%-d").to_string()
+    }
+
+    /// The weekday of `date`, abbreviated, e.g. "Fri", below the day of the
+    /// month. Not configurable either.
+    pub fn weekday(&self, date: &DateTime<Utc>) -> String {
+        date.with_timezone(&self.timezone).format("%a").to_string()
+    }
+
     /// The time of day of `date`, e.g. "22:30".
     pub fn time(&self, date: &DateTime<Utc>) -> String {
         date.with_timezone(&self.timezone)

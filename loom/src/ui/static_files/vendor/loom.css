@@ -1,10 +1,10 @@
 /* Loom's own styles, on top of Pico CSS. */
 
 :root {
-  /* The top bar's height, set here so the date bands can pin right below
+  /* The top bar's height, set here so the month bands can pin right below
      it (CSS can't measure it). */
   --loom-top-bar-height: 4rem;
-  /* The date bands' background (and the edge tabs'): the page's background
+  /* The month bands' background (and the edge tabs'): the page's background
      tinted with the muted color. Computed here, where Pico's variables still
      hold the page's colors (inside a button, they hold the button's). */
   --loom-band-background: color-mix(
@@ -23,8 +23,8 @@
 }
 
 /* Top bar: stays at the top while scrolling, opaque so the timeline doesn't
-   show through, above the date bands. Its height is fixed (without Pico's
-   padding above and below) so the date bands know where to pin. */
+   show through, above the month bands. Its height is fixed (without Pico's
+   padding above and below) so the month bands know where to pin. */
 body > header {
   position: sticky;
   top: 0;
@@ -122,6 +122,51 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   border: 1px solid transparent;
   cursor: pointer;
   transition: border-color 0.15s ease;
+  /* The day on the left, across the whole card; the text and attachments,
+     then the time and thread line, on the right. */
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  column-gap: 0.75rem;
+}
+
+.entry-body,
+.entry-meta {
+  grid-column: 2;
+}
+
+/* The day of the month, large, with the weekday right below it, at the top
+   of the card. */
+.entry-day {
+  display: flex;
+  grid-row: 1 / 3;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--pico-muted-color);
+}
+
+.entry-day .day-number {
+  color: var(--pico-color);
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.entry-day .weekday {
+  font-size: 0.875rem;
+}
+
+/* Only a day's first entry shows the day. The others keep the column, empty,
+   so their text stays lined up. */
+.day > .entry:not(:first-child) .entry-day {
+  visibility: hidden;
+}
+
+/* A day's entries are closer together than the cards' usual space, which
+   stays between days, so they read as one day. */
+.day > .entry:not(:last-child) {
+  margin-bottom: 0.25rem;
 }
 
 /* A faint border on the card under the pointer (only on devices that can
@@ -144,20 +189,19 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   justify-content: space-between;
   align-items: baseline;
   gap: 1rem;
-  /* Indented on both sides, like the cards under the date band, so the
-     line reads as belonging to the text instead of lining up with it. */
-  margin: 0.25rem calc(var(--pico-block-spacing-horizontal) / 2) 0;
+  margin: 0.25rem 0 0;
   font-size: 0.875rem;
   color: var(--pico-muted-color);
+}
+
+/* After attachments, the same space as between them and the text. */
+.entry-body:has(.entry-images, .entry-attachments) + .entry-meta {
+  margin-top: 0.5rem;
 }
 
 /* The card's thread: a label with its name, tinted with its color (set on
    the element as `--thread-color`) and bordered in the full color. The text
    keeps the page's color, so it's readable whatever color was picked. */
-/* After attachments, the same space as between them and the text. */
-:is(.entry-images, .entry-attachments) + .entry-meta {
-  margin-top: 0.5rem;
-}
 
 .entry-meta .thread {
   display: inline-block;
@@ -203,7 +247,7 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: 0.5rem calc(var(--pico-block-spacing-horizontal) / 2) 0;
+  margin: 0.5rem 0 0;
 }
 
 .entry-images a {
@@ -298,11 +342,11 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   white-space: nowrap;
 }
 
-/* A card's other attachments, below its images: one row each, as wide as
-   the time and thread line, smaller than the text and on a lighter
+/* A card's GPX files (above its images) and other files (below them): one
+   row each, as wide as the text, smaller than it and on a lighter
    background. */
 .entry-attachments {
-  margin: 0.5rem calc(var(--pico-block-spacing-horizontal) / 2) 0;
+  margin: 0.5rem 0 0;
   padding: 0;
 }
 
@@ -541,7 +585,7 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   padding: 0;
   border: none;
   translate: 0 -50%;
-  /* The date bands' colors instead of Pico's blue, so they read as part of
+  /* The month bands' colors instead of Pico's blue, so they read as part of
      the page's frame: their background, and their text's heading color for
      the icon. Opaque, since they float over the cards. Pico's buttons draw
      themselves from these variables. */

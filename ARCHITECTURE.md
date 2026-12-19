@@ -84,7 +84,8 @@ Loom is back.
   - `mod.rs`: the router, the page layout, the home page, logging in being
     required, and turning errors into messages.
   - `components`: pieces shared by several pages and responses (the timeline,
-    a day, an entry's card, a thread's label, the "New entry" thread select).
+    a month, a day, an entry's card, a thread's label, the "New entry" thread
+    select).
   - `entries`, `threads`: the routes that edit entries and threads.
   - `attachments`: uploading and serving attached files, and the panels'
     attachment list.
@@ -132,6 +133,13 @@ Loom is back.
   as a message next to the element that sent it. Changes that alter much of
   the page (editing or deleting an entry, deleting a thread) reload it
   instead.
+- **The timeline is grouped by month, then by day.** Each month has a header
+  (its format is the `month_format` setting); days have none. Instead, each
+  card has a column on the left with its day of the month and weekday, in
+  fixed formats so the column keeps its width. CSS shows that column only on
+  the first (newest) card of each day, so a new entry arriving live on top
+  of its day takes the day over from the card below, without the server
+  changing that card.
 
 ### Live updates
 

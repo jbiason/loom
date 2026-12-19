@@ -192,11 +192,12 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
 /// at the text's size; the name says what it is, so screen readers skip it.
 const GLOBE_ICON: &str = r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>"#;
 
-/// A single journal entry: its text, then its attachments (GPX files as rows
-/// with a globe before their names, opening a map; images as thumbnails;
-/// other files as rows with their names; each linking to the file), then a
-/// line with its time on the left and its thread, as a label in the thread's
-/// color, on the right.
+/// A single journal entry: on the left, its day of the month and weekday; on
+/// the right, its text, then its attachments (GPX files as rows with a globe
+/// before their names, opening a map; images as thumbnails; other files as
+/// rows with their names; each linking to the file), then a line with its
+/// time on the left and its thread, as a label in the thread's color, on the
+/// right.
 ///
 /// Clicking it (unless text is being selected, or on a link), or pressing
 /// Enter on it (not on a link), loads its edit form into the `#edit-entry`
@@ -210,7 +211,10 @@ pub async fn entry(
     thread: &db::thread::Model,
     attachments: &[db::attachment::WithFile],
 ) -> Result<impl View> {
-    let time = context::<DateFormatter>(cx).time(date);
+    let dates = context::<DateFormatter>(cx);
+    let time = dates.time(date);
+    let day_number = dates.day_number(date);
+    let weekday = dates.weekday(date);
     // GPX files come first, then images, then other files, each in the order
     // they were attached. Each as its address and name.
     let mut tracks = Vec::new();
@@ -249,80 +253,89 @@ pub async fn entry(
                 }
             "
         >
-            // Safe to insert as is: `to_html` escapes raw HTML and drops
-            // unsafe links (see `markdown`).
-            <div class="entry-content">(Unescaped::new_unchecked(markdown::to_html(content)))</div>
-            // GPX files are shown in the page's map viewer, images in its
-            // image viewer; other files open in a new tab, where they're
-            // downloaded.
-            if !tracks.is_empty() {
-                <ul class="entry-attachments">
-                    for (url, name) in &tracks {
-                        <li>
-                            // A plain click shows the track in the page's map
-                            // viewer instead (see `static_files/vendor/map.js`);
-                            // with a modifier key, the link works as usual, and
-                            // downloads the file.
+            // The day, on the left: shown only on a day's first (newest)
+            // entry, by CSS (see `day`), so a new entry arriving on top of
+            // its day takes it over from the one below.
+            <div class="entry-day">
+                <span class="day-number">(day_number)</span>
+                <span class="weekday">(weekday)</span>
+            </div>
+            <div class="entry-body">
+                // Safe to insert as is: `to_html` escapes raw HTML and drops
+                // unsafe links (see `markdown`).
+                <div class="entry-content">(Unescaped::new_unchecked(markdown::to_html(content)))</div>
+                // GPX files are shown in the page's map viewer, images in its
+                // image viewer; other files open in a new tab, where they're
+                // downloaded.
+                if !tracks.is_empty() {
+                    <ul class="entry-attachments">
+                        for (url, name) in &tracks {
+                            <li>
+                                // A plain click shows the track in the page's map
+                                // viewer instead (see `static_files/vendor/map.js`);
+                                // with a modifier key, the link works as usual, and
+                                // downloads the file.
+                                <a
+                                    href=(url)
+                                    target="_blank"
+                                    rel="noopener"
+                                    data-name=(name)
+                                    hx-on:click="
+                                        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+                                            return;
+                                        }
+                                        event.preventDefault();
+                                        showTrack(this.href, this.dataset.name);
+                                    "
+                                >
+                                    (Unescaped::new_unchecked(GLOBE_ICON))
+                                    (name)
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                }
+                if !images.is_empty() {
+                    <div class="entry-images">
+                        for (url, name) in &images {
+                            // A plain click shows the image in the page's viewer
+                            // instead; with a modifier key (to open it in a new
+                            // tab or window), the link works as usual.
                             <a
                                 href=(url)
                                 target="_blank"
                                 rel="noopener"
-                                data-name=(name)
                                 hx-on:click="
                                     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
                                         return;
                                     }
                                     event.preventDefault();
-                                    showTrack(this.href, this.dataset.name);
+                                    const viewer = document.getElementById('image-viewer');
+                                    const image = viewer.querySelector('img');
+                                    const name = this.querySelector('img').alt;
+                                    image.removeAttribute('src');
+                                    image.src = this.href;
+                                    image.alt = name;
+                                    viewer.querySelector('.name').textContent = name;
+                                    viewer.showPopover();
                                 "
                             >
-                                (Unescaped::new_unchecked(GLOBE_ICON))
-                                (name)
+                                // Loaded only when scrolled into view.
+                                <img src=(url) alt=(name) loading="lazy" />
                             </a>
-                        </li>
-                    }
-                </ul>
-            }
-            if !images.is_empty() {
-                <div class="entry-images">
-                    for (url, name) in &images {
-                        // A plain click shows the image in the page's viewer
-                        // instead; with a modifier key (to open it in a new
-                        // tab or window), the link works as usual.
-                        <a
-                            href=(url)
-                            target="_blank"
-                            rel="noopener"
-                            hx-on:click="
-                                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
-                                    return;
-                                }
-                                event.preventDefault();
-                                const viewer = document.getElementById('image-viewer');
-                                const image = viewer.querySelector('img');
-                                const name = this.querySelector('img').alt;
-                                image.removeAttribute('src');
-                                image.src = this.href;
-                                image.alt = name;
-                                viewer.querySelector('.name').textContent = name;
-                                viewer.showPopover();
-                            "
-                        >
-                            // Loaded only when scrolled into view.
-                            <img src=(url) alt=(name) loading="lazy" />
-                        </a>
-                    }
-                </div>
-            }
-            if !files.is_empty() {
-                <ul class="entry-attachments">
-                    for (url, name) in &files {
-                        <li>
-                            <a href=(url) target="_blank" rel="noopener">(name)</a>
-                        </li>
-                    }
-                </ul>
-            }
+                        }
+                    </div>
+                }
+                if !files.is_empty() {
+                    <ul class="entry-attachments">
+                        for (url, name) in &files {
+                            <li>
+                                <a href=(url) target="_blank" rel="noopener">(name)</a>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
             // Last, after the attachments, so it closes the card.
             <div class="entry-meta">
                 <time datetime=(moment)>(time)</time>
@@ -375,8 +388,8 @@ pub async fn month(cx: &Cx, name: &str, #[default] child: Child<'_>) -> Result<i
     })
 }
 
-/// A day's entries in the timeline, without a heading of its own: the
-/// entries say which day they're on.
+/// A day's entries in the timeline, without a heading of its own: the first
+/// entry shows the day (see `entry`).
 #[component]
 pub async fn day(cx: &Cx, #[default] child: Child<'_>) -> Result<impl View> {
     Ok(view! {
