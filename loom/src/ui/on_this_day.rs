@@ -10,11 +10,11 @@ use topcoat::{
 };
 
 use super::{
-    Tab, Title,
+    JournalPage, Tab, Title,
     components::{day, entry, month},
     database,
     dates::DateFormatter,
-    journal, load_threads, shown_thread, tabs, thread_filter,
+    journal, load_threads, shown_thread, tabs,
 };
 use crate::db;
 
@@ -27,7 +27,7 @@ segment!(rename: "on-this-day");
 ///
 /// It doesn't listen for updates: new entries happen today, never in an
 /// earlier year. Changes to threads show after a reload.
-#[page(with(Title("Loom: On this day")))]
+#[page(with(Title("Loom: On this day")), with(JournalPage))]
 pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
     let threads = load_threads(cx).await?;
     let shown = shown_thread(cx, &threads)?;
@@ -74,7 +74,6 @@ pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
             threads: &threads,
             shown: shown,
             tabs(current: Tab::OnThisDay, thread: shown)
-            thread_filter(threads: &threads, shown: shown)
             if years.is_empty() {
                 <div class="empty-tapestry">
                     <h2>"Nothing on this day in earlier years."</h2>

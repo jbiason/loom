@@ -20,7 +20,7 @@ use sea_orm::DatabaseConnection;
 use tokio::sync::broadcast;
 use topcoat::{
     Error, Result,
-    context::{Cx, context},
+    context::{Cx, context, try_context},
     router::{
         Body, HeaderName, HeaderValue, LayerFn, LayerFuture, Next, Router, Slot, StatusCode,
         content::{Form, Html},
@@ -220,12 +220,26 @@ fn database(cx: &Cx) -> &DatabaseConnection {
 /// `#[page(with(Title("...")))]`; otherwise it is the layout's "Loom".
 pub struct Title(pub &'static str);
 
+/// Marks a journal page (`#[page(with(JournalPage))]`): its top bar has the
+/// thread filter.
+pub struct JournalPage;
+
 /// The document around every page: the `<head>` with the metadata, styles
 /// and scripts, the top bar, and the page's content.
 #[layout(with(Title("Loom")))]
 async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     let Title(title) = context::<Title>(cx);
     let logged_in = logged_in(cx).await?;
+
+    // The journal pages load the threads too, for their panels; loading them
+    // here again keeps the pages and the layout apart.
+    let filter = if logged_in && try_context::<JournalPage>(cx).is_some() {
+        let threads = load_threads(cx).await?;
+        let shown = shown_thread(cx, &threads)?;
+        Some((threads, shown))
+    } else {
+        None
+    };
 
     Ok(view! {
         <!DOCTYPE html>
@@ -264,13 +278,16 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <header>
                     // Pico lays out a `<nav>` with two lists as a bar: the
                     // name on the left and, when logged in, the logout button
-                    // on the right.
+                    // on the right, after the thread filter on journal pages.
                     <nav>
                         <ul>
                             <li><strong>"Loom"</strong></li>
                         </ul>
                         if logged_in {
                             <ul>
+                                if let Some((threads, shown)) = &filter {
+                                    <li>thread_filter(threads: threads, shown: *shown)</li>
+                                }
                                 <li>
                                     <form
                                         method="post"
@@ -292,7 +309,7 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 }
 
 /// The "Current" tab: the whole timeline, or one thread's, newest first.
-#[page]
+#[page(with(JournalPage))]
 async fn home(cx: &Cx) -> Result<impl View> {
     let threads = load_threads(cx).await?;
     let shown = shown_thread(cx, &threads)?;
@@ -301,7 +318,6 @@ async fn home(cx: &Cx) -> Result<impl View> {
             threads: &threads,
             shown: shown,
             tabs(current: Tab::Current, thread: shown)
-            thread_filter(threads: &threads, shown: shown)
             timeline(thread: shown)
         )
     })
@@ -329,9 +345,9 @@ fn shown_thread(cx: &Cx, threads: &[db::thread::Model]) -> Result<Option<i32>> {
     }
 }
 
-/// The select that picks which thread a journal page shows: all of them,
-/// or only one. Picking one reloads the page with it in the query (the form
-/// has no action, so it stays on the same tab).
+/// The select in the top bar that picks which thread a journal page shows:
+/// all of them, or only one. Picking one reloads the page with it in the
+/// query (the form has no action, so it stays on the same tab).
 ///
 /// Named `thread`, so the thread events update its options like the other
 /// thread selects' (see `components::thread_option`). If the shown thread is

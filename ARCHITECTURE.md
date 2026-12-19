@@ -112,9 +112,10 @@ they are printed as they are.
 - `storage`: the attached files on disk.
 - `ui`: the web interface, through TopCoat. Its module tree follows the URLs:
   `ui/threads/thread_id/edit.rs` serves `/threads/{thread_id}/edit`.
-  - `mod.rs`: the router, the page layout, the journal's pages' frame (the
-    tabs, the thread filter, panels and viewers) and the "Current" tab,
-    logging in being required, and turning errors into messages.
+  - `mod.rs`: the router, the page layout (with the top bar's thread filter
+    on journal pages), the journal's pages' frame (the tabs, panels and
+    viewers) and the "Current" tab, logging in being required, and turning
+    errors into messages.
   - `on_this_day`: the "On this day" tab.
   - `components`: pieces shared by several pages and responses (the timeline,
     a month, a day, an entry's card, a thread's label, the "New entry" thread
@@ -179,15 +180,17 @@ they are printed as they are.
   timeline) and "On this day" (`/on-this-day`). Switching is a plain link,
   so a tab can be reloaded or bookmarked. Both pages share the same panels
   and viewers, so cards work the same on either.
-- **A journal page can show only one thread.** A select below the tabs picks
-  it ("All threads", or one of them), and picking reloads the page with the
-  thread in the query (`?thread=3`), so a filtered page can be reloaded or
-  bookmarked, and each browser tab filters on its own. The tab links keep
-  it. An unknown thread (such as a deleted one, from an old bookmark) is
+- **A journal page can show only one thread.** A select in the top bar, left
+  of "Log out", picks it ("All threads", or one of them), and picking reloads
+  the page with the thread in the query (`?thread=3`), so a filtered page
+  can be reloaded or bookmarked, and each browser tab filters on its own.
+  The tab links keep it. An unknown thread (such as a deleted one, from an old bookmark) is
   "not found". While filtering, "New entry" starts with that thread chosen,
   and an empty thread has its own message instead of the empty tapestry's.
   The select is named like the other thread selects, so the thread events
-  keep its options up to date too.
+  keep its options up to date too. The top bar belongs to the layout, so
+  the journal pages mark themselves (`with(JournalPage)`, which the layout
+  can read like the page's title) and the layout draws the select for them.
 - **"On this day" shows today's day and month in earlier years,** one heading
   per year, with the year and how long ago it was, from the oldest entry's year. Since
   dates are stored in UTC, each year's day is turned into its start and end

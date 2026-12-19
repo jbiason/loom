@@ -42,10 +42,12 @@ body > header nav strong {
 }
 
 /* Top bar: its buttons, smaller than Pico's so they don't tower over the
-   name. The `[type=...]` is needed to override Pico, whose button styles
-   also match buttons by their type, which takes precedence over a selector
-   of element names alone. */
+   name, and without the space Pico leaves below a form's buttons, which
+   would push them above the bar's middle. The `[type=...]` is needed to
+   override Pico, whose button styles also match buttons by their type,
+   which takes precedence over a selector of element names alone. */
 body > header nav button:is([type="submit"], [type="button"]) {
+  margin-bottom: 0;
   font-size: 0.875rem;
   padding: 0.25rem 0.75rem;
 }
@@ -249,16 +251,16 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   font-weight: 600;
 }
 
-/* The select that picks the threads shown, below the tabs, on the right. */
-.thread-filter {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 1rem;
-}
-
-.thread-filter select {
+/* Top bar: the select that picks the threads shown, on journal pages, left
+   of the logout button and as small as it. Pico's selects are as tall as
+   its inputs; the right padding leaves room for Pico's arrow. */
+body > header .thread-filter select {
   width: auto;
+  height: auto;
   margin-bottom: 0;
+  padding: 0.25rem 2rem 0.25rem 0.75rem;
+  background-position: center right 0.5rem;
+  font-size: 0.875rem;
 }
 
 /* The timeline with no entries yet: a message and a button that opens the
