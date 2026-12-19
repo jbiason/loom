@@ -192,11 +192,12 @@ pub async fn oldest_date(db: &DatabaseConnection) -> Result<Option<DateTimeUtc>,
 }
 
 /// Entries that happened inside any of the `ranges` (each from its start,
-/// included, to its end, excluded), with their threads and attachments,
-/// newest first.
+/// included, to its end, excluded), all of them or only the thread
+/// `thread_id`'s, with their threads and attachments, newest first.
 pub async fn within(
     db: &DatabaseConnection,
     ranges: &[(DateTimeUtc, DateTimeUtc)],
+    thread_id: Option<i32>,
 ) -> Result<Vec<(Model, thread::Model, Vec<attachment::WithFile>)>, Error> {
     if ranges.is_empty() {
         return Ok(Vec::new());
@@ -209,9 +210,13 @@ pub async fn within(
                 .add(Column::Date.lt(*end)),
         );
     }
-    let entries = Entity::find()
+    let mut query = Entity::find()
         .find_both_related(thread::Entity)
-        .filter(condition)
+        .filter(condition);
+    if let Some(thread_id) = thread_id {
+        query = query.filter(Column::ThreadId.eq(thread_id));
+    }
+    let entries = query
         .order_by_desc(Column::Date)
         .all(db)
         .await

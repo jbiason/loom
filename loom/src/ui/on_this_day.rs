@@ -14,7 +14,7 @@ use super::{
     components::{day, entry, month},
     database,
     dates::DateFormatter,
-    journal, load_threads, tabs,
+    journal, load_threads, shown_thread, tabs, thread_filter,
 };
 use crate::db;
 
@@ -22,14 +22,16 @@ segment!(rename: "on-this-day");
 
 /// Today's day and month in every earlier year, from the oldest entry's year,
 /// newest first: a heading per year (the year and how long ago it was) followed by
-/// its entries. A February 29 only matches February 29.
+/// its entries, from all threads or only one (see `shown_thread`). A
+/// February 29 only matches February 29.
 ///
 /// It doesn't listen for updates: new entries happen today, never in an
 /// earlier year. Changes to threads show after a reload.
 #[page(with(Title("Loom: On this day")))]
 pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
     let threads = load_threads(cx).await?;
-    let entries = match load(cx).await {
+    let shown = shown_thread(cx, &threads)?;
+    let entries = match load(cx, shown).await {
         Ok(entries) => entries,
         Err(error) => {
             tracing::error!(?error, "Failed to load the entries");
@@ -70,7 +72,8 @@ pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         journal(
             threads: &threads,
-            tabs(current: Tab::OnThisDay, thread: None)
+            tabs(current: Tab::OnThisDay, thread: shown)
+            thread_filter(threads: &threads, shown: shown)
             if years.is_empty() {
                 <div class="empty-tapestry">
                     <h2>"Nothing on this day in earlier years."</h2>
@@ -97,9 +100,11 @@ pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
     })
 }
 
-/// The entries from today's day and month in earlier years, newest first.
+/// The entries from today's day and month in earlier years, all of them or
+/// only the thread `thread`'s, newest first.
 async fn load(
     cx: &Cx,
+    thread: Option<i32>,
 ) -> Result<
     Vec<(
         db::entry::Model,
@@ -116,5 +121,5 @@ async fn load(
     let ranges: Vec<_> = (dates.local_day(&oldest).year()..today.year())
         .filter_map(|year| dates.day_range(today.with_year(year)?))
         .collect();
-    db::entry::within(database(cx), &ranges).await
+    db::entry::within(database(cx), &ranges, thread).await
 }
