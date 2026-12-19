@@ -218,6 +218,9 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
             // events. Their content is marked for out-of-band swaps, which
             // htmx applies to the thread selects, labels and cards; nothing
             // goes into these elements themselves.
+            // Receives `reload` events, whose content reloads the page as
+            // soon as it's added here.
+            <div hidden="" sse-swap="reload" hx-swap="innerHTML"></div>
             <div hidden="" sse-swap="thread-added" hx-swap="none"></div>
             <div hidden="" sse-swap="thread-changed" hx-swap="none"></div>
             <div hidden="" sse-swap="thread-deleted" hx-swap="none"></div>

@@ -8,6 +8,10 @@
 //! A page showing only one thread asks for its entries only (`thread` in the
 //! query); the others are skipped.
 //!
+//! An entry dated before the newest one the page shows (one dated by a
+//! photo) doesn't belong at the top, so a `reload` event is sent instead,
+//! and the page reloads.
+//!
 //! A new thread is sent as a `thread-added` event, carrying its option marked
 //! for an out-of-band swap, so htmx adds it to every thread select.
 //!
@@ -24,7 +28,7 @@
 //! sent, for resuming after a reconnect. A thread update sent while a browser
 //! is disconnected is lost; the labels are right again on the next reload.
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use tokio::sync::{broadcast, mpsc};
 use tokio_stream::{Stream, wrappers::ReceiverStream};
 use topcoat::{
@@ -102,20 +106,23 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
     let mut progress = Progress {
         thread: query.thread,
         last_id: after,
+        newest: None,
         last_day: None,
     };
     let mut missed = Vec::new();
     if let Some(id) = after {
-        let loaded = match db::entry::get(database(cx), id).await {
+        let loaded = match db::entry::newest_up_to(database(cx), id, query.thread).await {
             Ok(last) => db::entry::after(database(cx), id)
                 .await
                 .map(|missed| (last, missed)),
             Err(error) => Err(error),
         };
         match loaded {
-            Ok((last, entries)) => {
-                progress.last_day =
-                    last.map(|entry| context::<DateFormatter>(cx).local_day(&entry.date));
+            Ok((newest, entries)) => {
+                if let Some(newest) = newest {
+                    progress.last_day = Some(context::<DateFormatter>(cx).local_day(&newest.date));
+                    progress.newest = Some(newest.date);
+                }
                 missed = entries;
             }
             Err(error) => {
@@ -249,6 +256,9 @@ struct Progress {
     thread: Option<i32>,
     /// The id of the last entry sent.
     last_id: Option<i32>,
+    /// The date of the newest entry on the page: an entry dated before it
+    /// doesn't belong at the top.
+    newest: Option<DateTime<Utc>>,
     /// The day of the last entry sent.
     last_day: Option<NaiveDate>,
 }
@@ -257,8 +267,9 @@ impl Progress {
     /// Sends `entry` (in `thread`, with `attachments`), preceded by a
     /// `new-date` event if it starts a new day, itself preceded by a
     /// `new-month` event if it also starts a new month. Skips it if it's
-    /// already sent, or in a thread the page doesn't show. Fails when the
-    /// browser is gone.
+    /// already sent, or in a thread the page doesn't show, and sends a
+    /// `reload` event instead if it's dated before the newest entry on the
+    /// page. Fails when the browser is gone.
     async fn send(
         &mut self,
         cx: &Cx,
@@ -272,6 +283,20 @@ impl Progress {
         {
             return Ok(());
         }
+        // Its place is somewhere down the page: the page reloads (it won't
+        // need anything else from this stream, which ends with it).
+        if self.newest.is_some_and(|newest| entry.date < newest) {
+            let html = render(
+                cx,
+                view! { <span hx-on:htmx:load="location.reload()"></span> },
+            )
+            .await;
+            return sender
+                .send(html.map(|html| Event::new().event("reload").data(html)))
+                .await
+                .map_err(|_| ());
+        }
+        self.newest = Some(entry.date);
 
         let dates = context::<DateFormatter>(cx);
         let day = dates.local_day(&entry.date);

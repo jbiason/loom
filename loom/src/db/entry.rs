@@ -313,6 +313,25 @@ pub async fn get(db: &impl ConnectionTrait, id: i32) -> Result<Option<Model>, Er
         .map_err(Error::LoadEntries)
 }
 
+/// The newest entry (by date) among those saved up to the one with this id,
+/// all of them or only the thread `thread_id`'s: the newest a page shows,
+/// when the highest id it shows is `id`.
+pub async fn newest_up_to(
+    db: &DatabaseConnection,
+    id: i32,
+    thread_id: Option<i32>,
+) -> Result<Option<Model>, Error> {
+    let mut query = Entity::find().filter(Column::Id.lte(id));
+    if let Some(thread_id) = thread_id {
+        query = query.filter(Column::ThreadId.eq(thread_id));
+    }
+    query
+        .order_by_desc(Column::Date)
+        .one(db)
+        .await
+        .map_err(Error::LoadEntries)
+}
+
 /// Entries saved after the one with this id, with their threads and
 /// attachments, oldest first.
 pub async fn after(
