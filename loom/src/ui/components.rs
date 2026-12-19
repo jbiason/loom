@@ -121,15 +121,16 @@ pub async fn thread_label(
     })
 }
 
-/// All entries, grouped by month and, inside each month, by day, newest
-/// first, or a message inviting to write the first one when there are none.
+/// All entries, or only the thread `thread`'s, grouped by month and, inside
+/// each month, by day, newest first, or a message inviting to write the first
+/// one when there are none.
 ///
 /// Also listens for new entries (see `events`): a `new-month` event goes at
 /// the top of the timeline, a `new-date` event at the top of the newest
 /// month, and a `new-entry` event at the top of the newest day.
 #[component]
-pub async fn timeline(cx: &Cx) -> Result<impl View> {
-    let entries = match db::entry::list(database(cx)).await {
+pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
+    let entries = match db::entry::list(database(cx), thread).await {
         Ok(entries) => entries,
         Err(error) => {
             tracing::error!(?error, "Failed to load the entries");

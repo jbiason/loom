@@ -24,8 +24,10 @@ use topcoat::{
     router::{
         Body, HeaderName, HeaderValue, LayerFn, LayerFuture, Next, Router, Slot, StatusCode,
         content::{Form, Html},
-        error::{BadRequestError, bad_request, internal_server_error, see_other, unauthorized},
-        header, href, layer, layout, module_router, page,
+        error::{
+            BadRequestError, bad_request, internal_server_error, not_found, see_other, unauthorized,
+        },
+        header, href, layer, layout, module_router, page, query_params,
         request::{headers, uri},
         response::{IntoResponse, Response, response_headers},
         route,
@@ -289,16 +291,70 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     })
 }
 
-/// The "Current" tab: the whole timeline, newest first.
+/// The "Current" tab: the whole timeline, or one thread's, newest first.
 #[page]
 async fn home(cx: &Cx) -> Result<impl View> {
     let threads = load_threads(cx).await?;
+    let shown = shown_thread(cx, &threads)?;
     Ok(view! {
         journal(
             threads: &threads,
-            tabs(current: Tab::Current)
-            timeline()
+            tabs(current: Tab::Current, thread: shown)
+            thread_filter(threads: &threads, shown: shown)
+            timeline(thread: shown)
         )
+    })
+}
+
+/// The journal pages' query.
+#[query_params(error = bad_request)]
+struct JournalQuery {
+    /// The id of the only thread to show, or empty (what the filter's "All
+    /// threads" sends) for all of them.
+    thread: Option<String>,
+}
+
+/// The only thread to show, from the page's query, or `None` for all of
+/// them. A thread that isn't one of `threads` (such as a deleted one, from
+/// an old bookmark) is "not found".
+fn shown_thread(cx: &Cx, threads: &[db::thread::Model]) -> Result<Option<i32>> {
+    let query = query_params::<JournalQuery>(cx)?;
+    let Some(thread) = query.thread.as_deref().filter(|thread| !thread.is_empty()) else {
+        return Ok(None);
+    };
+    match thread.parse::<i32>() {
+        Ok(id) if threads.iter().any(|thread| thread.id == id) => Ok(Some(id)),
+        _ => Err(not_found().into()),
+    }
+}
+
+/// The select that picks which thread a journal page shows: all of them,
+/// or only one. Picking one reloads the page with it in the query (the form
+/// has no action, so it stays on the same tab).
+///
+/// Named `thread`, so the thread events update its options like the other
+/// thread selects' (see `components::thread_option`). If the shown thread is
+/// deleted elsewhere, its option goes away and the select falls back to "All
+/// threads", while the page keeps the cards until it's reloaded.
+#[component]
+async fn thread_filter(
+    cx: &Cx,
+    threads: &[db::thread::Model],
+    shown: Option<i32>,
+) -> Result<impl View> {
+    Ok(view! {
+        <form class="thread-filter" method="get" hx-on:change="this.requestSubmit()">
+            <select name="thread" aria-label="Threads shown">
+                <option value="">"All threads"</option>
+                for thread in threads {
+                    if shown == Some(thread.id) {
+                        <option value=(thread.id.to_string()) selected="">(&thread.name)</option>
+                    } else {
+                        <option value=(thread.id.to_string())>(&thread.name)</option>
+                    }
+                }
+            </select>
+        </form>
     })
 }
 
@@ -495,9 +551,13 @@ enum Tab {
 
 /// The bar of tabs above a journal page's content: links to each tab's page,
 /// with the `current` one marked (`aria-current`), which is also what the CSS
-/// highlights.
+/// highlights. The links keep the `thread` shown, if only one.
 #[component]
-async fn tabs(cx: &Cx, current: Tab) -> Result<impl View> {
+async fn tabs(cx: &Cx, current: Tab, thread: Option<i32>) -> Result<impl View> {
+    let query = match thread {
+        Some(id) => format!("?thread={id}"),
+        None => String::new(),
+    };
     let tabs = [
         (Tab::Current, href!(home).resolve(cx), "Current"),
         (
@@ -510,9 +570,9 @@ async fn tabs(cx: &Cx, current: Tab) -> Result<impl View> {
         <nav class="tabs" aria-label="Views">
             for (tab, url, name) in &tabs {
                 if *tab == current {
-                    <a href=(url) aria-current="page">(*name)</a>
+                    <a href=(format!("{url}{query}")) aria-current="page">(*name)</a>
                 } else {
-                    <a href=(url)>(*name)</a>
+                    <a href=(format!("{url}{query}"))>(*name)</a>
                 }
             }
         </nav>

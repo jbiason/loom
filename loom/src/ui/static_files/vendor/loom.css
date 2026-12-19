@@ -249,6 +249,18 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   font-weight: 600;
 }
 
+/* The select that picks the threads shown, below the tabs, on the right. */
+.thread-filter {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 1rem;
+}
+
+.thread-filter select {
+  width: auto;
+  margin-bottom: 0;
+}
+
 /* The timeline with no entries yet: a message and a button that opens the
    "New knot" panel, centered where the days would be. It's hidden once an
    entry arrives (see `components::timeline`). */

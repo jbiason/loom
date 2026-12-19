@@ -163,12 +163,17 @@ pub async fn delete(db: &DatabaseConnection, id: i32) -> Result<(), Error> {
     Ok(())
 }
 
-/// All entries with their threads and attachments, newest first.
+/// All entries, or only the thread `thread_id`'s, with their threads and
+/// attachments, newest first.
 pub async fn list(
     db: &DatabaseConnection,
+    thread_id: Option<i32>,
 ) -> Result<Vec<(Model, thread::Model, Vec<attachment::WithFile>)>, Error> {
-    let entries = Entity::find()
-        .find_both_related(thread::Entity)
+    let mut query = Entity::find().find_both_related(thread::Entity);
+    if let Some(thread_id) = thread_id {
+        query = query.filter(Column::ThreadId.eq(thread_id));
+    }
+    let entries = query
         .order_by_desc(Column::Date)
         .all(db)
         .await

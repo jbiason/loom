@@ -70,7 +70,7 @@ pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         journal(
             threads: &threads,
-            tabs(current: Tab::OnThisDay)
+            tabs(current: Tab::OnThisDay, thread: None)
             if years.is_empty() {
                 <div class="empty-tapestry">
                     <h2>"Nothing on this day in earlier years."</h2>
