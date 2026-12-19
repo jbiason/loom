@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, time::SystemTime};
 
-use sea_orm::{ActiveValue::Set, QueryOrder, TransactionTrait, entity::prelude::*};
+use sea_orm::{ActiveValue::Set, Condition, QueryOrder, TransactionTrait, entity::prelude::*};
 
 use super::{Error, attachment, file, thread};
 
@@ -169,6 +169,44 @@ pub async fn list(
 ) -> Result<Vec<(Model, thread::Model, Vec<attachment::WithFile>)>, Error> {
     let entries = Entity::find()
         .find_both_related(thread::Entity)
+        .order_by_desc(Column::Date)
+        .all(db)
+        .await
+        .map_err(Error::LoadEntries)?;
+    with_attachments(db, entries).await
+}
+
+/// When the oldest entry happened, if there's any.
+pub async fn oldest_date(db: &DatabaseConnection) -> Result<Option<DateTimeUtc>, Error> {
+    let oldest = Entity::find()
+        .order_by_asc(Column::Date)
+        .one(db)
+        .await
+        .map_err(Error::LoadEntries)?;
+    Ok(oldest.map(|entry| entry.date))
+}
+
+/// Entries that happened inside any of the `ranges` (each from its start,
+/// included, to its end, excluded), with their threads and attachments,
+/// newest first.
+pub async fn within(
+    db: &DatabaseConnection,
+    ranges: &[(DateTimeUtc, DateTimeUtc)],
+) -> Result<Vec<(Model, thread::Model, Vec<attachment::WithFile>)>, Error> {
+    if ranges.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut condition = Condition::any();
+    for (start, end) in ranges {
+        condition = condition.add(
+            Condition::all()
+                .add(Column::Date.gte(*start))
+                .add(Column::Date.lt(*end)),
+        );
+    }
+    let entries = Entity::find()
+        .find_both_related(thread::Entity)
+        .filter(condition)
         .order_by_desc(Column::Date)
         .all(db)
         .await

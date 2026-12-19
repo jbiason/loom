@@ -1,6 +1,8 @@
 //! How dates are shown in the web interface.
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc, format::StrftimeItems};
+use chrono::{
+    DateTime, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc, format::StrftimeItems,
+};
 use chrono_tz::Tz;
 
 use crate::config::{self, DisplayConfig};
@@ -54,6 +56,34 @@ impl DateFormatter {
     /// grouped by it, and by its month.
     pub fn local_day(&self, date: &DateTime<Utc>) -> NaiveDate {
         date.with_timezone(&self.timezone).date_naive()
+    }
+
+    /// Today, in the configured timezone.
+    pub fn today(&self) -> NaiveDate {
+        self.local_day(&Utc::now())
+    }
+
+    /// When `day` starts and ends (the next day's start) in the configured
+    /// timezone, in UTC. `None` only if no time of that day exists there.
+    pub fn day_range(&self, day: NaiveDate) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+        Some((
+            self.day_start(day)?,
+            self.day_start(day.checked_add_days(Days::new(1))?)?,
+        ))
+    }
+
+    /// The first moment of `day` in the configured timezone, in UTC. Usually
+    /// midnight, but where the clocks move forward at midnight that hour is
+    /// skipped, and the day starts later.
+    fn day_start(&self, day: NaiveDate) -> Option<DateTime<Utc>> {
+        (0..24).find_map(|hour| {
+            let time = NaiveTime::from_hms_opt(hour, 0, 0)?;
+            let start = self
+                .timezone
+                .from_local_datetime(&day.and_time(time))
+                .earliest()?;
+            Some(start.with_timezone(&Utc))
+        })
     }
 
     /// The month of `day` (see `local_day`), for its header in the timeline,

@@ -1,27 +1,120 @@
 //! The "On this day" tab: entries from today's day and month in earlier
 //! years. This module maps to `/on-this-day`.
 
+use chrono::Datelike;
 use topcoat::{
-    Result,
-    context::Cx,
-    router::{page, segment},
+    Error, Result,
+    context::{Cx, context},
+    router::{error::internal_server_error, page, segment},
     view::{View, view},
 };
 
-use super::{Tab, Title, journal, load_threads, tabs};
+use super::{
+    Tab, Title,
+    components::{day, entry, month},
+    database,
+    dates::DateFormatter,
+    journal, load_threads, tabs,
+};
+use crate::db;
 
 segment!(rename: "on-this-day");
 
+/// Today's day and month in every earlier year, from the oldest entry's year,
+/// newest first: a heading per year (e.g. "2025 · 1 year ago") followed by
+/// its entries. A February 29 only matches February 29.
+///
+/// It doesn't listen for updates: new entries happen today, never in an
+/// earlier year. Changes to threads show after a reload.
 #[page(with(Title("Loom: On this day")))]
 pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
     let threads = load_threads(cx).await?;
+    let entries = match load(cx).await {
+        Ok(entries) => entries,
+        Err(error) => {
+            eprintln!("Failed to load the entries: {error:?}");
+            return Err(internal_server_error(Error::msg("failed to load the entries")).into());
+        }
+    };
+
+    // Group the entries by year. They come newest first, so each year's
+    // entries are next to each other.
+    type Row = (
+        db::entry::Model,
+        db::thread::Model,
+        Vec<db::attachment::WithFile>,
+    );
+    let dates = context::<DateFormatter>(cx);
+    let this_year = dates.today().year();
+    let mut years: Vec<(i32, Vec<Row>)> = Vec::new();
+    for row in entries {
+        let year = dates.local_day(&row.0.date).year();
+        match years.last_mut() {
+            Some((last, entries)) if *last == year => entries.push(row),
+            _ => years.push((year, vec![row])),
+        }
+    }
+    let years: Vec<(String, Vec<Row>)> = years
+        .into_iter()
+        .map(|(year, entries)| {
+            let ago = this_year - year;
+            let ago = if ago == 1 {
+                "1 year ago".to_owned()
+            } else {
+                format!("{ago} years ago")
+            };
+            (format!("{year} · {ago}"), entries)
+        })
+        .collect();
+
     Ok(view! {
         journal(
             threads: &threads,
             tabs(current: Tab::OnThisDay)
-            <div class="empty-tapestry">
-                <h2>"Nothing on this day in earlier years."</h2>
-            </div>
+            if years.is_empty() {
+                <div class="empty-tapestry">
+                    <h2>"Nothing on this day in earlier years."</h2>
+                </div>
+            }
+            // Each year is a single day, so it has a single day group.
+            for (name, entries) in &years {
+                month(
+                    name: name,
+                    day(
+                        for (item, thread, attachments) in entries {
+                            entry(
+                                id: item.id,
+                                content: &item.content,
+                                date: &item.date,
+                                thread: thread,
+                                attachments: attachments,
+                            )
+                        }
+                    )
+                )
+            }
         )
     })
+}
+
+/// The entries from today's day and month in earlier years, newest first.
+async fn load(
+    cx: &Cx,
+) -> Result<
+    Vec<(
+        db::entry::Model,
+        db::thread::Model,
+        Vec<db::attachment::WithFile>,
+    )>,
+    db::Error,
+> {
+    let Some(oldest) = db::entry::oldest_date(database(cx)).await? else {
+        return Ok(Vec::new());
+    };
+    let dates = context::<DateFormatter>(cx);
+    let today = dates.today();
+    let ranges: Vec<_> = (dates.local_day(&oldest).year()..today.year())
+        .filter_map(|year| dates.day_range(today.with_year(year)?))
+        .collect();
+    db::entry::within(database(cx), &ranges).await
 }
