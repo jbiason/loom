@@ -234,7 +234,24 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <script src=(href!(static_files::leaflet_js))></script>
                 <script src=(href!(static_files::map))></script>
             </head>
-            <body>
+            // N opens the "New knot" panel, when not typing in a field and
+            // with nothing else open. Its default is prevented, so the "n"
+            // isn't typed into the panel's text, which gets the focus.
+            <body hx-on:keydown="
+                if (event.key.toLowerCase() !== 'n' || event.shiftKey || event.ctrlKey
+                    || event.metaKey || event.altKey || event.repeat) {
+                    return;
+                }
+                if (event.target.closest('input, textarea, select, [contenteditable]')
+                    || document.querySelector(':popover-open')) {
+                    return;
+                }
+                const panel = document.getElementById('new-entry');
+                if (panel) {
+                    event.preventDefault();
+                    panel.showPopover();
+                }
+            ">
                 <header>
                     // Pico lays out a `<nav>` with two lists as a bar: the
                     // name on the left and, when logged in, the logout button
@@ -322,6 +339,14 @@ async fn home(cx: &Cx) -> Result<impl View> {
                     // The file input's uploads aren't part of the knot: only
                     // their ids, in the list's hidden fields, are.
                     hx-params="not file"
+                    // Ctrl+Enter (Cmd+Enter on a Mac) sends the form, like the
+                    // button: the browser's checks still run.
+                    hx-on:keydown="
+                        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                            event.preventDefault();
+                            this.requestSubmit();
+                        }
+                    "
                     // Only for the form's own request: the uploads' events
                     // bubble up here too.
                     hx-on:htmx:after-request="

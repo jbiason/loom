@@ -63,7 +63,19 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
                 </div>
                 // The file input's uploads aren't sent again when saving:
                 // only their ids, in the list's hidden fields, are.
-                <form hx-post=(save) hx-swap="none" hx-params="not file">
+                <form
+                    hx-post=(save)
+                    hx-swap="none"
+                    hx-params="not file"
+                    // Ctrl+Enter (Cmd+Enter on a Mac) sends the form, like the
+                    // button: the browser's checks still run.
+                    hx-on:keydown="
+                        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                            event.preventDefault();
+                            this.requestSubmit();
+                        }
+                    "
+                >
                     <select name="thread" aria-label="Thread" required="">
                         for thread in &threads {
                             if thread.id == entry.thread_id {
