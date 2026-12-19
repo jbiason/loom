@@ -1,6 +1,6 @@
 //! Journal entries: the `entries` table and the operations on it.
 
-use std::{collections::HashMap, time::SystemTime};
+use std::{collections::HashMap, fmt, str::FromStr, time::SystemTime};
 
 use sea_orm::{ActiveValue::Set, Condition, QueryOrder, TransactionTrait, entity::prelude::*};
 
@@ -73,9 +73,34 @@ impl Location {
     }
 }
 
-/// Saves a new entry in the thread `thread_id`, dated now, with the uploaded
-/// attachments `attachments`, and returns it as saved, with its thread and
-/// attachments.
+/// As "latitude, longitude", like maps show coordinates.
+impl fmt::Display for Location {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}, {}", self.latitude, self.longitude)
+    }
+}
+
+/// Reads "latitude, longitude": two numbers, separated by a comma, spaces,
+/// or both (as maps copy them). Anything else, or a place off the map, is
+/// `Error::InvalidLocation`.
+impl FromStr for Location {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self, Error> {
+        let mut numbers = text
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|part| !part.is_empty())
+            .map(str::parse::<f64>);
+        match (numbers.next(), numbers.next(), numbers.next()) {
+            (Some(Ok(latitude)), Some(Ok(longitude)), None) => Self::new(latitude, longitude),
+            _ => Err(Error::InvalidLocation),
+        }
+    }
+}
+
+/// Saves a new entry in the thread `thread_id`, dated `date` (or now, if
+/// none), at `location` (if any), with the uploaded attachments
+/// `attachments`, and returns it as saved, with its thread and attachments.
 ///
 /// Content that is empty or only whitespace is rejected with
 /// `Error::EmptyEntry`, a thread that doesn't exist with
@@ -86,6 +111,8 @@ pub async fn add(
     db: &DatabaseConnection,
     content: &str,
     thread_id: i32,
+    date: Option<DateTimeUtc>,
+    location: Option<Location>,
     attachments: &[i32],
 ) -> Result<(Model, thread::Model, Vec<attachment::WithFile>), Error> {
     if content.trim().is_empty() {
@@ -99,9 +126,11 @@ pub async fn add(
         return Err(Error::ThreadNotFound);
     };
     let entry = ActiveModel {
-        date: Set(DateTimeUtc::from(SystemTime::now())),
+        date: Set(date.unwrap_or_else(|| DateTimeUtc::from(SystemTime::now()))),
         content: Set(content.to_owned()),
         thread_id: Set(thread_id),
+        latitude: Set(location.map(Location::latitude)),
+        longitude: Set(location.map(Location::longitude)),
         ..Default::default()
     }
     .insert(&txn)
@@ -366,6 +395,32 @@ mod tests {
                 Location::new(latitude, longitude),
                 Err(Error::InvalidLocation)
             ));
+        }
+    }
+
+    #[test]
+    fn locations_as_text() {
+        for text in [
+            "-30.0346, -51.2177",
+            "-30.0346,-51.2177",
+            "-30.0346 -51.2177",
+            "  -30.0346 ,  -51.2177  ",
+        ] {
+            let location: Location = text.parse().unwrap();
+            assert_eq!(
+                (location.latitude(), location.longitude()),
+                (-30.0346, -51.2177)
+            );
+            assert_eq!(location.to_string(), "-30.0346, -51.2177");
+        }
+        for text in [
+            "",
+            "-30.0346",
+            "-30.0346, -51.2177, 10",
+            "north, west",
+            "91, 0",
+        ] {
+            assert!(text.parse::<Location>().is_err(), "{text:?}");
         }
     }
 }

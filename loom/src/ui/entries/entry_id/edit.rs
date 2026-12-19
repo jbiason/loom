@@ -42,9 +42,7 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
         }
     };
     let date = context::<DateFormatter>(cx).input_value(&entry.date);
-    let location = entry
-        .location()
-        .map(|location| format!("{}, {}", location.latitude(), location.longitude()));
+    let location = entry.location().map(|location| location.to_string());
     let save = href!(update_entry, entry_id: entry.id);
     let delete = href!(delete_entry, entry_id: entry.id);
 

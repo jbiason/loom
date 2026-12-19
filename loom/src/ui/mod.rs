@@ -16,6 +16,7 @@ mod sessions;
 mod static_files;
 mod threads;
 
+use chrono::{DateTime, Utc};
 use sea_orm::DatabaseConnection;
 use tokio::sync::broadcast;
 use topcoat::{
@@ -599,7 +600,9 @@ async fn tabs(cx: &Cx, current: Tab, thread: Option<i32>) -> Result<impl View> {
 }
 
 /// Receives the form on the home page: the knot's `content` and `thread`,
-/// and an `attachment` field for each uploaded file to attach.
+/// an `attachment` field for each uploaded file to attach, and optionally
+/// its `date` (RFC 3339) and `location` ("latitude, longitude"), taken from
+/// a photo. Without a date, the knot is dated now.
 ///
 /// The new entry reaches the page through the event stream, so htmx requests
 /// get an empty response. Without JavaScript, it redirects back to the home
@@ -619,14 +622,31 @@ async fn add_entry(cx: &Cx, Form(fields): Form<Vec<(String, String)>>) -> Result
         return Err(bad_request("missing or invalid `thread` field").into());
     };
     let attachments = attachment_ids(&fields)?;
+    // Both optional, as a photo gives them (see `photo`): when the knot
+    // happened, in UTC, and where.
+    let date = match field("date") {
+        Some(date) => match DateTime::parse_from_rfc3339(date) {
+            Ok(date) => Some(date.with_timezone(&Utc)),
+            Err(_) => return Err(bad_request("invalid `date` field").into()),
+        },
+        None => None,
+    };
+    let location = match field("location") {
+        Some(location) => match location.parse::<db::entry::Location>() {
+            Ok(location) => Some(location),
+            Err(error) => return Err(bad_request(error.to_string()).into()),
+        },
+        None => None,
+    };
 
     let (entry, thread, attachments) =
-        match db::entry::add(database(cx), content, thread, &attachments).await {
+        match db::entry::add(database(cx), content, thread, date, location, &attachments).await {
             Ok(saved) => saved,
             Err(
                 error @ (db::Error::EmptyEntry
                 | db::Error::ThreadNotFound
-                | db::Error::AttachmentNotFound),
+                | db::Error::AttachmentNotFound
+                | db::Error::InvalidLocation),
             ) => {
                 return Err(bad_request(error.to_string()).into());
             }

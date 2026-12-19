@@ -448,7 +448,7 @@ pub async fn location_link(cx: &Cx, location: db::entry::Location) -> Result<imp
     let url = format!(
         "https://www.openstreetmap.org/?mlat={latitude}&mlon={longitude}#map=16/{latitude}/{longitude}"
     );
-    let name = format!("{latitude}, {longitude}");
+    let name = location.to_string();
     Ok(view! {
         <a
             class="entry-location"
