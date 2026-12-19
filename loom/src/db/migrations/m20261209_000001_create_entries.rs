@@ -47,6 +47,10 @@ impl MigrationTrait for Migration {
                     .col(timestamp_with_time_zone("date"))
                     .col(text("content"))
                     .col(integer("thread_id"))
+                    // Where the entry happened, in degrees (WGS 84, as GPS
+                    // and maps use): both or neither.
+                    .col(double_null("latitude"))
+                    .col(double_null("longitude"))
                     // A thread can't be deleted while entries use it: Loom
                     // moves or deletes them first.
                     .foreign_key(

@@ -72,7 +72,17 @@ pub(in crate::ui) async fn update_entry(
 
     let attachments = attachment_ids(&fields)?;
 
-    match db::entry::update(database(cx), id, content, thread, date, &attachments).await {
+    match db::entry::update(
+        database(cx),
+        id,
+        content,
+        thread,
+        date,
+        entry.location(),
+        &attachments,
+    )
+    .await
+    {
         Ok(_) => {}
         Err(db::Error::EntryNotFound) => return Err(not_found().into()),
         Err(

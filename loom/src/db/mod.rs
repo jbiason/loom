@@ -29,6 +29,10 @@ pub enum Error {
     LoadEntries(#[source] DbErr),
     #[error("can't tie this knot (empty texts aren't supported)")]
     EmptyEntry,
+    #[error(
+        "the location isn't on the map (the latitude goes from -90 to 90, the longitude from -180 to 180)"
+    )]
+    InvalidLocation,
     #[error("failed to delete the entry")]
     DeleteEntry(#[source] DbErr),
     #[error("the entry doesn't exist")]

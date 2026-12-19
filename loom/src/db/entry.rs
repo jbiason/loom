@@ -7,7 +7,7 @@ use sea_orm::{ActiveValue::Set, Condition, QueryOrder, TransactionTrait, entity:
 use super::{Error, attachment, file, thread};
 
 #[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+#[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
 #[sea_orm(table_name = "entries")]
 pub struct Model {
     #[sea_orm(primary_key)]
@@ -16,6 +16,10 @@ pub struct Model {
     pub date: DateTimeUtc,
     pub content: String,
     pub thread_id: i32,
+    /// Where the entry happened, if known; both or neither (see
+    /// `Model::location`).
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
     #[sea_orm(belongs_to, from = "thread_id", to = "id")]
     pub thread: BelongsTo<super::thread::Entity>,
     #[sea_orm(has_many)]
@@ -23,6 +27,51 @@ pub struct Model {
 }
 
 impl ActiveModelBehavior for ActiveModel {}
+
+impl Model {
+    /// Where the entry happened, if it has a location.
+    pub fn location(&self) -> Option<Location> {
+        match (self.latitude, self.longitude) {
+            (Some(latitude), Some(longitude)) => Some(Location {
+                latitude,
+                longitude,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// A place on Earth, in degrees (WGS 84, as GPS and maps use). Made with
+/// `Location::new`, so it's always on the map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Location {
+    latitude: f64,
+    longitude: f64,
+}
+
+impl Location {
+    /// The place at `latitude` (-90 to 90, south to north) and `longitude`
+    /// (-180 to 180, west to east); anything else is rejected with
+    /// `Error::InvalidLocation`.
+    pub fn new(latitude: f64, longitude: f64) -> Result<Self, Error> {
+        if (-90.0..=90.0).contains(&latitude) && (-180.0..=180.0).contains(&longitude) {
+            Ok(Self {
+                latitude,
+                longitude,
+            })
+        } else {
+            Err(Error::InvalidLocation)
+        }
+    }
+
+    pub fn latitude(self) -> f64 {
+        self.latitude
+    }
+
+    pub fn longitude(self) -> f64 {
+        self.longitude
+    }
+}
 
 /// Saves a new entry in the thread `thread_id`, dated now, with the uploaded
 /// attachments `attachments`, and returns it as saved, with its thread and
@@ -84,8 +133,8 @@ pub async fn add(
     Ok((entry, thread, attachments))
 }
 
-/// Changes an entry's content, thread, date and attachments, and returns it
-/// as saved, with its thread.
+/// Changes an entry's content, thread, date, location (none removes it) and
+/// attachments, and returns it as saved, with its thread.
 ///
 /// `attachments` is the full list: its own attachments missing from it are
 /// deleted (their files are deleted from disk later, once nothing uses
@@ -99,6 +148,7 @@ pub async fn update(
     content: &str,
     thread_id: i32,
     date: DateTimeUtc,
+    location: Option<Location>,
     attachments: &[i32],
 ) -> Result<(Model, thread::Model), Error> {
     if content.trim().is_empty() {
@@ -117,6 +167,8 @@ pub async fn update(
         date: Set(date),
         content: Set(content.to_owned()),
         thread_id: Set(thread_id),
+        latitude: Set(location.map(Location::latitude)),
+        longitude: Set(location.map(Location::longitude)),
     }
     .update(&txn)
     .await
@@ -288,4 +340,32 @@ pub async fn count_in_thread(db: &DatabaseConnection, thread_id: i32) -> Result<
         .count(db)
         .await
         .map_err(Error::LoadEntries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Error, Location};
+
+    #[test]
+    fn locations_are_on_the_map() {
+        let porto_alegre = Location::new(-30.0346, -51.2177).unwrap();
+        assert_eq!(porto_alegre.latitude(), -30.0346);
+        assert_eq!(porto_alegre.longitude(), -51.2177);
+        assert!(Location::new(90.0, 180.0).is_ok());
+        assert!(Location::new(-90.0, -180.0).is_ok());
+
+        for (latitude, longitude) in [
+            (90.5, 0.0),
+            (-91.0, 0.0),
+            (0.0, 180.1),
+            (0.0, -200.0),
+            (f64::NAN, 0.0),
+            (0.0, f64::INFINITY),
+        ] {
+            assert!(matches!(
+                Location::new(latitude, longitude),
+                Err(Error::InvalidLocation)
+            ));
+        }
+    }
 }
