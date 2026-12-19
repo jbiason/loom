@@ -18,6 +18,8 @@ use topcoat::{
 use super::IMAGE_TYPES;
 use crate::{db, storage::Storage, ui::database};
 
+pub(in crate::ui) mod kml;
+
 module_param!(pub attachment_id: i32 else bad_request);
 
 /// The attachment's file, under the name it was uploaded with.
@@ -32,6 +34,14 @@ module_param!(pub attachment_id: i32 else bad_request);
 /// An attachment never changes, so the browser may keep it.
 #[route(GET)]
 pub(in crate::ui) async fn download_attachment(cx: &Cx) -> Result<Response> {
+    let (attachment, file, content) = load(cx).await?;
+    let shown = IMAGE_TYPES.contains(&file.content_type.as_str());
+    let headers = file_headers(&file.content_type, shown, &attachment.name);
+    (headers, content).into_response(cx)
+}
+
+/// The attachment in the address, with its file and the file's content.
+async fn load(cx: &Cx) -> Result<(db::attachment::Model, db::file::Model, Vec<u8>)> {
     let id = *attachment_id(cx)?;
     let (attachment, file) = match db::attachment::get(database(cx), id).await {
         Ok(Some(found)) => found,
@@ -41,30 +51,34 @@ pub(in crate::ui) async fn download_attachment(cx: &Cx) -> Result<Response> {
             return Err(internal_server_error(Error::msg("failed to load the attachment")).into());
         }
     };
-    let content = match fs::read(context::<Storage>(cx).path(&file.sha256)).await {
-        Ok(content) => content,
+    match fs::read(context::<Storage>(cx).path(&file.sha256)).await {
+        Ok(content) => Ok((attachment, file, content)),
         Err(error) => {
             tracing::error!(?error, sha256 = %file.sha256, "Failed to read the file");
             if error.kind() == io::ErrorKind::NotFound {
                 return Err(not_found().into());
             }
-            return Err(internal_server_error(Error::msg("failed to read the file")).into());
+            Err(internal_server_error(Error::msg("failed to read the file")).into())
         }
-    };
+    }
+}
 
-    let shown = IMAGE_TYPES.contains(&file.content_type.as_str());
+/// The headers for sending a file (see `download_attachment`) of type
+/// `content_type`, named `name`: shown in the browser if `shown`, or else
+/// downloaded.
+fn file_headers(content_type: &str, shown: bool, name: &str) -> HeaderMap {
     let disposition = if shown { "inline" } else { "attachment" };
     let mut headers = HeaderMap::new();
     headers.insert(
         HeaderName::from_static("content-type"),
-        HeaderValue::from_str(&file.content_type)
+        HeaderValue::from_str(content_type)
             .unwrap_or(HeaderValue::from_static("application/octet-stream")),
     );
     headers.insert(
         HeaderName::from_static("content-disposition"),
         HeaderValue::from_str(&format!(
             "{disposition}; filename*=UTF-8''{}",
-            percent_encode(&attachment.name)
+            percent_encode(name)
         ))
         .unwrap_or(HeaderValue::from_static("attachment")),
     );
@@ -80,7 +94,7 @@ pub(in crate::ui) async fn download_attachment(cx: &Cx) -> Result<Response> {
         HeaderName::from_static("cache-control"),
         HeaderValue::from_static("private, max-age=31536000, immutable"),
     );
-    (headers, content).into_response(cx)
+    headers
 }
 
 /// Percent-encodes a file name for `filename*=` in `Content-Disposition`

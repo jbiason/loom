@@ -10,8 +10,9 @@ changing when the structure changes.
 Loom is a single-user personal journal, served as a web application. You
 write entries in the browser; each entry belongs to a *thread* (a category
 with a name and a color) and is shown on a timeline, newest first, grouped by
-month and, inside each month, by day. Files can be attached to entries; images are shown on the entry's card,
-and GPX files (recorded tracks and routes) on a map.
+month and, inside each month, by day. Files can be attached to entries;
+images are shown on the entry's card, and GPX, KML and KMZ files (recorded
+tracks, routes, places and areas) on a map.
 
 Later, entries will also come from *spinners*: small separate programs that
 pull your content from other places and push it into Loom through an API.
@@ -109,6 +110,7 @@ they are printed as they are.
     their entry to be saved.
   - `file`: the stored files, one row per file on disk.
   - `migrations`: the schema.
+- `kmz`: reading the KML file inside a KMZ archive.
 - `storage`: the attached files on disk.
 - `ui`: the web interface, through TopCoat. Its module tree follows the URLs:
   `ui/threads/thread_id/edit.rs` serves `/threads/{thread_id}/edit`.
@@ -121,8 +123,8 @@ they are printed as they are.
     a month, a day, an entry's card, a thread's label, the "New entry" thread
     select).
   - `entries`, `threads`: the routes that edit entries and threads.
-  - `attachments`: uploading and serving attached files, and the panels'
-    attachment list.
+  - `attachments`: uploading and serving attached files (and the KML
+    inside a KMZ), and the panels' attachment list.
   - `login`, `logout`, `sessions`, `session_cookie`: logging in and sessions.
   - `events`: the live updates (see below).
   - `dates`: showing dates in the configured timezone and formats, and reading
@@ -279,8 +281,9 @@ channel (`events::Updates`), and each open stream turns it into events.
   Clicking a thumbnail shows the image in a viewer over the page (a single
   popover shared by all cards, filled by a small handler on the thumbnail's
   link); with a modifier key, or without JavaScript, the link opens the image
-  in a new tab instead. GPX files come first, as rows with a globe before
-  their names, and open the map viewer the same way (see [Maps](#maps)).
+  in a new tab instead. Map files (GPX, KML and KMZ) come first, as rows
+  with a globe before their names, and open the map viewer the same way (see
+  [Maps](#maps)).
   Other files open in a new tab, which downloads them.
 - **Unused files are removed at startup.** Removing an attachment, or deleting
   an entry or thread, only deletes rows. When Loom starts, a sweep deletes
@@ -299,14 +302,39 @@ channel (`events::Updates`), and each open stream turns it into events.
 - **One map, in a popover shared by all cards** (`#map-viewer`). It's created
   the first time the popover opens (a map created while hidden would measure
   0x0), and reused after that, cleared each time.
-- **GPX files are read in the browser.** `map.js` fetches the attachment and
-  parses it with `DOMParser`: track segments and routes become lines, and
-  waypoints circles, and the view is fitted to them. Loom itself doesn't
-  parse GPX, so it needs no Rust dependency for it.
-- **GPX files are recognized by name or type:** a `.gpx` extension, or
-  `application/gpx+xml`. Browsers rarely know the type, and send GPX files as
-  `application/octet-stream`. It's decided when the card is drawn, so nothing
-  about it is stored.
+- **GPX and KML files are read in the browser.** `map.js` fetches the
+  attachment, parses it with `DOMParser`, and tells the format by the root
+  element (not the file's name):
+  - GPX: track segments and routes become lines, and waypoints circles.
+  - KML: points become circles, lines and Google's recorded tracks
+    (`gx:Track`) lines, and polygons lightly filled areas, with their holes.
+    Shapes inside a `MultiGeometry` are found like any other. KML's
+    coordinates are longitude first, so they're swapped. Its styles (colors,
+    icons) are ignored.
+
+  The view is then fitted to everything drawn. Loom itself doesn't parse
+  either format, so it needs no Rust dependency for them.
+- **KMZ files are unpacked by Loom.** A KMZ is a ZIP archive holding a KML
+  file (usually `doc.kml`), sometimes with the images it uses. Browsers
+  can't unzip without a library, so Loom sends the first KML file in the
+  archive (the one Google Earth opens) from `/attachments/{id}/kml`, and
+  the map gets plain KML, like any other. The attachment itself stays a
+  KMZ, so downloading it gives back the file that was attached. The card's
+  link carries what the map loads in `data-map`: the file itself, or that
+  address.
+- **Loom reads only what a KMZ needs** (`kmz`): the archive's central
+  directory, to find the KML file, and that file, stored as is or
+  compressed with DEFLATE, inflated by `miniz_oxide`. ZIP64 archives and
+  encrypted files aren't supported, and the checksums aren't checked. The
+  extracted KML may be up to 50 MB (checked again while inflating, since an
+  archive's sizes can't be trusted), so a small archive can't fill the
+  memory. Other KML files in the archive, which the first one may load with
+  a `NetworkLink`, are not followed yet.
+- **Map files are recognized by name or type:** a `.gpx`, `.kml` or `.kmz`
+  extension, or `application/gpx+xml`, `application/vnd.google-earth.kml+xml`
+  or `application/vnd.google-earth.kmz`. Browsers rarely know these types,
+  and send the files as `application/octet-stream`. It's decided when the
+  card is drawn, so nothing about it is stored.
 - **OpenStreetMap's tile servers** are free under a usage policy: the
   attribution is shown on the map, and a personal journal is light use.
   Opening a map loads tiles from them, which tells them roughly what area is

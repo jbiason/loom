@@ -39,11 +39,35 @@ pub(super) const IMAGE_TYPES: [&str; 5] = [
     "image/webp",
 ];
 
-/// Whether an attachment is a GPX file (a track, a route, or waypoints),
-/// shown on a map. Browsers rarely know GPX files' type, and send them as
-/// `application/octet-stream`, so the name's extension counts too.
+/// The types of the files shown on a map: GPX (tracks, routes and
+/// waypoints) and KML (points, lines and areas).
+const TRACK_TYPES: [&str; 2] = [
+    "application/gpx+xml",
+    "application/vnd.google-earth.kml+xml",
+];
+
+/// The extensions of the files shown on a map, lowercase.
+const TRACK_EXTENSIONS: [&str; 2] = [".gpx", ".kml"];
+
+/// Whether an attachment is a GPX or KML file, shown on a map. Browsers
+/// rarely know these files' types, and send them as
+/// `application/octet-stream` (or a generic XML type), so the name's
+/// extension counts too.
 pub(super) fn is_track(name: &str, content_type: &str) -> bool {
-    content_type == "application/gpx+xml" || name.to_ascii_lowercase().ends_with(".gpx")
+    let name = name.to_ascii_lowercase();
+    TRACK_TYPES.contains(&content_type)
+        || TRACK_EXTENSIONS
+            .iter()
+            .any(|extension| name.ends_with(extension))
+}
+
+/// Whether an attachment is a KMZ file (a ZIP archive with a KML file in
+/// it), also shown on a map, through the KML the server extracts from it
+/// (see `attachment_id::kml`). Like GPX and KML, it's often sent as
+/// `application/octet-stream`.
+pub(super) fn is_kmz(name: &str, content_type: &str) -> bool {
+    content_type == "application/vnd.google-earth.kmz"
+        || name.to_ascii_lowercase().ends_with(".kmz")
 }
 
 /// A knot's attachments in a panel's form: the list of uploaded files (see
@@ -181,7 +205,7 @@ fn display_name(sent: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{display_name, is_track};
+    use super::{display_name, is_kmz, is_track};
 
     #[test]
     fn tracks() {
@@ -190,6 +214,20 @@ mod tests {
         assert!(is_track("walk", "application/gpx+xml"));
         assert!(!is_track("walk.gpx.txt", "text/plain"));
         assert!(!is_track("gpx", "application/octet-stream"));
+        assert!(is_track("park.kml", "application/octet-stream"));
+        assert!(is_track("PARK.KML", "text/xml"));
+        assert!(is_track("park", "application/vnd.google-earth.kml+xml"));
+        assert!(!is_track("park.kmz", "application/vnd.google-earth.kmz"));
+        assert!(!is_track("kml", "application/octet-stream"));
+    }
+
+    #[test]
+    fn kmz_files() {
+        assert!(is_kmz("park.kmz", "application/octet-stream"));
+        assert!(is_kmz("PARK.KMZ", "application/zip"));
+        assert!(is_kmz("park", "application/vnd.google-earth.kmz"));
+        assert!(!is_kmz("park.kml", "application/vnd.google-earth.kml+xml"));
+        assert!(!is_kmz("park.zip", "application/zip"));
     }
 
     #[test]

@@ -9,7 +9,7 @@ use topcoat::{
 };
 
 use super::{
-    attachments::{IMAGE_TYPES, attachment_id, is_track},
+    attachments::{IMAGE_TYPES, attachment_id, is_kmz, is_track},
     database,
     dates::DateFormatter,
     entries::entry_id,
@@ -262,12 +262,13 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
     })
 }
 
-/// The icon before a GPX file's name: a globe. Drawn in the text's color,
-/// at the text's size; the name says what it is, so screen readers skip it.
+/// The icon before a map file's name (GPX, KML or KMZ): a globe. Drawn in the
+/// text's color, at the text's size; the name says what it is, so screen
+/// readers skip it.
 const GLOBE_ICON: &str = r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>"#;
 
 /// A single journal entry: on the left, its day of the month and weekday; on
-/// the right, its text, then its attachments (GPX files as rows with a globe
+/// the right, its text, then its attachments (map files as rows with a globe
 /// before their names, opening a map; images as thumbnails; other files as
 /// rows with their names; each linking to the file), then a line with its
 /// time on the left and its thread, as a label in the thread's color, on the
@@ -289,8 +290,10 @@ pub async fn entry(
     let time = dates.time(date);
     let day_number = dates.day_number(date);
     let weekday = dates.weekday(date);
-    // GPX files come first, then images, then other files, each in the order
-    // they were attached. Each as its address and name.
+    // Map files (GPX, KML and KMZ) come first, then images, then other
+    // files, each in the order they were attached. Each as its address and
+    // name; map files also with what the map loads: the file itself, or the
+    // KML extracted from a KMZ.
     let mut tracks = Vec::new();
     let mut images = Vec::new();
     let mut files = Vec::new();
@@ -301,7 +304,10 @@ pub async fn entry(
         if IMAGE_TYPES.contains(&file.content_type.as_str()) {
             images.push((url, name));
         } else if is_track(&name, &file.content_type) {
-            tracks.push((url, name));
+            tracks.push((url.clone(), url, name));
+        } else if is_kmz(&name, &file.content_type) {
+            let kml = href!(attachment_id::kml::kmz_kml, attachment_id: attachment.id).resolve(cx);
+            tracks.push((url, kml, name));
         } else {
             files.push((url, name));
         }
@@ -338,14 +344,14 @@ pub async fn entry(
                 // Safe to insert as is: `to_html` escapes raw HTML and drops
                 // unsafe links (see `markdown`).
                 <div class="entry-content">(Unescaped::new_unchecked(markdown::to_html(content)))</div>
-                // GPX files are shown in the page's map viewer, images in its
-                // image viewer; other files open in a new tab, where they're
+                // Map files (GPX, KML and KMZ) are shown in the page's map viewer,
+                // images in its image viewer; other files open in a new tab, where they're
                 // downloaded.
                 if !tracks.is_empty() {
                     <ul class="entry-attachments">
-                        for (url, name) in &tracks {
+                        for (url, map, name) in &tracks {
                             <li>
-                                // A plain click shows the track in the page's map
+                                // A plain click shows the file in the page's map
                                 // viewer instead (see `static_files/vendor/map.js`);
                                 // with a modifier key, the link works as usual, and
                                 // downloads the file.
@@ -354,12 +360,13 @@ pub async fn entry(
                                     target="_blank"
                                     rel="noopener"
                                     data-name=(name)
+                                    data-map=(map)
                                     hx-on:click="
                                         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
                                             return;
                                         }
                                         event.preventDefault();
-                                        showTrack(this.href, this.dataset.name);
+                                        showTrack(this.dataset.map, this.dataset.name);
                                     "
                                 >
                                     (Unescaped::new_unchecked(GLOBE_ICON))

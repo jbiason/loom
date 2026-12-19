@@ -2,6 +2,7 @@ mod cleanup;
 mod cli;
 mod config;
 mod db;
+mod kmz;
 mod storage;
 mod ui;
 

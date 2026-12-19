@@ -7,7 +7,7 @@
 
 /** The map in `#map-viewer`, once it's been opened. */
 let loomMap = null;
-/** What's drawn on the map: tracks, routes and waypoints. */
+/** What's drawn on the map: lines, points and areas. */
 let loomMapLayers = null;
 /**
  * Counts the times the map was opened, so a file that finishes loading after
@@ -57,8 +57,9 @@ function showMap(name) {
 }
 
 /**
- * Shows the GPX file at `url`, with `name` below the map: its tracks and
- * routes as lines, its waypoints as circles, zoomed to fit them all.
+ * Shows the GPX or KML file at `url`, with `name` below the map, zoomed to
+ * fit everything drawn. Which one it is comes from the file's content, not
+ * its name.
  */
 async function showTrack(url, name) {
   const map = openMapViewer(name);
@@ -84,37 +85,15 @@ async function showTrack(url, name) {
     return;
   }
 
-  const gpx = new DOMParser().parseFromString(text, 'application/xml');
-  if (gpx.querySelector('parsererror') !== null || gpx.documentElement.localName !== 'gpx') {
-    showMapMessage("This bead isn't a GPX file.");
+  const file = new DOMParser().parseFromString(text, 'application/xml');
+  const root = file.querySelector('parsererror') === null ? file.documentElement.localName : null;
+  if (root === 'gpx') {
+    drawGpx(file);
+  } else if (root === 'kml') {
+    drawKml(file);
+  } else {
+    showMapMessage("This bead isn't a GPX or KML file.");
     return;
-  }
-
-  // GPX elements are in a namespace (which changed between versions), so
-  // they're found by their local name, in any namespace.
-  const elements = (parent, name) => Array.from(parent.getElementsByTagNameNS('*', name));
-  const point = (element) => [
-    Number.parseFloat(element.getAttribute('lat')),
-    Number.parseFloat(element.getAttribute('lon')),
-  ];
-  const valid = ([lat, lon]) => Number.isFinite(lat) && Number.isFinite(lon);
-  const line = (points) => {
-    const latLngs = points.map(point).filter(valid);
-    if (latLngs.length > 0) {
-      L.polyline(latLngs, { weight: 4 }).addTo(loomMapLayers);
-    }
-  };
-
-  // A track can have several segments (a recording paused and resumed), each
-  // its own line; a route is a single line.
-  for (const segment of elements(gpx, 'trkseg')) {
-    line(elements(segment, 'trkpt'));
-  }
-  for (const route of elements(gpx, 'rte')) {
-    line(elements(route, 'rtept'));
-  }
-  for (const waypoint of elements(gpx, 'wpt').map(point).filter(valid)) {
-    L.circleMarker(waypoint, { radius: 6 }).addTo(loomMapLayers);
   }
 
   if (loomMapLayers.getLayers().length === 0) {
@@ -123,4 +102,106 @@ async function showTrack(url, name) {
   }
   showMapMessage(null);
   map.fitBounds(loomMapLayers.getBounds(), { padding: [24, 24], maxZoom: 17 });
+}
+
+// Both formats' elements are in namespaces (GPX's changed between versions,
+// and KML mixes in Google's `gx:` one), so they're found by their local
+// name, in any namespace, anywhere inside `parent`.
+function elementsNamed(parent, name) {
+  return Array.from(parent.getElementsByTagNameNS('*', name));
+}
+
+/** Whether `[lat, lon]` are both numbers. */
+function validPoint([lat, lon]) {
+  return Number.isFinite(lat) && Number.isFinite(lon);
+}
+
+/** Draws the valid points of `latLngs` as a line, if there are any. */
+function drawLine(latLngs) {
+  const valid = latLngs.filter(validPoint);
+  if (valid.length > 0) {
+    L.polyline(valid, { weight: 4 }).addTo(loomMapLayers);
+  }
+}
+
+/** Draws `latLng` as a circle, if it's valid. */
+function drawPoint(latLng) {
+  if (validPoint(latLng)) {
+    L.circleMarker(latLng, { radius: 6 }).addTo(loomMapLayers);
+  }
+}
+
+/**
+ * Draws a GPX file: its tracks and routes as lines, its waypoints as
+ * circles.
+ */
+function drawGpx(gpx) {
+  const point = (element) => [
+    Number.parseFloat(element.getAttribute('lat')),
+    Number.parseFloat(element.getAttribute('lon')),
+  ];
+
+  // A track can have several segments (a recording paused and resumed), each
+  // its own line; a route is a single line.
+  for (const segment of elementsNamed(gpx, 'trkseg')) {
+    drawLine(elementsNamed(segment, 'trkpt').map(point));
+  }
+  for (const route of elementsNamed(gpx, 'rte')) {
+    drawLine(elementsNamed(route, 'rtept').map(point));
+  }
+  for (const waypoint of elementsNamed(gpx, 'wpt')) {
+    drawPoint(point(waypoint));
+  }
+}
+
+/**
+ * Draws a KML file: its points as circles, its lines and Google's recorded
+ * tracks (`gx:Track`) as lines, and its polygons as lightly filled areas,
+ * holes included. Shapes grouped in a `MultiGeometry` are found like any
+ * other. KML's own styles (colors, icons) are ignored.
+ */
+function drawKml(kml) {
+  // KML's coordinates are longitude first: `<coordinates>` holds
+  // "lon,lat[,alt]" tuples separated by spaces, and `gx:coord` a single
+  // "lon lat alt".
+  const tuples = (element) => {
+    const coordinates = elementsNamed(element, 'coordinates')[0];
+    return (coordinates?.textContent ?? '')
+      .trim()
+      .split(/\s+/)
+      .filter((tuple) => tuple !== '')
+      .map((tuple) => {
+        const [lon, lat] = tuple.split(',').map(Number.parseFloat);
+        return [lat, lon];
+      });
+  };
+
+  for (const point of elementsNamed(kml, 'Point')) {
+    const [first] = tuples(point);
+    if (first !== undefined) {
+      drawPoint(first);
+    }
+  }
+  for (const line of elementsNamed(kml, 'LineString')) {
+    drawLine(tuples(line));
+  }
+  for (const track of elementsNamed(kml, 'Track')) {
+    drawLine(
+      elementsNamed(track, 'coord').map((coord) => {
+        const [lon, lat] = coord.textContent.trim().split(/\s+/).map(Number.parseFloat);
+        return [lat, lon];
+      }),
+    );
+  }
+  // A polygon's outer ring, then its holes (inner rings), each a closed list
+  // of points.
+  for (const polygon of elementsNamed(kml, 'Polygon')) {
+    const rings = ['outerBoundaryIs', 'innerBoundaryIs']
+      .flatMap((boundary) => elementsNamed(polygon, boundary))
+      .map((boundary) => tuples(boundary).filter(validPoint))
+      .filter((ring) => ring.length > 0);
+    if (rings.length > 0) {
+      L.polygon(rings, { weight: 2, fillOpacity: 0.15 }).addTo(loomMapLayers);
+    }
+  }
 }
