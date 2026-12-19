@@ -3,7 +3,8 @@
 //!
 //! Each saved entry is sent as a `new-entry` event, carrying the rendered
 //! entry and the entry id as the event id. When an entry starts a new day, a
-//! `new-date` event with an empty day section is sent before it.
+//! `new-date` event with an empty day is sent before it, and when it also
+//! starts a new month, a `new-month` event with an empty month before that.
 //!
 //! A renamed or recolored thread is sent as a `thread-update` event, carrying
 //! its label marked for an out-of-band swap, so htmx updates the thread's
@@ -11,6 +12,7 @@
 //! sent, for resuming after a reconnect. A thread update sent while a browser
 //! is disconnected is lost; the labels are right again on the next reload.
 
+use chrono::NaiveDate;
 use tokio::sync::{broadcast, mpsc};
 use tokio_stream::{Stream, wrappers::ReceiverStream};
 use topcoat::{
@@ -25,7 +27,7 @@ use topcoat::{
 };
 
 use super::{
-    components::{day, entry, thread_label},
+    components::{day, entry, month, same_month, thread_label},
     database,
     dates::DateFormatter,
     render,
@@ -70,7 +72,7 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
 
     let mut progress = Progress {
         last_id: after,
-        last_date: None,
+        last_day: None,
     };
     let mut missed = Vec::new();
     if let Some(id) = after {
@@ -82,8 +84,8 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
         };
         match loaded {
             Ok((last, entries)) => {
-                progress.last_date =
-                    last.map(|entry| context::<DateFormatter>(cx).day(&entry.date));
+                progress.last_day =
+                    last.map(|entry| context::<DateFormatter>(cx).local_day(&entry.date));
                 missed = entries;
             }
             Err(error) => {
@@ -153,13 +155,14 @@ struct Progress {
     /// The id of the last entry sent.
     last_id: Option<i32>,
     /// The day of the last entry sent.
-    last_date: Option<String>,
+    last_day: Option<NaiveDate>,
 }
 
 impl Progress {
     /// Sends `entry` (in `thread`, with `attachments`), preceded by a
-    /// `new-date` event if it starts a new day. Fails when the browser is
-    /// gone.
+    /// `new-date` event if it starts a new day, itself preceded by a
+    /// `new-month` event if it also starts a new month. Fails when the
+    /// browser is gone.
     async fn send(
         &mut self,
         cx: &Cx,
@@ -172,15 +175,23 @@ impl Progress {
             return Ok(());
         }
 
-        let date = context::<DateFormatter>(cx).day(&entry.date);
-        if self.last_date.as_ref() != Some(&date) {
-            let shown = date.clone();
-            let html = render(cx, view! { day(date: &shown) }).await;
+        let dates = context::<DateFormatter>(cx);
+        let day = dates.local_day(&entry.date);
+        if !self.last_day.is_some_and(|last| same_month(last, day)) {
+            let name = dates.month(day);
+            let html = render(cx, view! { month(name: &name) }).await;
+            sender
+                .send(html.map(|html| Event::new().event("new-month").data(html)))
+                .await
+                .map_err(|_| ())?;
+        }
+        if self.last_day != Some(day) {
+            let html = render(cx, view! { day() }).await;
             sender
                 .send(html.map(|html| Event::new().event("new-date").data(html)))
                 .await
                 .map_err(|_| ())?;
-            self.last_date = Some(date);
+            self.last_day = Some(day);
         }
 
         let html = render(

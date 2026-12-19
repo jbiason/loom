@@ -1,6 +1,6 @@
 //! Reusable pieces of the web interface.
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, SecondsFormat, Utc};
 use topcoat::{
     Error, Result,
     context::{Cx, context},
@@ -80,11 +80,12 @@ pub async fn thread_label(cx: &Cx, thread: &db::thread::Model, oob: bool) -> Res
     })
 }
 
-/// All entries, grouped by day, newest first, or a message inviting to write
-/// the first one when there are none.
+/// All entries, grouped by month and, inside each month, by day, newest
+/// first, or a message inviting to write the first one when there are none.
 ///
-/// Also listens for new entries (see `events`): a `new-date` event goes at the
-/// top of the timeline, and a `new-entry` event at the top of the newest day.
+/// Also listens for new entries (see `events`): a `new-month` event goes at
+/// the top of the timeline, a `new-date` event at the top of the newest
+/// month, and a `new-entry` event at the top of the newest day.
 #[component]
 pub async fn timeline(cx: &Cx) -> Result<impl View> {
     let entries = match db::entry::list(database(cx)).await {
@@ -102,34 +103,53 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
         None => events,
     };
 
-    // Group the entries, each with its thread and attachments, by day. They
-    // come newest first, so each day's entries are next to each other.
+    // Group the entries, each with its thread and attachments, by month,
+    // and each month's by day. They come newest first, so each month's and
+    // each day's entries are next to each other.
     type Row = (
         db::entry::Model,
         db::thread::Model,
         Vec<db::attachment::WithFile>,
     );
-    let mut days: Vec<(String, Vec<Row>)> = Vec::new();
+    // A day's entries, and the day.
+    type Day = (NaiveDate, Vec<Row>);
+    let dates = context::<DateFormatter>(cx);
+    let mut months: Vec<(NaiveDate, Vec<Day>)> = Vec::new();
     for row in entries {
-        let date = context::<DateFormatter>(cx).day(&row.0.date);
-        match days.last_mut() {
-            Some((last, entries)) if *last == date => entries.push(row),
-            _ => days.push((date, vec![row])),
+        let day = dates.local_day(&row.0.date);
+        match months.last_mut() {
+            Some((last, days)) if same_month(*last, day) => match days.last_mut() {
+                Some((last, entries)) if *last == day => entries.push(row),
+                _ => days.push((day, vec![row])),
+            },
+            _ => months.push((day, vec![(day, vec![row])])),
         }
     }
+    let months: Vec<(String, Vec<Day>)> = months
+        .into_iter()
+        .map(|(day, days)| (dates.month(day), days))
+        .collect();
 
     Ok(view! {
         <div
             id="timeline"
             hx-ext="sse"
             sse-connect=(events)
-            sse-swap="new-date"
+            sse-swap="new-month"
             hx-swap="afterbegin"
         >
+            // A target is the first element it matches: the newest month, or
+            // the newest day.
+            <div
+                hidden=""
+                sse-swap="new-date"
+                hx-target="#timeline .days"
+                hx-swap="afterbegin"
+            ></div>
             <div
                 hidden=""
                 sse-swap="new-entry"
-                hx-target="#timeline .entries"
+                hx-target="#timeline .day"
                 hx-swap="afterbegin"
             ></div>
             // Receives `thread-update` events. Their content is a label
@@ -139,23 +159,27 @@ pub async fn timeline(cx: &Cx) -> Result<impl View> {
             // Hidden by CSS as soon as a day is added (a new entry, from this
             // tab or another), so it needs no event of its own. Deleting the
             // last entry reloads the page, which brings it back.
-            if days.is_empty() {
+            if months.is_empty() {
                 <div class="empty-tapestry">
                     <h2>"Your tapestry is empty."</h2>
                     <p>"Every knot you tie is woven into it."</p>
                     <button type="button" popovertarget="new-entry">"Tie your first knot"</button>
                 </div>
             }
-            for (date, entries) in &days {
-                day(
-                    date: date,
-                    for (item, thread, attachments) in entries {
-                        entry(
-                            id: item.id,
-                            content: &item.content,
-                            date: &item.date,
-                            thread: thread,
-                            attachments: attachments,
+            for (name, days) in &months {
+                month(
+                    name: name,
+                    for (_, entries) in days {
+                        day(
+                            for (item, thread, attachments) in entries {
+                                entry(
+                                    id: item.id,
+                                    content: &item.content,
+                                    date: &item.date,
+                                    thread: thread,
+                                    attachments: attachments,
+                                )
+                            }
                         )
                     }
                 )
@@ -332,15 +356,32 @@ pub async fn callout(cx: &Cx, message: &str) -> Result<impl View> {
     })
 }
 
-/// A day in the timeline: the date followed by that day's entries.
+/// Whether two days are in the same month (of the same year).
+pub fn same_month(a: NaiveDate, b: NaiveDate) -> bool {
+    (a.year(), a.month()) == (b.year(), b.month())
+}
+
+/// A month in the timeline: its name (see `DateFormatter::month`) followed
+/// by its days.
 #[component]
-pub async fn day(cx: &Cx, date: &str, #[default] child: Child<'_>) -> Result<impl View> {
+pub async fn month(cx: &Cx, name: &str, #[default] child: Child<'_>) -> Result<impl View> {
     Ok(view! {
-        <section class="day">
-            <h2>(date)</h2>
-            <div class="entries">
+        <section class="month">
+            <h2>(name)</h2>
+            <div class="days">
                 (child)
             </div>
         </section>
+    })
+}
+
+/// A day's entries in the timeline, without a heading of its own: the
+/// entries say which day they're on.
+#[component]
+pub async fn day(cx: &Cx, #[default] child: Child<'_>) -> Result<impl View> {
+    Ok(view! {
+        <div class="day">
+            (child)
+        </div>
     })
 }

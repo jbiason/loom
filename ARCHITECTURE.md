@@ -10,7 +10,7 @@ changing when the structure changes.
 Loom is a single-user personal journal, served as a web application. You
 write entries in the browser; each entry belongs to a *thread* (a category
 with a name and a color) and is shown on a timeline, newest first, grouped by
-day. Files can be attached to entries; images are shown on the entry's card,
+month and, inside each month, by day. Files can be attached to entries; images are shown on the entry's card,
 and GPX files (recorded tracks and routes) on a map.
 
 Later, entries will also come from *spinners*: small separate programs that
@@ -68,7 +68,7 @@ Loom is back.
 - `cleanup`: the sweep that removes unused attachments and files.
 - `cli`: command line options.
 - `config`: the configuration file: the account (username and password hash,
-  Argon2id) and the display settings (timezone, date and time formats).
+  Argon2id) and the display settings (timezone, month and time formats).
 - `db`: the database, through SeaORM. One module per table, holding its model
   and the operations on it, plus the migrations:
   - `thread`: threads, and the rules for them (unique names ignoring case,
@@ -138,11 +138,12 @@ Loom is back.
 Each page keeps a server-sent events stream open (`/events`), so changes show
 in every open tab without reloading. The events are:
 
-| Event           | Carries                                          | Effect on the page                  |
-| --------------- | ------------------------------------------------ | ----------------------------------- |
-| `new-date`      | an empty day                                     | added at the top of the timeline    |
-| `new-entry`     | an entry's card; its id is the event id          | added at the top of the newest day  |
-| `thread-update` | a thread's label, marked for an out-of-band swap | replaces every label of that thread |
+| Event           | Carries                                          | Effect on the page                   |
+| --------------- | ------------------------------------------------ | ------------------------------------ |
+| `new-month`     | an empty month, with its name                    | added at the top of the timeline     |
+| `new-date`      | an empty day                                     | added at the top of the newest month |
+| `new-entry`     | an entry's card; its id is the event id          | added at the top of the newest day   |
+| `thread-update` | a thread's label, marked for an out-of-band swap | replaces every label of that thread  |
 
 The event ids are entry ids. When the stream reconnects, the browser sends the
 last one it got, and Loom sends the entries it missed. `thread-update` has no

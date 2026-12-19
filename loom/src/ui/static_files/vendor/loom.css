@@ -114,7 +114,7 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
 /* Timeline: each entry is a card (Pico styles `<article>` as one), closer
    together than Pico's spacing for page sections. */
 .entry {
-  /* Indented on both sides, so the day's date band is wider than its cards
+  /* Indented on both sides, so the month's band is wider than its cards
      and they read as belonging to it. */
   margin: 0 calc(var(--pico-block-spacing-horizontal) / 2) 0.75rem;
   /* Clicking a card opens its edit panel. The border is always there, but
@@ -191,7 +191,7 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   font-size: 0.875rem;
 }
 
-#timeline:has(.day) .empty-tapestry {
+#timeline:has(.month) .empty-tapestry {
   display: none;
 }
 
@@ -348,7 +348,7 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
 }
 
 /* Headings at sizes that fit a card, instead of Pico's page sizes, so they
-   don't outgrow the day's date. */
+   don't outgrow the month's name. */
 .entry-content :is(h1, h2, h3, h4, h5, h6) {
   font-size: 1rem;
 }
@@ -378,12 +378,12 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   margin-bottom: 0;
 }
 
-/* Timeline: each day's date, as a band like iOS's section headers. It stays
-   pinned right below the top bar while scrolling through that day's entries,
-   so its background is opaque: the page's background tinted with the muted
-   color. Only the day's own heading: headings inside entries are `h2`s
-   too. */
-.day > h2 {
+/* Timeline: each month's name, as a band like iOS's section headers. It
+   stays pinned right below the top bar while scrolling through that month's
+   entries, so its background is opaque: the page's background tinted with
+   the muted color. Only the month's own heading: headings inside entries are
+   `h2`s too. */
+.month > h2 {
   position: sticky;
   top: var(--loom-top-bar-height);
   z-index: 1;

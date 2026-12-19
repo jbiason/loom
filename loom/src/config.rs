@@ -35,8 +35,8 @@ pub enum Error {
     InvalidHash(#[source] argon2::password_hash::phc::Error),
     #[error("unknown timezone in the configuration file: {0:?}")]
     InvalidTimezone(String),
-    #[error("invalid date format in the configuration file: {0:?}")]
-    InvalidDateFormat(String),
+    #[error("invalid month format in the configuration file: {0:?}")]
+    InvalidMonthFormat(String),
     #[error("invalid time format in the configuration file: {0:?}")]
     InvalidTimeFormat(String),
 }
@@ -68,10 +68,10 @@ pub struct DisplayConfig {
     /// `"America/Sao_Paulo"`. Asked on the first run; the default is the
     /// system's timezone.
     pub timezone: String,
-    /// How days are written, in chrono's `strftime` codes, e.g.
-    /// `"%A, %-d %B %Y"`. Not asked on the first run, which writes the
-    /// default, `DEFAULT_DATE_FORMAT`.
-    pub date_format: String,
+    /// How months are written in the timeline's headers, in chrono's
+    /// `strftime` codes, e.g. `"%Y-%m"`. Not asked on the first run, which
+    /// writes the default, `DEFAULT_MONTH_FORMAT`.
+    pub month_format: String,
     /// How times are written, in the same codes, e.g. `"%-I:%M %p"` for
     /// "10:30 PM". Not asked on the first run, which writes the default,
     /// `DEFAULT_TIME_FORMAT`.
@@ -79,18 +79,18 @@ pub struct DisplayConfig {
 }
 
 impl Default for DisplayConfig {
-    /// The system's timezone, `DEFAULT_DATE_FORMAT` and `DEFAULT_TIME_FORMAT`.
+    /// The system's timezone, `DEFAULT_MONTH_FORMAT` and `DEFAULT_TIME_FORMAT`.
     fn default() -> Self {
         Self {
             timezone: system_timezone().name().to_owned(),
-            date_format: DEFAULT_DATE_FORMAT.to_owned(),
+            month_format: DEFAULT_MONTH_FORMAT.to_owned(),
             time_format: DEFAULT_TIME_FORMAT.to_owned(),
         }
     }
 }
 
-/// The date format when none is set: e.g. "Sun, 13 Dec 2026".
-pub const DEFAULT_DATE_FORMAT: &str = "%a, %-d %b %Y";
+/// The month format when none is set: e.g. "December 2026".
+pub const DEFAULT_MONTH_FORMAT: &str = "%B %Y";
 
 /// The time format when none is set: e.g. "22:30".
 pub const DEFAULT_TIME_FORMAT: &str = "%H:%M";

@@ -1,6 +1,6 @@
 //! How dates are shown in the web interface.
 
-use chrono::{DateTime, NaiveDateTime, TimeZone, Utc, format::StrftimeItems};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc, format::StrftimeItems};
 use chrono_tz::Tz;
 
 use crate::config::{self, DisplayConfig};
@@ -15,7 +15,7 @@ const INPUT_FORMAT: &str = "%Y-%m-%dT%H:%M";
 /// context.
 pub struct DateFormatter {
     timezone: Tz,
-    date_format: String,
+    month_format: String,
     time_format: String,
 }
 
@@ -31,9 +31,9 @@ impl TryFrom<DisplayConfig> for DateFormatter {
             .parse()
             .map_err(|_| config::Error::InvalidTimezone(display.timezone))?;
 
-        let date_format = display.date_format;
-        if StrftimeItems::new(&date_format).parse().is_err() {
-            return Err(config::Error::InvalidDateFormat(date_format));
+        let month_format = display.month_format;
+        if StrftimeItems::new(&month_format).parse().is_err() {
+            return Err(config::Error::InvalidMonthFormat(month_format));
         }
 
         let time_format = display.time_format;
@@ -43,18 +43,23 @@ impl TryFrom<DisplayConfig> for DateFormatter {
 
         Ok(Self {
             timezone,
-            date_format,
+            month_format,
             time_format,
         })
     }
 }
 
 impl DateFormatter {
-    /// The day `date` falls on, e.g. "Sun, 13 Dec 2026".
-    pub fn day(&self, date: &DateTime<Utc>) -> String {
-        date.with_timezone(&self.timezone)
-            .format(&self.date_format)
-            .to_string()
+    /// The day `date` falls on, in the configured timezone. Entries are
+    /// grouped by it, and by its month.
+    pub fn local_day(&self, date: &DateTime<Utc>) -> NaiveDate {
+        date.with_timezone(&self.timezone).date_naive()
+    }
+
+    /// The month of `day` (see `local_day`), for its header in the timeline,
+    /// e.g. "December 2026".
+    pub fn month(&self, day: NaiveDate) -> String {
+        day.format(&self.month_format).to_string()
     }
 
     /// `date` as the value of a `datetime-local` input, in the configured
