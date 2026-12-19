@@ -23,7 +23,7 @@ use topcoat::{
 };
 
 use super::{database, render};
-use crate::{db, storage::Storage};
+use crate::{db, storage::Storage, thumbnail};
 
 /// The largest upload accepted, in bytes. One file per request, so this is
 /// also the largest file.
@@ -142,6 +142,10 @@ pub async fn attachment_row(cx: &Cx, attachment: &db::attachment::Model) -> Resu
 /// Stores the file sent in the `file` field, and answers with its row (see
 /// `attachment_row`). The attachment belongs to no knot until a knot is
 /// saved with its id.
+///
+/// An image (of the types in `thumbnail::TYPES`) also gets its thumbnail,
+/// before the answer, so the card has it right away. If it can't be made,
+/// the upload still succeeds: the card then shows the image itself.
 #[route(POST, with(BodyLimit::max(MAX_UPLOAD)))]
 pub(super) async fn add_attachment(cx: &Cx, mut multipart: Multipart) -> Result<Response> {
     let mut upload = None;
@@ -177,6 +181,9 @@ pub(super) async fn add_attachment(cx: &Cx, mut multipart: Multipart) -> Result<
             return Err(internal_server_error(Error::msg("failed to store the file")).into());
         }
     };
+    if thumbnail::TYPES.contains(&content_type.as_str()) {
+        add_thumbnail(storage, &sha256, content.clone()).await;
+    }
     let size = i64::try_from(content.len()).unwrap_or(i64::MAX);
     let attachment = match db::attachment::add(database(cx), &sha256, &content_type, size, &name)
         .await
@@ -189,6 +196,38 @@ pub(super) async fn add_attachment(cx: &Cx, mut multipart: Multipart) -> Result<
     };
 
     Html(render(cx, view! { attachment_row(attachment: &attachment) }).await?).into_response(cx)
+}
+
+/// Makes the thumbnail of the image `content`, with this hash, and stores
+/// it, unless it's stored already. Failures are logged, not returned: the
+/// image itself can stand in for its thumbnail.
+///
+/// The caller holds the storage's lock for adding.
+pub(super) async fn add_thumbnail(
+    storage: &Storage,
+    sha256: &str,
+    content: impl AsRef<[u8]> + Send + 'static,
+) {
+    if storage.find_thumbnail(sha256).await.is_some() {
+        return;
+    }
+    // Decoding a big photo takes a while: away from the tasks serving
+    // requests.
+    let made = tokio::task::spawn_blocking(move || thumbnail::make(content.as_ref())).await;
+    let (thumbnail, kind) = match made {
+        Ok(Ok(made)) => made,
+        Ok(Err(error)) => {
+            tracing::warn!(%error, sha256 = %sha256, "Failed to make a thumbnail");
+            return;
+        }
+        Err(error) => {
+            tracing::error!(?error, sha256 = %sha256, "Failed to make a thumbnail");
+            return;
+        }
+    };
+    if let Err(error) = storage.store_thumbnail(sha256, kind, &thumbnail).await {
+        tracing::error!(?error, sha256 = %sha256, "Failed to store a thumbnail");
+    }
 }
 
 /// The name to show for an uploaded file: the file name as sent, without any

@@ -2,7 +2,8 @@
 //!
 //! Removing a bead, deleting a knot or deleting a thread only deletes rows:
 //! files are left on disk, possibly still used by another attachment. A
-//! sweep removes what's left over, once, when Loom starts.
+//! sweep removes what's left over (and the files' thumbnails), once, when
+//! Loom starts.
 
 use std::time::{Duration, SystemTime};
 

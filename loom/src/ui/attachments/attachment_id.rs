@@ -19,6 +19,7 @@ use super::IMAGE_TYPES;
 use crate::{db, storage::Storage, ui::database};
 
 pub(in crate::ui) mod kml;
+pub(in crate::ui) mod thumbnail;
 
 module_param!(pub attachment_id: i32 else bad_request);
 
@@ -42,25 +43,42 @@ pub(in crate::ui) async fn download_attachment(cx: &Cx) -> Result<Response> {
 
 /// The attachment in the address, with its file and the file's content.
 async fn load(cx: &Cx) -> Result<(db::attachment::Model, db::file::Model, Vec<u8>)> {
+    let (attachment, file) = find(cx).await?;
+    let content = read(cx, &file.sha256).await?;
+    Ok((attachment, file, content))
+}
+
+/// The attachment in the address, with its file.
+async fn find(cx: &Cx) -> Result<(db::attachment::Model, db::file::Model)> {
     let id = *attachment_id(cx)?;
-    let (attachment, file) = match db::attachment::get(database(cx), id).await {
-        Ok(Some(found)) => found,
-        Ok(None) => return Err(not_found().into()),
+    match db::attachment::get(database(cx), id).await {
+        Ok(Some(found)) => Ok(found),
+        Ok(None) => Err(not_found().into()),
         Err(error) => {
             tracing::error!(?error, "Failed to load the attachment");
-            return Err(internal_server_error(Error::msg("failed to load the attachment")).into());
+            Err(internal_server_error(Error::msg("failed to load the attachment")).into())
         }
-    };
-    match fs::read(context::<Storage>(cx).path(&file.sha256)).await {
-        Ok(content) => Ok((attachment, file, content)),
+    }
+}
+
+/// The content of the stored file at `path`, the file with this hash or one
+/// of its thumbnails.
+async fn read_path(path: &std::path::Path, sha256: &str) -> Result<Vec<u8>> {
+    match fs::read(path).await {
+        Ok(content) => Ok(content),
         Err(error) => {
-            tracing::error!(?error, sha256 = %file.sha256, "Failed to read the file");
+            tracing::error!(?error, sha256 = %sha256, "Failed to read the file");
             if error.kind() == io::ErrorKind::NotFound {
                 return Err(not_found().into());
             }
             Err(internal_server_error(Error::msg("failed to read the file")).into())
         }
     }
+}
+
+/// The content of the file with this hash.
+async fn read(cx: &Cx, sha256: &str) -> Result<Vec<u8>> {
+    read_path(&context::<Storage>(cx).path(sha256), sha256).await
 }
 
 /// The headers for sending a file (see `download_attachment`) of type

@@ -292,8 +292,8 @@ pub async fn entry(
     let weekday = dates.weekday(date);
     // Map files (GPX, KML and KMZ) come first, then images, then other
     // files, each in the order they were attached. Each as its address and
-    // name; map files also with what the map loads: the file itself, or the
-    // KML extracted from a KMZ.
+    // name; map files also with what the map loads (the file itself, or the
+    // KML extracted from a KMZ), and images with their thumbnail's address.
     let mut tracks = Vec::new();
     let mut images = Vec::new();
     let mut files = Vec::new();
@@ -302,7 +302,10 @@ pub async fn entry(
             href!(attachment_id::download_attachment, attachment_id: attachment.id).resolve(cx);
         let name = attachment.name.clone();
         if IMAGE_TYPES.contains(&file.content_type.as_str()) {
-            images.push((url, name));
+            let thumbnail =
+                href!(attachment_id::thumbnail::attachment_thumbnail, attachment_id: attachment.id)
+                    .resolve(cx);
+            images.push((url, thumbnail, name));
         } else if is_track(&name, &file.content_type) {
             tracks.push((url.clone(), url, name));
         } else if is_kmz(&name, &file.content_type) {
@@ -378,7 +381,7 @@ pub async fn entry(
                 }
                 if !images.is_empty() {
                     <div class="entry-images">
-                        for (url, name) in &images {
+                        for (url, thumbnail, name) in &images {
                             // A plain click shows the image in the page's viewer
                             // instead; with a modifier key (to open it in a new
                             // tab or window), the link works as usual.
@@ -401,8 +404,9 @@ pub async fn entry(
                                     viewer.showPopover();
                                 "
                             >
-                                // Loaded only when scrolled into view.
-                                <img src=(url) alt=(name) loading="lazy" />
+                                // The thumbnail, loaded only when scrolled into
+                                // view; the viewer shows the image itself.
+                                <img src=(thumbnail) alt=(name) loading="lazy" />
                             </a>
                         }
                     </div>

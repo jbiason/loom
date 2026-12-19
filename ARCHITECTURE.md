@@ -111,7 +111,8 @@ they are printed as they are.
   - `file`: the stored files, one row per file on disk.
   - `migrations`: the schema.
 - `kmz`: reading the KML file inside a KMZ archive.
-- `storage`: the attached files on disk.
+- `storage`: the attached files and their thumbnails on disk.
+- `thumbnail`: making the thumbnails of images.
 - `ui`: the web interface, through TopCoat. Its module tree follows the URLs:
   `ui/threads/thread_id/edit.rs` serves `/threads/{thread_id}/edit`.
   - `mod.rs`: the router, the page layout (with the top bar's thread filter
@@ -123,8 +124,9 @@ they are printed as they are.
     a month, a day, an entry's card, a thread's label, the "New entry" thread
     select).
   - `entries`, `threads`: the routes that edit entries and threads.
-  - `attachments`: uploading and serving attached files (and the KML
-    inside a KMZ), and the panels' attachment list.
+  - `attachments`: uploading and serving attached files (and the
+    thumbnails of images, and the KML inside a KMZ), and the panels'
+    attachment list.
   - `login`, `logout`, `sessions`, `session_cookie`: logging in and sessions.
   - `events`: the live updates (see below).
   - `dates`: showing dates in the configured timezone and formats, and reading
@@ -276,8 +278,8 @@ channel (`events::Updates`), and each open stream turns it into events.
   entry is saved. The answer is a row for the panel's list, holding the new
   attachment's id; saving the entry sends the ids, and Loom attaches them.
   This is also the order the API will use: upload, then send the entry.
-- **On a card,** images are shown as thumbnails (for now, the original images
-  scaled down by the browser), and other files as rows with their names.
+- **On a card,** images are shown as thumbnails (see below), and other files
+  as rows with their names.
   Clicking a thumbnail shows the image in a viewer over the page (a single
   popover shared by all cards, filled by a small handler on the thumbnail's
   link); with a modifier key, or without JavaScript, the link opens the image
@@ -285,14 +287,39 @@ channel (`events::Updates`), and each open stream turns it into events.
   with a globe before their names, and open the map viewer the same way (see
   [Maps](#maps)).
   Other files open in a new tab, which downloads them.
+- **Images get thumbnails** (`thumbnail`, with the `image` crate), so a page
+  doesn't load every photo in full. JPEG, PNG and WebP images are read:
+  - turned upright first, since phones often store a photo's rotation apart,
+    in its EXIF data;
+  - with the shortest side scaled down to 256 pixels (sharp on screens with
+    three pixels per CSS pixel; the tiles crop the rest), smaller images
+    keeping their size;
+  - kept with the image's color profile, so the colors stay the same;
+  - saved as JPEG, or as PNG when some pixel is transparent.
+
+  GIF (whose animation a thumbnail would freeze) and AVIF (which `image`
+  only decodes through a C library) get none, and their tiles show the
+  image itself.
+- **Thumbnails are files too,** in a tree of their own laid out like the
+  attached files, named after their image's hash with an extension for
+  their type: `thumbnails/ab/cd/<sha256>.jpg` (or `.png`). Identical images
+  share one, no table is needed, and the tree can be deleted at any time:
+  thumbnails are made again when needed. One is made when an image is
+  uploaded, before the answer, so the card has it right away; a failure
+  there is logged, and the upload still succeeds.
+- **Tiles load `/attachments/{id}/thumbnail`,** which sends the stored
+  thumbnail, makes a missing one (an image uploaded before thumbnails
+  existed, or a failure on upload), or sends the image itself when there
+  can be none. The viewer and the link show the image itself.
 - **Unused files are removed at startup.** Removing an attachment, or deleting
   an entry or thread, only deletes rows. When Loom starts, a sweep deletes
   uploads left without an entry for over 24 hours, then the files no
-  attachment uses: their rows first, then the files on disk. Files on disk
-  without a row (left by a crash during an upload) aren't checked yet.
+  attachment uses: their rows first, then the files on disk, with their
+  thumbnails. Files on disk without a row (left by a crash during an upload)
+  aren't checked yet.
 - **Uploads and sweeps are kept apart** by a read-write lock in `storage`:
-  uploads take the shared side (they can run together, although they write),
-  a sweep takes the exclusive side. Otherwise a sweep could remove a file that
+  uploads (and making a missing thumbnail) take the shared side (they can
+  run together, although they write), a sweep takes the exclusive side. Otherwise a sweep could remove a file that
   an upload had just found already stored, before the upload added its rows.
 
 ### Maps
@@ -346,5 +373,6 @@ channel (`events::Updates`), and each open stream turns it into events.
 Loom follows the XDG Base Directory specification:
 
 - Configuration: `$XDG_CONFIG_HOME/loom/loom.toml` (`~/.config/loom/loom.toml`).
-- Data, including the SQLite database and the attached files:
-  `$XDG_DATA_HOME/loom/` (`~/.local/share/loom/`).
+- Data, including the SQLite database, the attached files (`attachments/`)
+  and their thumbnails (`thumbnails/`): `$XDG_DATA_HOME/loom/`
+  (`~/.local/share/loom/`).

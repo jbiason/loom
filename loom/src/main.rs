@@ -4,6 +4,7 @@ mod config;
 mod db;
 mod kmz;
 mod storage;
+mod thumbnail;
 mod ui;
 
 use std::{
@@ -76,7 +77,7 @@ async fn main() -> std::io::Result<()> {
         }
     };
 
-    let storage = Storage::new(data_dir.join("attachments"));
+    let storage = Storage::new(data_dir.join("attachments"), data_dir.join("thumbnails"));
     cleanup::sweep(&db, &storage).await;
 
     let listener = match TcpListener::bind(cli.server_addr).await {
