@@ -18,7 +18,6 @@ mod threads;
 
 use chrono::{DateTime, Utc};
 use sea_orm::DatabaseConnection;
-use tokio::sync::broadcast;
 use topcoat::{
     Error, Result,
     context::{Cx, context, try_context},
@@ -52,16 +51,14 @@ pub fn router(
     account: AccountConfig,
     dates: DateFormatter,
     storage: Storage,
+    updates: Updates,
 ) -> Router {
-    // Only the newest few updates wait for slow event streams; one that
-    // falls further behind misses some.
-    let (updates, _) = broadcast::channel(16);
     module_router!()
         .with(db)
         .with(account)
         .with(dates)
         .with(storage)
-        .with(Updates(updates))
+        .with(updates)
         .with(Sessions::default())
         .with(SessionTokenStore::new(CookieTokenStore))
         .layer(LayerFn::new(None::<&str>, turn_errors_into_callouts))
@@ -557,7 +554,7 @@ async fn journal(
                     hx-swap="outerHTML"
                     hx-on:htmx:after-request="if (event.detail.successful) this.reset()"
                 >
-                    <input type="color" name="color" value="#e53935" aria-label="Color"/>
+                    <input type="color" name="color" value=(db::thread::NEW_THREAD_COLOR) aria-label="Color"/>
                     <input name="name" placeholder="New thread" aria-label="Name" required=""/>
                     <button type="submit">"Add"</button>
                 </form>

@@ -2,7 +2,10 @@
 
 use std::{collections::HashMap, fmt, str::FromStr, time::SystemTime};
 
-use sea_orm::{ActiveValue::Set, Condition, QueryOrder, TransactionTrait, entity::prelude::*};
+use sea_orm::{
+    ActiveValue::Set, Condition, DatabaseTransaction, QueryOrder, TransactionTrait,
+    entity::prelude::*,
+};
 
 use super::{Error, attachment, file, thread};
 
@@ -105,6 +108,26 @@ impl FromStr for Location {
     }
 }
 
+/// Where an entry sent through the API came from: the spool or spinner
+/// that sent it, its id there, and a link to the original, if any.
+pub struct Origin<'a> {
+    pub source: &'a str,
+    pub external_id: &'a str,
+    pub url: Option<&'a str>,
+}
+
+/// What `insert` and `change` save.
+struct Fields<'a> {
+    content: &'a str,
+    thread_id: i32,
+    date: DateTimeUtc,
+    location: Option<Location>,
+    attachments: &'a [i32],
+}
+
+/// An entry as saved, with its thread and attachments.
+pub type Saved = (Model, thread::Model, Vec<attachment::WithFile>);
+
 /// Saves a new entry in the thread `thread_id`, dated `date` (or now, if
 /// none), at `location` (if any), with the uploaded attachments
 /// `attachments`, and returns it as saved, with its thread and attachments.
@@ -121,52 +144,21 @@ pub async fn add(
     date: Option<DateTimeUtc>,
     location: Option<Location>,
     attachments: &[i32],
-) -> Result<(Model, thread::Model, Vec<attachment::WithFile>), Error> {
-    if content.trim().is_empty() {
-        return Err(Error::EmptyEntry);
-    }
-
+) -> Result<Saved, Error> {
+    let date = date.unwrap_or_else(|| DateTimeUtc::from(SystemTime::now()));
     // All or nothing: the entry isn't saved if its attachments can't be
     // attached.
     let txn = db.begin().await.map_err(Error::SaveEntry)?;
-    let Some(thread) = thread::get(&txn, thread_id).await? else {
-        return Err(Error::ThreadNotFound);
+    let fields = Fields {
+        content,
+        thread_id,
+        date,
+        location,
+        attachments,
     };
-    let entry = ActiveModel {
-        date: Set(date.unwrap_or_else(|| DateTimeUtc::from(SystemTime::now()))),
-        content: Set(content.to_owned()),
-        thread_id: Set(thread_id),
-        latitude: Set(location.map(Location::latitude)),
-        longitude: Set(location.map(Location::longitude)),
-        ..Default::default()
-    }
-    .insert(&txn)
-    .await
-    .map_err(Error::SaveEntry)?;
-
-    let mut attachments = attachments.to_vec();
-    attachments.sort_unstable();
-    attachments.dedup();
-    let attached = attachment::Entity::update_many()
-        .col_expr(attachment::Column::EntryId, Expr::value(entry.id))
-        .filter(attachment::Column::Id.is_in(attachments.iter().copied()))
-        .filter(attachment::Column::EntryId.is_null())
-        .exec(&txn)
-        .await
-        .map_err(Error::SaveEntry)?;
-    if attached.rows_affected != attachments.len() as u64 {
-        return Err(Error::AttachmentNotFound);
-    }
-    let attachments = attachment::Entity::find()
-        .find_both_related(file::Entity)
-        .filter(attachment::Column::EntryId.eq(entry.id))
-        .order_by_asc(attachment::Column::Id)
-        .all(&txn)
-        .await
-        .map_err(Error::SaveEntry)?;
-
+    let saved = insert(&txn, &fields, None).await?;
     txn.commit().await.map_err(Error::SaveEntry)?;
-    Ok((entry, thread, attachments))
+    Ok(saved)
 }
 
 /// Changes an entry's content, thread, date, location (none removes it) and
@@ -177,7 +169,8 @@ pub async fn add(
 /// them), and new uploads in it are attached.
 ///
 /// Checked like in `add`; an entry that doesn't exist is rejected with
-/// `Error::EntryNotFound`. Nothing is saved if any check fails.
+/// `Error::EntryNotFound`. Nothing is saved if any check fails. Where it
+/// came from (for entries sent through the API) stays as it was.
 pub async fn update(
     db: &DatabaseConnection,
     id: i32,
@@ -186,19 +179,148 @@ pub async fn update(
     date: DateTimeUtc,
     location: Option<Location>,
     attachments: &[i32],
-) -> Result<(Model, thread::Model, Vec<attachment::WithFile>), Error> {
-    if content.trim().is_empty() {
-        return Err(Error::EmptyEntry);
-    }
-
+) -> Result<Saved, Error> {
     let txn = db.begin().await.map_err(Error::SaveEntry)?;
     if get(&txn, id).await?.is_none() {
         return Err(Error::EntryNotFound);
     }
-    let Some(thread) = thread::get(&txn, thread_id).await? else {
+    let fields = Fields {
+        content,
+        thread_id,
+        date,
+        location,
+        attachments,
+    };
+    let saved = change(&txn, id, &fields, None).await?;
+    txn.commit().await.map_err(Error::SaveEntry)?;
+    Ok(saved)
+}
+
+/// Saves the entry sent through the API from `origin`: a new one, or, if
+/// that source already sent one with the same external id, a replacement
+/// for it, keeping its id. Returns it as saved, and whether it's new.
+///
+/// The rest is like `add` (when new) or `update` (when replacing), checked
+/// the same way; the link to the original is replaced too.
+pub async fn put(
+    db: &DatabaseConnection,
+    origin: &Origin<'_>,
+    content: &str,
+    thread_id: i32,
+    date: DateTimeUtc,
+    location: Option<Location>,
+    attachments: &[i32],
+) -> Result<(Saved, bool), Error> {
+    let fields = Fields {
+        content,
+        thread_id,
+        date,
+        location,
+        attachments,
+    };
+    let txn = db.begin().await.map_err(Error::SaveEntry)?;
+    let existing = find_external(&txn, origin.source, origin.external_id).await?;
+    let saved = match existing {
+        Some(entry) => (
+            change(&txn, entry.id, &fields, Some(origin.url)).await?,
+            false,
+        ),
+        None => (insert(&txn, &fields, Some(origin)).await?, true),
+    };
+    txn.commit().await.map_err(Error::SaveEntry)?;
+    Ok(saved)
+}
+
+/// Deletes the entry that `source` sent with this external id, and returns
+/// its id; one that doesn't exist is rejected with `Error::EntryNotFound`.
+pub async fn delete_external(
+    db: &DatabaseConnection,
+    source: &str,
+    external_id: &str,
+) -> Result<i32, Error> {
+    let Some(entry) = find_external(db, source, external_id).await? else {
+        return Err(Error::EntryNotFound);
+    };
+    let id = entry.id;
+    entry.delete(db).await.map_err(Error::DeleteEntry)?;
+    Ok(id)
+}
+
+/// The entry that `source` sent with this external id, if there is one.
+async fn find_external(
+    db: &impl ConnectionTrait,
+    source: &str,
+    external_id: &str,
+) -> Result<Option<Model>, Error> {
+    Entity::find()
+        .filter(Column::Source.eq(source))
+        .filter(Column::ExternalId.eq(external_id))
+        .one(db)
+        .await
+        .map_err(Error::LoadEntries)
+}
+
+/// Inserts a new entry, from `origin` if sent through the API, inside the
+/// transaction `txn` (see `add`).
+async fn insert(
+    txn: &DatabaseTransaction,
+    fields: &Fields<'_>,
+    origin: Option<&Origin<'_>>,
+) -> Result<Saved, Error> {
+    let &Fields {
+        content,
+        thread_id,
+        date,
+        location,
+        attachments,
+    } = fields;
+    if content.trim().is_empty() {
+        return Err(Error::EmptyEntry);
+    }
+    let Some(thread) = thread::get(txn, thread_id).await? else {
         return Err(Error::ThreadNotFound);
     };
     let entry = ActiveModel {
+        date: Set(date),
+        content: Set(content.to_owned()),
+        thread_id: Set(thread_id),
+        latitude: Set(location.map(Location::latitude)),
+        longitude: Set(location.map(Location::longitude)),
+        source: Set(origin.map(|origin| origin.source.to_owned())),
+        external_id: Set(origin.map(|origin| origin.external_id.to_owned())),
+        source_url: Set(origin.and_then(|origin| origin.url.map(str::to_owned))),
+        ..Default::default()
+    }
+    .insert(txn)
+    .await
+    .map_err(Error::SaveEntry)?;
+    let attachments = set_attachments(txn, entry.id, attachments).await?;
+    Ok((entry, thread, attachments))
+}
+
+/// Changes the existing entry `id` inside the transaction `txn` (see
+/// `update`). `source_url` replaces the link to the original if given, and
+/// otherwise keeps it.
+async fn change(
+    txn: &DatabaseTransaction,
+    id: i32,
+    fields: &Fields<'_>,
+    source_url: Option<Option<&str>>,
+) -> Result<Saved, Error> {
+    let &Fields {
+        content,
+        thread_id,
+        date,
+        location,
+        attachments,
+    } = fields;
+    if content.trim().is_empty() {
+        return Err(Error::EmptyEntry);
+    }
+    let Some(thread) = thread::get(txn, thread_id).await? else {
+        return Err(Error::ThreadNotFound);
+    };
+    let mut entry = ActiveModel {
         id: Set(id),
         date: Set(date),
         content: Set(content.to_owned()),
@@ -207,47 +329,57 @@ pub async fn update(
         longitude: Set(location.map(Location::longitude)),
         // Where it came from stays: editing doesn't change the source.
         ..Default::default()
+    };
+    if let Some(url) = source_url {
+        entry.source_url = Set(url.map(str::to_owned));
     }
-    .update(&txn)
-    .await
-    .map_err(Error::SaveEntry)?;
+    let entry = entry.update(txn).await.map_err(Error::SaveEntry)?;
+    let attachments = set_attachments(txn, id, attachments).await?;
+    Ok((entry, thread, attachments))
+}
 
+/// Makes `attachments` the full list of the entry `id`'s attachments, and
+/// returns them: its own attachments missing from it are deleted, and new
+/// uploads in it are attached. An id that doesn't exist, or belongs to
+/// another entry, is rejected with `Error::AttachmentNotFound`.
+async fn set_attachments(
+    txn: &DatabaseTransaction,
+    id: i32,
+    attachments: &[i32],
+) -> Result<Vec<attachment::WithFile>, Error> {
     let mut attachments = attachments.to_vec();
     attachments.sort_unstable();
     attachments.dedup();
     attachment::Entity::delete_many()
         .filter(attachment::Column::EntryId.eq(id))
         .filter(attachment::Column::Id.is_not_in(attachments.iter().copied()))
-        .exec(&txn)
+        .exec(txn)
         .await
         .map_err(Error::SaveEntry)?;
     attachment::Entity::update_many()
         .col_expr(attachment::Column::EntryId, Expr::value(id))
         .filter(attachment::Column::Id.is_in(attachments.iter().copied()))
         .filter(attachment::Column::EntryId.is_null())
-        .exec(&txn)
+        .exec(txn)
         .await
         .map_err(Error::SaveEntry)?;
     // Every id must now be one of the entry's attachments: one that doesn't
     // exist, or belongs to another entry, wasn't attached.
     let attached = attachment::Entity::find()
         .filter(attachment::Column::EntryId.eq(id))
-        .count(&txn)
+        .count(txn)
         .await
         .map_err(Error::SaveEntry)?;
     if attached != attachments.len() as u64 {
         return Err(Error::AttachmentNotFound);
     }
-    let attachments = attachment::Entity::find()
+    attachment::Entity::find()
         .find_both_related(file::Entity)
         .filter(attachment::Column::EntryId.eq(id))
         .order_by_asc(attachment::Column::Id)
-        .all(&txn)
+        .all(txn)
         .await
-        .map_err(Error::SaveEntry)?;
-
-    txn.commit().await.map_err(Error::SaveEntry)?;
-    Ok((entry, thread, attachments))
+        .map_err(Error::SaveEntry)
 }
 
 /// Deletes an entry; one that doesn't exist is rejected with

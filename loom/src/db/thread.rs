@@ -37,6 +37,26 @@ pub async fn get(db: &impl ConnectionTrait, id: i32) -> Result<Option<Model>, Er
         .map_err(Error::LoadThreads)
 }
 
+/// The color a new thread starts with: the one the interface offers when
+/// adding a thread, and the one given to threads created through the API.
+pub const NEW_THREAD_COLOR: &str = "#e53935";
+
+/// The thread named `name`, ignoring case and surrounding spaces (like
+/// `check`), and whether it was just created: if there's none, it's added
+/// with `NEW_THREAD_COLOR`. An empty name is rejected with
+/// `Error::EmptyThreadName`.
+pub async fn find_or_add(db: &DatabaseConnection, name: &str) -> Result<(Model, bool), Error> {
+    let key = name.trim().to_lowercase();
+    let found = list(db)
+        .await?
+        .into_iter()
+        .find(|thread| thread.name.trim().to_lowercase() == key);
+    match found {
+        Some(thread) => Ok((thread, false)),
+        None => Ok((add(db, name, NEW_THREAD_COLOR).await?, true)),
+    }
+}
+
 /// Saves a new thread and returns it as saved.
 ///
 /// See `check` for what is rejected; the name is stored trimmed and the

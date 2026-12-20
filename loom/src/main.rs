@@ -8,6 +8,7 @@ mod photo;
 mod storage;
 mod thumbnail;
 mod ui;
+mod updates;
 mod upload;
 
 use std::{
@@ -30,6 +31,7 @@ use crate::{
     config::{AccountConfig, Config, DisplayConfig},
     storage::Storage,
     ui::dates::DateFormatter,
+    updates::Updates,
 };
 
 #[tokio::main]
@@ -103,13 +105,16 @@ async fn main() -> std::io::Result<()> {
     // On Ctrl+C, open requests get 2 seconds to finish (instead of TopCoat's
     // 30). Event streams never finish on their own, so they are cut then;
     // browsers reconnect them when Loom is back.
+    // Changes made through the API show in the web interface's open tabs.
+    let updates = Updates::new();
     let api = RouterService::new(api::router(
         config.account.clone(),
         db.clone(),
         storage.clone(),
+        updates.clone(),
     ))
     .shutdown_timeout(Duration::from_secs(2));
-    let service = RouterService::new(ui::router(db, config.account, dates, storage))
+    let service = RouterService::new(ui::router(db, config.account, dates, storage, updates))
         .shutdown_timeout(Duration::from_secs(2));
     // Both stop together: if one fails, Loom stops.
     tokio::try_join!(

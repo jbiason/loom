@@ -28,11 +28,16 @@ use topcoat::{
 };
 use tracing::{error, warn};
 
-use crate::{config::AccountConfig, storage::Storage, upload::MAX_UPLOAD};
+use crate::{config::AccountConfig, storage::Storage, updates::Updates, upload::MAX_UPLOAD};
 
-/// The API's routes, for the account `account`, on the same database and
-/// storage as the web interface.
-pub fn router(account: AccountConfig, db: DatabaseConnection, storage: Storage) -> Router {
+/// The API's routes, for the account `account`, on the same database,
+/// storage and update channel as the web interface.
+pub fn router(
+    account: AccountConfig,
+    db: DatabaseConnection,
+    storage: Storage,
+    updates: Updates,
+) -> Router {
     module_router!()
         .with(Credentials {
             account,
@@ -40,6 +45,7 @@ pub fn router(account: AccountConfig, db: DatabaseConnection, storage: Storage) 
         })
         .with(db)
         .with(storage)
+        .with(updates)
         .layer(LayerFn::new(None::<&str>, turn_errors_into_json))
         .build()
 }
@@ -157,11 +163,31 @@ async fn require_credentials(cx: &Cx, body: Body, next: Next<'_>) -> Result<Resp
 
 /// An error answer: `{ "error": message }`, with `status`.
 pub(crate) fn error_response(cx: &Cx, status: StatusCode, message: &str) -> Result<Response> {
+    error_body(cx, status, message, None)
+}
+
+/// A `422` for the request field `field`, which makes no sense:
+/// `{ "error": message, "field": field }`.
+pub(crate) fn invalid(cx: &Cx, field: &str, message: &str) -> Result<Response> {
+    error_body(cx, StatusCode::UNPROCESSABLE_ENTITY, message, Some(field))
+}
+
+fn error_body(cx: &Cx, status: StatusCode, message: &str, field: Option<&str>) -> Result<Response> {
     #[derive(Serialize)]
     struct ApiError<'a> {
         error: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        field: Option<&'a str>,
     }
-    (status, HeaderMap::new(), Json(ApiError { error: message })).into_response(cx)
+    (
+        status,
+        HeaderMap::new(),
+        Json(ApiError {
+            error: message,
+            field,
+        }),
+    )
+        .into_response(cx)
 }
 
 /// The username and password in a Basic auth header value
