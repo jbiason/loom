@@ -68,6 +68,18 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
                     hx-post=(save)
                     hx-swap="none"
                     hx-params="not file"
+                    // Saved: the card changes through the event stream, so the
+                    // panel just closes. A page without a stream ("On this
+                    // day") reloads instead.
+                    hx-on:htmx:after-request="
+                        if (event.detail.elt === this && event.detail.successful) {
+                            if (document.querySelector('[sse-connect]')) {
+                                document.getElementById('edit-entry').hidePopover();
+                            } else {
+                                location.reload();
+                            }
+                        }
+                    "
                     // Ctrl+Enter (Cmd+Enter on a Mac) sends the form, like the
                     // button: the browser's checks still run.
                     hx-on:keydown="
@@ -136,7 +148,22 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
                 // returns to the panel.
                 <div id="confirm-delete" class="confirm" popover="">
                     <p>"Delete this knot? This can't be undone."</p>
-                    <form hx-post=(delete) hx-swap="none">
+                    <form
+                        hx-post=(delete)
+                        hx-swap="none"
+                        // Deleted: the card is removed through the event
+                        // stream, so the panel just closes. A page without a stream ("On this
+                        // day") reloads instead.
+                        hx-on:htmx:after-request="
+                            if (event.detail.elt === this && event.detail.successful) {
+                                if (document.querySelector('[sse-connect]')) {
+                                    document.getElementById('edit-entry').hidePopover();
+                                } else {
+                                    location.reload();
+                                }
+                            }
+                        "
+                    >
                         <div class="panel-actions even">
                             <button type="submit" class="danger">
                                 "Yes, delete this knot"

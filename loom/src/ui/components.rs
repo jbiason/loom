@@ -97,6 +97,16 @@ pub async fn thread_entries_removal(cx: &Cx, id: i32) -> Result<impl View> {
     })
 }
 
+/// The removal of an entry's card, marked for an out-of-band swap: for an
+/// entry deleted, or moved out of the thread a page shows.
+#[component]
+pub async fn entry_removal(cx: &Cx, id: i32) -> Result<impl View> {
+    let target = format!("delete:#entry-{id}");
+    Ok(view! {
+        <div hx-swap-oob=(target)></div>
+    })
+}
+
 /// A card's thread label: the thread's name, on its color. `data-thread`
 /// holds the thread's id, so all of a thread's labels can be found at once.
 ///
@@ -134,9 +144,10 @@ pub async fn thread_label(
 /// each month, by day, newest first, or a message inviting to write the first
 /// one when there are none.
 ///
-/// Also listens for new entries (see `events`): a `new-entry` event brings
-/// an entry wrapped in its day and month, and `placeEntry` (in
-/// `static_files/vendor/loom.js`) moves it where it belongs.
+/// Also listens for new and changed entries (see `events`): a `new-entry`
+/// or `entry-changed` event brings an entry wrapped in its day and month,
+/// and `placeEntry` (in `static_files/vendor/loom.js`) moves it where it
+/// belongs, replacing its old card if it has one.
 #[component]
 pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
     let entries = match db::entry::list(database(cx), thread).await {
@@ -198,11 +209,13 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
             hx-ext="sse"
             sse-connect=(events)
         >
-            // Receives `new-entry` events, adding each at the end; once htmx
-            // has set them up, `placeEntry` moves them into the timeline.
+            // Receives `new-entry` and `entry-changed` events, adding each
+            // at the end; once htmx has set them up, `placeEntry` moves them
+            // into the timeline. A change can also be only the removal of
+            // a card, which htmx applies itself.
             <div
                 hidden=""
-                sse-swap="new-entry"
+                sse-swap="new-entry,entry-changed"
                 hx-swap="beforeend"
                 hx-on:htmx:after-settle="placeEntry(this)"
             ></div>
@@ -210,14 +223,16 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
             // events. Their content is marked for out-of-band swaps, which
             // htmx applies to the thread selects, labels and cards; nothing
             // goes into these elements themselves.
+            // Receives `entry-deleted` events: the removal of a card.
+            <div hidden="" sse-swap="entry-deleted" hx-swap="none"></div>
             <div hidden="" sse-swap="thread-added" hx-swap="none"></div>
             <div hidden="" sse-swap="thread-changed" hx-swap="none"></div>
             <div hidden="" sse-swap="thread-deleted" hx-swap="none"></div>
             // Hidden by CSS as soon as an entry is added (from this tab or
-            // another), so it needs no event of its own. Deleting the last
-            // entry reloads the page, which brings it back. Only rendered
-            // when the page loads without entries: cards removed by events
-            // don't bring it back until a reload.
+            // another), so it needs no event of its own. Only rendered when
+            // the page loads without entries: deleting the last entry, or
+            // other cards removed by events, don't bring it back until a
+            // reload.
             // Showing only one thread, it's that thread that's empty (and
             // "New knot" starts with it chosen).
             if months.is_empty() && thread.is_some() {

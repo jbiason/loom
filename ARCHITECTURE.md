@@ -179,8 +179,9 @@ they are printed as they are.
   needed to keep labels and selects in step.
 - **Errors become messages.** When an htmx request fails, the error is shown
   as a message next to the element that sent it. Changes that alter much of
-  the page (editing or deleting an entry, deleting a thread) reload it
-  instead.
+  the page (deleting a thread) reload it instead. Saving or deleting an
+  entry just closes the editor, since its card changes through the event
+  stream, except on "On this day", which has no stream and reloads.
 - **The timeline is grouped by month, then by day.** Each month has a header
   (its format is the `month_format` setting); days have none. Instead, each
   card has a column on the left with its day of the month and weekday, in
@@ -220,11 +221,13 @@ after a reload. The events are:
 | Event            | Carries                                                           | Effect on the page                                                                                  |
 | ---------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `new-entry`      | an entry's card, inside its day and month; its id is the event id | placed where it belongs in the timeline (see below)                                                 |
+| `entry-changed`  | the same, for an edited entry; no id                              | the old card is removed and the new one placed again, like a new entry                              |
+| `entry-deleted`  | the card's removal                                                | removes the card                                                                                    |
 | `thread-added`   | the thread's option                                               | added at the end of every thread select                                                             |
 | `thread-changed` | the thread's label and name                                       | replaces every label of the thread, and the text of its options                                     |
 | `thread-deleted` | removals, and maybe another label                                 | removes its options; replaces its labels with the thread its entries moved to, or removes its cards |
 
-The thread events' content is marked for out-of-band swaps (see
+The removals and the thread events' content are marked for out-of-band swaps (see
 [Web interface](#web-interface)), and every tab gets them, including the one
 that made the change. Some details:
 
@@ -232,15 +235,20 @@ that made the change. Some details:
   the threads panel's "move the entries to", and the thread filter. A renamed option stays the same
   element, so a select keeps its choice. A new option is sent inside a
   `<datalist>`, since inside a `<select>` it would arrive selected.
-- **Removed cards** are found by their thread's label. Days and months left
-  without cards are hidden by CSS.
+- **Removed cards** are found by their id (`entry-42`), or, when a thread
+  is deleted, by their thread's label. Days and months left without cards
+  are hidden by CSS. Deleting the last entry leaves the timeline blank: the
+  empty tapestry's message only comes back after a reload.
+- **An edited entry is placed again,** since its date may have changed:
+  `placeEntry` removes the card with the same id before placing the new
+  one, so an edit and a new entry go through the same path.
 
 The event ids are entry ids. The page opens the stream after the highest id
 it shows (not the newest date: an entry may be dated before others saved
 earlier, as imported ones will be). When the stream reconnects, the browser
-sends the last id it got, and Loom sends the entries it missed. The thread
-events have no id, so a thread change made while a tab is disconnected only
-shows after a reload.
+sends the last id it got, and Loom sends the entries it missed. Edits,
+deletions and the thread events have no id, so those made while a tab is
+disconnected only show after a reload.
 
 **New entries are placed by the page.** An entry isn't always the newest:
 a photo can date it earlier (see [Attachments](#attachments)), and
@@ -269,9 +277,10 @@ need to know what each page shows: the page has the answer at hand.
 
 A page showing only one thread opens the stream with that thread
 (`/events?thread=3`), and Loom skips the other threads' entries, both the
-missed and the new ones; thread events go through as usual. Some changes
-only show on a filtered page after a reload: an entry edited into another
-thread keeps its card, entries moved into the shown thread by deleting
+missed and the new ones; thread events go through as usual. An entry
+edited into another thread is sent as its card's removal instead, and one
+edited into the shown thread arrives as a card. Some changes only show on
+a filtered page after a reload: entries moved into the shown thread by deleting
 another one don't appear, and if the shown thread itself is deleted, the
 filter falls back to "All threads" while the cards stay.
 

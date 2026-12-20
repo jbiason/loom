@@ -8,6 +8,13 @@
 //! place too. A page showing only one thread asks for its entries only
 //! (`thread` in the query); the others are skipped.
 //!
+//! An edited entry is sent the same way as an `entry-changed` event, and the
+//! page replaces its card, moving it if its date changed; one moved out of
+//! the thread a page shows is sent as the removal of its card. A deleted
+//! entry is sent as an `entry-deleted` event, removing its card. Neither has
+//! an event id, so a change made while a browser is disconnected shows on
+//! the next reload.
+//!
 //! A new thread is sent as a `thread-added` event, carrying its option marked
 //! for an out-of-band swap, so htmx adds it to every thread select.
 //!
@@ -39,8 +46,8 @@ use topcoat::{
 
 use super::{
     components::{
-        day, entry, month, thread_entries_removal, thread_label, thread_option, thread_option_name,
-        thread_option_removal,
+        day, entry, entry_removal, month, thread_entries_removal, thread_label, thread_option,
+        thread_option_name, thread_option_removal,
     },
     database,
     dates::DateFormatter,
@@ -60,6 +67,15 @@ pub enum Update {
         db::thread::Model,
         Vec<db::attachment::WithFile>,
     ),
+    /// An entry was edited; it holds the entry as saved, its thread and
+    /// attachments.
+    EntryChanged(
+        db::entry::Model,
+        db::thread::Model,
+        Vec<db::attachment::WithFile>,
+    ),
+    /// The entry with this id was deleted.
+    EntryDeleted(i32),
     /// A thread was added.
     ThreadAdded(db::thread::Model),
     /// A thread was renamed or recolored; it holds the thread as saved.
@@ -138,6 +154,20 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
                         return;
                     }
                 }
+                Ok(Update::EntryChanged(entry, thread, attachments)) => {
+                    if progress
+                        .send_changed(&cx, &sender, entry, thread, attachments)
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                Ok(Update::EntryDeleted(id)) => {
+                    if send_deleted_entry(&cx, &sender, id).await.is_err() {
+                        return;
+                    }
+                }
                 Ok(Update::ThreadAdded(thread)) => {
                     if send_new_thread(&cx, &sender, &thread).await.is_err() {
                         return;
@@ -165,6 +195,20 @@ pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Even
     });
 
     Ok(Sse::new(ReceiverStream::new(receiver)).keep_alive(KeepAlive::new()))
+}
+
+/// Sends a deleted entry as an `entry-deleted` event: the removal of its
+/// card. Fails when the browser is gone.
+async fn send_deleted_entry(
+    cx: &Cx,
+    sender: &mpsc::Sender<Result<Event>>,
+    id: i32,
+) -> std::result::Result<(), ()> {
+    let html = render(cx, view! { entry_removal(id: id) }).await;
+    sender
+        .send(html.map(|html| Event::new().event("entry-deleted").data(html)))
+        .await
+        .map_err(|_| ())
 }
 
 /// Sends a new thread as a `thread-added` event, with its option marked for
@@ -256,43 +300,83 @@ impl Progress {
         {
             return Ok(());
         }
-        let dates = context::<DateFormatter>(cx);
-        let day = dates.local_day(&entry.date);
-        let name = dates.month(day);
-        // Taken out first: a method call inside `view!` would move `entry`
-        // into it.
-        let location = entry.location();
-        let html = render(
-            cx,
-            view! {
-                month(
-                    day: day,
-                    name: &name,
-                    day(
-                        day: day,
-                        entry(
-                            id: entry.id,
-                            content: &entry.content,
-                            date: &entry.date,
-                            thread: &thread,
-                            location: location,
-                            attachments: &attachments,
-                        )
-                    )
-                )
-            },
-        )
-        .await;
-        sender
-            .send(html.map(|html| {
-                Event::new()
-                    .event("new-entry")
-                    .id(entry.id.to_string())
-                    .data(html)
-            }))
-            .await
-            .map_err(|_| ())?;
-        self.last_id = Some(entry.id);
+        let id = entry.id;
+        send_entry(cx, sender, "new-entry", entry, thread, attachments).await?;
+        self.last_id = Some(id);
         Ok(())
     }
+
+    /// Sends an edited `entry` (in `thread`, with `attachments`) as an
+    /// `entry-changed` event, inside its day and its month, for the page to
+    /// replace its card and place it again; or, if it's now in a thread the
+    /// page doesn't show, the removal of its card. No event id: ids mark the
+    /// last new entry sent, for resuming. Fails when the browser is gone.
+    async fn send_changed(
+        &self,
+        cx: &Cx,
+        sender: &mpsc::Sender<Result<Event>>,
+        entry: db::entry::Model,
+        thread: db::thread::Model,
+        attachments: Vec<db::attachment::WithFile>,
+    ) -> std::result::Result<(), ()> {
+        if self.thread.is_some_and(|shown| entry.thread_id != shown) {
+            let html = render(cx, view! { entry_removal(id: entry.id) }).await;
+            return sender
+                .send(html.map(|html| Event::new().event("entry-changed").data(html)))
+                .await
+                .map_err(|_| ());
+        }
+        send_entry(cx, sender, "entry-changed", entry, thread, attachments).await
+    }
+}
+
+/// Sends `entry` (in `thread`, with `attachments`) as an `event` event,
+/// inside its day and its month, for the page to place; a new entry has its
+/// id as the event id. Fails when the browser is gone.
+async fn send_entry(
+    cx: &Cx,
+    sender: &mpsc::Sender<Result<Event>>,
+    event: &'static str,
+    entry: db::entry::Model,
+    thread: db::thread::Model,
+    attachments: Vec<db::attachment::WithFile>,
+) -> std::result::Result<(), ()> {
+    let dates = context::<DateFormatter>(cx);
+    let day = dates.local_day(&entry.date);
+    let name = dates.month(day);
+    // Taken out first: a method call inside `view!` would move `entry`
+    // into it.
+    let location = entry.location();
+    let html = render(
+        cx,
+        view! {
+            month(
+                day: day,
+                name: &name,
+                day(
+                    day: day,
+                    entry(
+                        id: entry.id,
+                        content: &entry.content,
+                        date: &entry.date,
+                        thread: &thread,
+                        location: location,
+                        attachments: &attachments,
+                    )
+                )
+            )
+        },
+    )
+    .await;
+    sender
+        .send(html.map(|html| {
+            let message = Event::new().event(event).data(html);
+            if event == "new-entry" {
+                message.id(entry.id.to_string())
+            } else {
+                message
+            }
+        }))
+        .await
+        .map_err(|_| ())
 }

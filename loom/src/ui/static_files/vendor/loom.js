@@ -3,7 +3,7 @@
  */
 
 /**
- * Places the new entries waiting in `holder`, where the event stream adds
+ * Places the new or changed entries waiting in `holder`, where the event stream adds
  * each one wrapped in its day and its month (see `events`), where they
  * belong in the timeline, newest first. Entries arriving close together can
  * all be waiting by the time this runs (htmx calls it after a short delay),
@@ -38,6 +38,9 @@ function placeEntry(holder) {
 function placeOne(month) {
   const day = month.querySelector(".day");
   const card = day.querySelector(".entry");
+  // A changed entry: its old card goes, wherever it was. A day or month
+  // left empty is hidden by CSS.
+  document.getElementById(card.id)?.remove();
 
   const pageDay = document.getElementById(day.id);
   if (pageDay) {

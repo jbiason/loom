@@ -163,7 +163,7 @@ pub async fn add(
 }
 
 /// Changes an entry's content, thread, date, location (none removes it) and
-/// attachments, and returns it as saved, with its thread.
+/// attachments, and returns it as saved, with its thread and attachments.
 ///
 /// `attachments` is the full list: its own attachments missing from it are
 /// deleted (their files are deleted from disk later, once nothing uses
@@ -179,7 +179,7 @@ pub async fn update(
     date: DateTimeUtc,
     location: Option<Location>,
     attachments: &[i32],
-) -> Result<(Model, thread::Model), Error> {
+) -> Result<(Model, thread::Model, Vec<attachment::WithFile>), Error> {
     if content.trim().is_empty() {
         return Err(Error::EmptyEntry);
     }
@@ -229,9 +229,16 @@ pub async fn update(
     if attached != attachments.len() as u64 {
         return Err(Error::AttachmentNotFound);
     }
+    let attachments = attachment::Entity::find()
+        .find_both_related(file::Entity)
+        .filter(attachment::Column::EntryId.eq(id))
+        .order_by_asc(attachment::Column::Id)
+        .all(&txn)
+        .await
+        .map_err(Error::SaveEntry)?;
 
     txn.commit().await.map_err(Error::SaveEntry)?;
-    Ok((entry, thread))
+    Ok((entry, thread, attachments))
 }
 
 /// Deletes an entry; one that doesn't exist is rejected with

@@ -8,18 +8,23 @@ use topcoat::{
     Error, Result,
     context::{Cx, context},
     router::{
-        HeaderName, HeaderValue, StatusCode,
+        StatusCode,
         content::Form,
         error::{bad_request, internal_server_error, not_found},
         module_param,
-        response::{IntoResponse, Response, response_headers},
+        response::{IntoResponse, Response},
         route,
     },
 };
 
 use crate::{
     db,
-    ui::{attachments::attachment_ids, database, dates::DateFormatter},
+    ui::{
+        attachments::attachment_ids,
+        database,
+        dates::DateFormatter,
+        events::{Update, Updates},
+    },
 };
 
 module_param!(pub entry_id: i32 else bad_request);
@@ -81,7 +86,7 @@ pub(in crate::ui) async fn update_entry(
         None => None,
     };
 
-    match db::entry::update(
+    let saved = match db::entry::update(
         database(cx),
         id,
         content,
@@ -92,7 +97,7 @@ pub(in crate::ui) async fn update_entry(
     )
     .await
     {
-        Ok(_) => {}
+        Ok(saved) => saved,
         Err(db::Error::EntryNotFound) => return Err(not_found().into()),
         Err(
             error @ (db::Error::EmptyEntry
@@ -106,11 +111,13 @@ pub(in crate::ui) async fn update_entry(
             tracing::error!(?error, "Failed to save the entry");
             return Err(internal_server_error(Error::msg("failed to save the entry")).into());
         }
-    }
+    };
+    // The card changes through the event stream, in every tab; fails only
+    // when no stream is open, which is fine.
+    let (entry, thread, attachments) = saved;
+    let _ = context::<Updates>(cx)
+        .0
+        .send(Update::EntryChanged(entry, thread, attachments));
 
-    response_headers(cx).append(
-        HeaderName::from_static("hx-refresh"),
-        HeaderValue::from_static("true"),
-    );
     StatusCode::NO_CONTENT.into_response(cx)
 }

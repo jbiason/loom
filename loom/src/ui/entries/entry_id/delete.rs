@@ -2,21 +2,26 @@
 
 use topcoat::{
     Error, Result,
-    context::Cx,
+    context::{Cx, context},
     router::{
-        HeaderName, HeaderValue, StatusCode,
+        StatusCode,
         error::{internal_server_error, not_found},
-        response::{IntoResponse, Response, response_headers},
+        response::{IntoResponse, Response},
         route,
     },
 };
 
 use super::entry_id;
-use crate::{db, ui::database};
+use crate::{
+    db,
+    ui::{
+        database,
+        events::{Update, Updates},
+    },
+};
 
-/// Deletes the entry, from the edit panel's confirmation popover. It
-/// disappears from the timeline, so the page is reloaded (`HX-Refresh`), like
-/// after saving.
+/// Deletes the entry, from the edit panel's confirmation popover. Its card
+/// is removed through the event stream, in every tab.
 #[route(POST)]
 pub(in crate::ui) async fn delete_entry(cx: &Cx) -> Result<Response> {
     let id = *entry_id(cx)?;
@@ -29,9 +34,8 @@ pub(in crate::ui) async fn delete_entry(cx: &Cx) -> Result<Response> {
         }
     }
 
-    response_headers(cx).append(
-        HeaderName::from_static("hx-refresh"),
-        HeaderValue::from_static("true"),
-    );
+    // Fails only when no event stream is open, which is fine.
+    let _ = context::<Updates>(cx).0.send(Update::EntryDeleted(id));
+
     StatusCode::NO_CONTENT.into_response(cx)
 }
