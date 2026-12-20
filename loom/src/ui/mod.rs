@@ -464,7 +464,7 @@ async fn journal(
                     "
                 >
                     entry_thread_select(threads: &threads, selected: shown)
-                    <textarea name="content" required="" autofocus=""></textarea>
+                    <textarea name="content" autofocus=""></textarea>
                     <small>"Markdown enabled."</small>
                     attachments_field(attachments: &[], ask_photo: true)
                     // A photo's time and place, when its question is

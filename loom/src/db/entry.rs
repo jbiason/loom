@@ -132,8 +132,8 @@ pub type Saved = (Model, thread::Model, Vec<attachment::WithFile>);
 /// none), at `location` (if any), with the uploaded attachments
 /// `attachments`, and returns it as saved, with its thread and attachments.
 ///
-/// Content that is empty or only whitespace is rejected with
-/// `Error::EmptyEntry`, a thread that doesn't exist with
+/// An entry with neither content (or only whitespace) nor attachments is
+/// rejected with `Error::EmptyEntry`, a thread that doesn't exist with
 /// `Error::ThreadNotFound`, and an attachment that doesn't exist or is
 /// already attached to an entry with `Error::AttachmentNotFound`; nothing is
 /// saved then. Otherwise the content is stored as given.
@@ -274,7 +274,8 @@ async fn insert(
         location,
         attachments,
     } = fields;
-    if content.trim().is_empty() {
+    // A knot needs something: text, or at least a bead.
+    if content.trim().is_empty() && attachments.is_empty() {
         return Err(Error::EmptyEntry);
     }
     let Some(thread) = thread::get(txn, thread_id).await? else {
@@ -314,7 +315,8 @@ async fn change(
         location,
         attachments,
     } = fields;
-    if content.trim().is_empty() {
+    // A knot needs something: text, or at least a bead.
+    if content.trim().is_empty() && attachments.is_empty() {
         return Err(Error::EmptyEntry);
     }
     let Some(thread) = thread::get(txn, thread_id).await? else {

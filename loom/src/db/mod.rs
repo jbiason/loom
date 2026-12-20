@@ -27,7 +27,7 @@ pub enum Error {
     SaveEntry(#[source] DbErr),
     #[error("failed to load the entries")]
     LoadEntries(#[source] DbErr),
-    #[error("can't tie this knot (empty texts aren't supported)")]
+    #[error("can't tie an empty knot (add some text or a bead)")]
     EmptyEntry,
     #[error(
         "the location isn't on the map (the latitude goes from -90 to 90, the longitude from -180 to 180)"

@@ -119,7 +119,13 @@ pub(super) async fn put_entry(cx: &Cx, Json(body): Json<EntryBody>) -> Result<Re
     .await;
     let ((entry, thread, attachments), created) = match saved {
         Ok(saved) => saved,
-        Err(db::Error::EmptyEntry) => return invalid(cx, "content", "the content is empty"),
+        Err(db::Error::EmptyEntry) => {
+            return invalid(
+                cx,
+                "content",
+                "the content is empty, and there are no attachments",
+            );
+        }
         Err(db::Error::AttachmentNotFound) => {
             return invalid(
                 cx,

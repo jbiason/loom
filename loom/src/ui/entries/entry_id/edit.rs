@@ -100,7 +100,7 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
                             }
                         }
                     </select>
-                    <textarea name="content" required="">(&entry.content)</textarea>
+                    <textarea name="content">(&entry.content)</textarea>
                     <small>"Markdown enabled."</small>
                     attachments_field(attachments: &attachments, ask_photo: false)
                     <input
