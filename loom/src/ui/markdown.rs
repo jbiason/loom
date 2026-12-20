@@ -15,8 +15,14 @@
 //! - A link inside another one (an image inside a link) is left as text, since
 //!   browsers don't nest links.
 //!
+//! Bare web addresses in the text (`https://example.com`, as other journals
+//! write them) become links too, which CommonMark only does for addresses
+//! in angle brackets (see `bare_links`).
+//!
 //! It also wraps each table in a `<div class="table-scroll">`, so a wide
 //! table scrolls sideways inside its card instead of widening the page.
+
+use std::ops::Range;
 
 use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
 
@@ -31,9 +37,31 @@ pub(super) fn to_html(text: &str) -> String {
     // For each link (or image) open, whether it was kept: its end is kept
     // or dropped to match.
     let mut links: Vec<bool> = Vec::new();
+    let mut in_code_block = false;
+    // Text waiting to be searched for bare addresses: the parser can cut a
+    // run of text in pieces (around an escape, like `\.`), so they're
+    // joined first, and searched when anything else comes.
+    let mut pending = String::new();
     let mut events = Vec::new();
     for event in Parser::new_ext(text, options) {
+        if let Event::Text(text) = &event
+            && !in_code_block
+            && links.is_empty()
+        {
+            pending.push_str(text);
+            continue;
+        }
+        push_text(&mut events, &mut pending);
         match event {
+            Event::Start(Tag::CodeBlock(kind)) => {
+                in_code_block = true;
+                events.push(Event::Start(Tag::CodeBlock(kind)));
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                in_code_block = false;
+                events.push(Event::End(TagEnd::CodeBlock));
+            }
+
             // A block of raw HTML is shown as a paragraph of text.
             Event::Start(Tag::HtmlBlock) => events.push(Event::Start(Tag::Paragraph)),
             Event::End(TagEnd::HtmlBlock) => events.push(Event::End(TagEnd::Paragraph)),
@@ -78,10 +106,84 @@ pub(super) fn to_html(text: &str) -> String {
             event => events.push(event),
         }
     }
+    push_text(&mut events, &mut pending);
 
     let mut output = String::with_capacity(text.len() * 3 / 2);
     html::push_html(&mut output, events.into_iter());
     output
+}
+
+/// Adds the text in `pending` to `events`, with its bare addresses as links
+/// (see `bare_links`), and empties it.
+fn push_text(events: &mut Vec<Event<'_>>, pending: &mut String) {
+    if pending.is_empty() {
+        return;
+    }
+    let text = std::mem::take(pending);
+    let mut from = 0;
+    for link in bare_links(&text) {
+        if link.start > from {
+            events.push(Event::Text(CowStr::from(text[from..link.start].to_owned())));
+        }
+        let url = CowStr::from(text[link.clone()].to_owned());
+        events.push(Event::Start(Tag::Link {
+            link_type: LinkType::Inline,
+            dest_url: url.clone(),
+            title: CowStr::Borrowed(""),
+            id: CowStr::Borrowed(""),
+        }));
+        events.push(Event::Text(url));
+        events.push(Event::End(TagEnd::Link));
+        from = link.end;
+    }
+    if from < text.len() {
+        events.push(Event::Text(CowStr::from(text[from..].to_owned())));
+    }
+}
+
+/// Where the bare web addresses are in `text`: from `http://` or `https://`
+/// (in any case, and not in the middle of a word) to the first space or
+/// `<`, like GitHub finds them. Punctuation at the end is left out, as
+/// it's usually the sentence's (`see https://example.com.`), and so is a
+/// closing parenthesis the address didn't open (`(https://example.com)`),
+/// while `https://example.com/a_(b)` keeps its own.
+fn bare_links(text: &str) -> Vec<Range<usize>> {
+    // ASCII lowercase keeps every byte where it was.
+    let lower = text.to_ascii_lowercase();
+    let mut links = Vec::new();
+    let mut from = 0;
+    while let Some(found) = lower[from..].find("http") {
+        let start = from + found;
+        let scheme = ["http://", "https://"]
+            .into_iter()
+            .find(|scheme| lower[start..].starts_with(scheme));
+        let in_word = text[..start]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_alphanumeric);
+        let Some(scheme) = scheme.filter(|_| !in_word) else {
+            from = start + "http".len();
+            continue;
+        };
+
+        let mut end = text[start..]
+            .find(|c: char| c.is_whitespace() || c == '<')
+            .map_or(text.len(), |length| start + length);
+        loop {
+            let link = &text[start..end];
+            match link.chars().next_back() {
+                Some(c) if "?!.,:;*_~'\"".contains(c) => end -= c.len_utf8(),
+                Some(')') if link.matches('(').count() < link.matches(')').count() => end -= 1,
+                _ => break,
+            }
+        }
+        // Nothing after the scheme isn't an address.
+        if end > start + scheme.len() {
+            links.push(start..end);
+        }
+        from = end.max(start + scheme.len());
+    }
+    links
 }
 
 /// Whether a link may point to this address.
@@ -183,6 +285,77 @@ mod tests {
             html.contains("<input disabled=\"\" type=\"checkbox\" checked=\"\"/>"),
             "{html}"
         );
+    }
+
+    #[test]
+    fn bare_links_become_links() {
+        assert_eq!(
+            to_html("Demo video: http://www.youtube.com/watch?v=9znOFW6Bvg4"),
+            "<p>Demo video: <a href=\"http://www.youtube.com/watch?v=9znOFW6Bvg4\">\
+             http://www.youtube.com/watch?v=9znOFW6Bvg4</a></p>\n"
+        );
+        assert_eq!(
+            to_html("See HTTPS://Example.com/a, then go."),
+            "<p>See <a href=\"HTTPS://Example.com/a\">HTTPS://Example.com/a</a>, then go.</p>\n"
+        );
+        // Two in a row, on separate lines.
+        let html = to_html("https://a.example\nhttps://b.example");
+        assert_eq!(html.matches("<a ").count(), 2, "{html}");
+    }
+
+    #[test]
+    fn bare_links_end_like_sentences() {
+        for (markdown, link) in [
+            ("Go to https://example.com.", "https://example.com"),
+            (
+                "Really? https://example.com/?q=1!",
+                "https://example.com/?q=1",
+            ),
+            ("(see https://example.com)", "https://example.com"),
+            (
+                "https://en.wikipedia.org/wiki/Loom_(weaving) is nice",
+                "https://en.wikipedia.org/wiki/Loom_(weaving)",
+            ),
+            ("\"https://example.com\"", "https://example.com"),
+            ("https://example.com<br>", "https://example.com"),
+        ] {
+            let html = to_html(markdown);
+            assert!(
+                html.contains(&format!("<a href=\"{link}\">{link}</a>")),
+                "{markdown}: {html}"
+            );
+        }
+    }
+
+    #[test]
+    fn bare_links_cut_by_escapes() {
+        // Day One escapes dots; the parser gives the text in pieces.
+        let html = to_html("Site: https://example\\.com/a\\_b");
+        assert!(
+            html.contains("<a href=\"https://example.com/a_b\">https://example.com/a_b</a>"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn not_bare_links() {
+        for markdown in [
+            "`https://example.com`",
+            "    https://example.com",
+            "```\nhttps://example.com\n```",
+            "xhttps://example.com",
+            "https:// alone",
+            "www.example.com",
+            "httpx://example.com",
+        ] {
+            let html = to_html(markdown);
+            assert!(!html.contains("<a"), "{markdown}: {html}");
+        }
+        // Already a link: not linked again inside.
+        let html = to_html("[https://example.com](https://example.com)");
+        assert_eq!(html.matches("<a ").count(), 1, "{html}");
+        let html = to_html("<https://example.com>");
+        assert_eq!(html.matches("<a ").count(), 1, "{html}");
     }
 
     #[test]

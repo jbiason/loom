@@ -141,8 +141,9 @@ they are printed as they are.
     viewers) and the "Current" tab, logging in being required, and turning
     errors into messages.
   - `on_this_day`: the "On this day" tab.
-  - `components`: pieces shared by several pages and responses (the timeline,
-    a month, a day, an entry's card, a thread's label, an entry's location
+  - `older`: the timeline's older parts (see the timeline's bullet below).
+  - `components`: pieces shared by several pages and responses (the timeline
+    and its parts, a month, a day, an entry's card, a thread's label, an entry's location
     link, the "New entry" thread select).
   - `entries`, `threads`: the routes that edit entries and threads.
   - `attachments`: the upload route (see `upload`), serving attached files
@@ -186,8 +187,9 @@ file's name. Then, for each entry:
 A failed entry doesn't stop the import: the failures are listed at the end,
 and the spool exits with `2`. Running it again replaces the entries instead
 of adding them twice. A journal of about 16,000 entries took 19 minutes
-with debug builds; with tabs open, they would get every new card, so it's
-better to import with them closed.
+with debug builds. Open tabs get every entry as an event (placing only
+those in the months they have loaded), so it's better to import with them
+closed.
 
 ## Decisions
 
@@ -249,7 +251,18 @@ better to import with them closed.
   the first (newest) card of each day, so a new entry arriving live on top
   of its day takes the day over from the card below, without the server
   changing that card.
-- **The journal has tabs, each its own page:** "Current" (`/`, the whole
+- **The timeline loads in parts, whole months at a time.** A whole journal
+  in one page is too much (an imported Day One journal of 16,000 entries
+  made 20 MB of HTML), so the page starts with the newest months, enough to
+  hold at least 50 entries: from the start (in the configured timezone) of
+  the month of the 50th newest entry. At its end, a "Load older knots"
+  button asks for the next part (`/older?before=...`, the start of the
+  oldest month shown, plus the shown thread), which replaces it, ending
+  with another button while older entries remain. htmx clicks it as soon as
+  it scrolls into view (`revealed`); it stays a button for when that
+  doesn't happen. A month is never split between parts, so a part is just
+  added at the end, with nothing to merge.
+- **The journal has tabs, each its own page:** "Current" (`/`, the
   timeline) and "On this day" (`/on-this-day`). Switching is a plain link,
   so a tab can be reloaded or bookmarked. Both pages share the same panels
   and viewers, so cards work the same on either.
@@ -304,8 +317,9 @@ that made the change. Some details:
   one, so an edit and a new entry go through the same path.
 
 The event ids are entry ids. The page opens the stream after the highest id
-it shows (not the newest date: an entry may be dated before others saved
-earlier, as imported ones will be). When the stream reconnects, the browser
+of all entries (not the newest date: an entry may be dated before others
+saved earlier, as imported ones are; and not the highest shown, since that
+one may be in a part not loaded yet). When the stream reconnects, the browser
 sends the last id it got, and Loom sends the entries it missed. Edits,
 deletions and the thread events have no id, so those made while a tab is
 disconnected only show after a reload.
@@ -322,7 +336,12 @@ way, its card inside its day inside its month, and `placeEntry` in
 - If the entry's day is on the page, the card goes before the first card in
   it with an earlier or the same time; else, if its month is, the day goes
   before the first earlier day; else, the month goes before the first
-  earlier month. Each falls back to the end.
+  earlier month. Each falls back to the end (for a month, before the
+  button loading older months).
+- While older months remain to load, an entry dated before the oldest
+  month loaded isn't placed: it comes with its month when that loads
+  (placing it now would show it twice then). An edited entry moved there
+  only loses its old card.
 - Everything compares as text: ISO dates in the ids, and the cards' times
   (`<time datetime>`), always in UTC and in the same format.
 - Entries saved at the same time are listed by id, newest first, both by
@@ -393,6 +412,14 @@ during a big import misses some, and shows them after a reload.
   an entry is shown as text, links only keep `http:`, `https:` and `mailto:`
   addresses, and images become links. This is the only place where HTML that
   TopCoat doesn't escape enters the page.
+- **Bare web addresses become links** (`https://example.com` in the text, as
+  other journals write them, such as Day One). CommonMark only links them in
+  angle brackets and pulldown-cmark has no option for it, so `markdown`
+  finds them in the text itself: from `http://` or `https://` to the first
+  space, leaving out the sentence's punctuation after them and a closing
+  parenthesis they didn't open, like GitHub. Not in code, nor inside a
+  link. Only those two schemes: `www.` alone and bare email addresses stay
+  text.
 - **Attached files can't run as Loom.** Anything can be uploaded, including
   HTML and SVG, which can contain scripts. Every file is served with
   `Content-Security-Policy: sandbox` and `X-Content-Type-Options: nosniff`,
