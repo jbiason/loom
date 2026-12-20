@@ -15,19 +15,18 @@ a map. Files can be attached to entries; images are shown on the entry's
 card, and GPX, KML and KMZ files (recorded tracks, routes, places and areas)
 on a map.
 
-Later, entries will also come from *spinners*: small separate programs that
-pull your content from other places and push it into Loom through an API.
-Two other kinds of programs are planned, also named after weaving:
+Entries can also come from other programs, through Loom's API (see
+[API](#api)), named after weaving too:
 
 - *Spools*: importers that load an existing archive into Loom once (like
   another journal app's export), instead of running all the time. A spool
   holds a lot of thread at once, while a spinner makes it a little at a
-  time.
-- *Gallery*: an API for other services to show Loom's content, the opposite
-  direction of the spinners' API. A tapestry is made to be shown, and the
-  gallery is where others see it.
-
-Today, only the web interface exists.
+  time. The Day One spool exists (see [Spools](#spools)).
+- *Spinners* (planned): small separate programs that keep pulling your
+  content from other places and push it into Loom.
+- *Gallery* (planned): an API for other services to show Loom's content,
+  the opposite direction of the spinners' API. A tapestry is made to be
+  shown, and the gallery is where others see it.
 
 ## Vocabulary
 
@@ -48,9 +47,12 @@ messages, and this document) uses the ones on the right.
 
 The repository is a Cargo workspace:
 
-- `loom`: the main binary, which serves the web interface.
+- `loom`: the main binary, which serves the web interface and the API.
+- `spools/dayone`: the Day One spool (`spool-dayone`).
 
-The spinners will be added as their own crates in the workspace.
+The spinners will be added as their own crates too. Dependencies that
+several crates use (`clap`, `serde`, `tracing`, `tracing-subscriber`) are
+declared once, in the workspace's `Cargo.toml`.
 
 ## The `loom` binary
 
@@ -70,9 +72,12 @@ The spinners will be added as their own crates in the workspace.
 6. Connects to the database and applies any pending migrations (`db`).
 7. Removes attachments and files nothing uses anymore (`cleanup`, see
    [Attachments](#attachments)).
-8. Serves the web interface (`ui`) on the server address.
+8. Serves the web interface (`ui`) on the server address, and the API
+   (`api`) on the API address, together: if either fails, Loom stops. Both
+   share the database, the storage and the live updates' channel
+   (`updates`), so a change made through the API shows in open tabs.
 
-On Ctrl+C, open requests get 2 seconds to finish. The live update streams
+On Ctrl+C, open requests on both get 2 seconds to finish. The live update streams
 never finish on their own, so they are cut then; browsers reconnect them when
 Loom is back.
 
@@ -86,7 +91,7 @@ colours). The level is "info" unless `RUST_LOG` says otherwise, e.g.
   request (which then answers with an error page).
 - `warn`: a failure Loom carries on after, such as the sweep not removing a
   file from disk.
-- `info`: the address Loom listens on and the sweep's summary.
+- `info`: the addresses Loom listens on and the sweep's summary.
 
 The error and the values involved (paths, hashes) go in fields, not in the
 message. sqlx logs every query at "info" (SeaORM's choice), so the default
@@ -98,6 +103,13 @@ they are printed as they are.
 
 ### Code map
 
+- `api`: the API, through TopCoat, on its own router and listener (see
+  [API](#api)). Its module tree follows the URLs, like `ui`'s:
+  `api/v1/entries/source/external_id.rs` serves
+  `/v1/entries/{source}/{external_id}`.
+  - `mod.rs`: the router, logging in (HTTP Basic), and turning errors into
+    JSON.
+  - `v1`: the first version: `health`, `attachments` and `entries`.
 - `cleanup`: the sweep that removes unused attachments and files.
 - `cli`: command line options.
 - `config`: the configuration file: the account (username and password hash,
@@ -105,8 +117,11 @@ they are printed as they are.
 - `db`: the database, through SeaORM. One module per table, holding its model
   and the operations on it, plus the migrations:
   - `thread`: threads, and the rules for them (unique names ignoring case,
-    `#rrggbb` colors, never deleting the last one).
-  - `entry`: entries, and their locations (`Location`).
+    `#rrggbb` colors, never deleting the last one), finding one by name or
+    creating it (for the API), and the color new threads start with.
+  - `entry`: entries, and their locations (`Location`); adding, editing,
+    and saving the ones sent through the API (`put`), all through the same
+    steps inside a transaction.
   - `attachment`: files attached to entries, or uploaded and waiting for
     their entry to be saved.
   - `file`: the stored files, one row per file on disk.
@@ -115,6 +130,10 @@ they are printed as they are.
 - `photo`: reading where and when a photo was taken, from its EXIF data.
 - `storage`: the attached files and their thumbnails on disk.
 - `thumbnail`: making the thumbnails of images.
+- `updates`: the changes sent to the open live update streams, from the web
+  interface or the API (see [Live updates](#live-updates)).
+- `upload`: adding an uploaded file (storing it, its thumbnail, its row),
+  the same way for the web interface and the API.
 - `ui`: the web interface, through TopCoat. Its module tree follows the URLs:
   `ui/threads/thread_id/edit.rs` serves `/threads/{thread_id}/edit`.
   - `mod.rs`: the router, the page layout (with the top bar's thread filter
@@ -126,17 +145,49 @@ they are printed as they are.
     a month, a day, an entry's card, a thread's label, an entry's location
     link, the "New entry" thread select).
   - `entries`, `threads`: the routes that edit entries and threads.
-  - `attachments`: uploading and serving attached files (and the
-    thumbnails of images, and the KML inside a KMZ), and the panels'
-    attachment list.
+  - `attachments`: the upload route (see `upload`), serving attached files
+    (and the thumbnails of images, and the KML inside a KMZ), and the
+    panels' attachment list.
   - `login`, `logout`, `sessions`, `session_cookie`: logging in and sessions.
-  - `events`: the live updates (see below).
+  - `events`: the live updates' stream (see below).
   - `dates`: showing dates in the configured timezone and formats, and reading
     them back from forms.
   - `markdown`: rendering entries (see [Security](#security)).
   - `static_files`: the CSS and JavaScript files: the vendored libraries
     (Pico CSS, htmx and its SSE extension, Leaflet), and Loom's own
     `loom.css`, `loom.js` (placing new entries) and `map.js`.
+
+## Spools
+
+A spool is its own binary in the workspace, which reads an archive and
+sends it through the API. It asks for the password in the terminal (shown
+as typed, like the first run: it runs once, or seldom), and takes the API's
+address from `LOOM_API_URL`, which all spools and spinners share.
+
+### Day One (`spool-dayone`)
+
+`spool-dayone --user NAME path/to/Journal.json` imports one journal of an
+unzipped Day One JSON export: the export has one JSON file per journal, and
+the journals' files next to them (`photos/`, `videos/`, `pdfs/`, named by
+their MD5 and type). It asks which thread to import into, offering the
+file's name. Then, for each entry:
+
+1. It uploads the entry's photos, videos and PDFs, in their order in the
+   entry, with Day One's original names when it kept them (adding the
+   extension when a name has none). A missing file (exports lack a few) is
+   reported and left out.
+2. It sends the entry, as `dayone`, by its UUID: `creationDate` (already
+   in UTC), the location, and the text without its references to the files
+   (`![](dayone-moment://...)`), which became the attachments. Tags the
+   text doesn't already have as `#tag` are added as a last line
+   (`#Travels, #Movie night`), commas between them since tags can have
+   spaces. Weather, music, activity, starred and pinned are left out.
+
+A failed entry doesn't stop the import: the failures are listed at the end,
+and the spool exits with `2`. Running it again replaces the entries instead
+of adding them twice. A journal of about 16,000 entries took 19 minutes
+with debug builds; with tabs open, they would get every new card, so it's
+better to import with them closed.
 
 ## Decisions
 
@@ -152,6 +203,15 @@ they are printed as they are.
   maps one field to one column, and SQLite has no point type); in the code,
   `Model::location` gives them as a single `Location`, which can only be
   made inside the map's range (`Location::new`).
+- **An entry needs text or an attachment.** Only an entry with neither (or
+  only whitespace) is refused, so a photo can be an entry on its own.
+- **Entries sent through the API remember where they came from:** `source`
+  (the spool's or spinner's name, such as "dayone"), `external_id` (its id
+  there) and `source_url` (a link to the original), all empty for entries
+  made in Loom. A source has each id once (a unique index on both; entries
+  made in Loom don't clash, since NULLs are never equal), which is what
+  makes sending an entry again replace it. Editing in the web interface
+  keeps them.
 - **Dates are stored in UTC.** They are converted to the configured timezone
   only when shown, and that timezone decides which day an entry falls on.
 - **SQLite or PostgreSQL.** SeaORM supports both; the database URL chooses.
@@ -284,13 +344,49 @@ a filtered page after a reload: entries moved into the shown thread by deleting
 another one don't appear, and if the shown thread itself is deleted, the
 filter falls back to "All threads" while the cards stay.
 
-Inside Loom, the routes that change something send an update on a broadcast
-channel (`events::Updates`), and each open stream turns it into events.
+Inside Loom, the routes that change something, in the web interface or the
+API, send an update on a broadcast channel (`updates::Updates`, created in
+`main.rs` and given to both routers), and each open stream turns it into
+events. Only the newest few updates wait for a slow stream, so a tab open
+during a big import misses some, and shows them after a reload.
+
+### API
+
+- **Its own listener** (`--api-addr`, default `127.0.0.1:8081`), away from
+  the web interface, so it can stay on an internal address. It's a second
+  TopCoat router, rooted at the `api` module, served next to the web
+  interface's. Its paths start at `/v1`: the listener serves nothing else,
+  so there is no `/api` prefix.
+- **Spools log in with the account,** using HTTP Basic auth: a spool runs
+  once, so a token made for one run would be more work than it saves.
+  Spinners will get their own tokens. Checking the password with Argon2 is
+  slow on purpose, and a spool sends thousands of requests, so once the
+  credentials match, Loom only compares the header's SHA-256 with theirs.
+- **JSON in and out,** errors included (`{ "error": ... }`), even those
+  TopCoat itself gives, like a `413`. A field that makes no sense is a
+  `422`, naming it (`"field"`).
+- **Routes:**
+
+  | Route                                       | Does                                                                                      |
+  | ------------------------------------------- | ----------------------------------------------------------------------------------------- |
+  | `GET /v1/health`                            | Answers with Loom's version: a spool's first call, checking the address and the login     |
+  | `POST /v1/attachments?name=...`             | Stores the body as a file (its type from `Content-Type`), unattached; answers with its id |
+  | `PUT /v1/entries/{source}/{external_id}`    | Creates the entry (`201`), or replaces the one sent before with the same ids (`200`)      |
+  | `DELETE /v1/entries/{source}/{external_id}` | Deletes it                                                                                |
+
+- **An entry is known by its source and its id there,** both in the path,
+  so `DELETE` needs no body, and a token can later be checked against the
+  source. Replacing keeps Loom's id, and replaces everything else, the
+  attachments included, like the editor does.
+- **Threads are named, not numbered:** an entry gives its thread's name,
+  matched like the interface matches names (ignoring case and surrounding
+  spaces), and a missing one is created, with the color the interface
+  offers for new threads.
 
 ### Security
 
 - **Logging in is required for everything** except the login page and the
-  static files. Sessions are kept in memory, so restarting Loom logs everyone
+  static files; on the API, for every route (see [API](#api)). Sessions are kept in memory, so restarting Loom logs everyone
   out. The session cookie is `__Host-`, `Secure`, `HttpOnly` and
   `SameSite=Lax`.
 - **Entries are Markdown, rendered on the server** (`markdown`). Raw HTML in
@@ -317,7 +413,8 @@ channel (`events::Updates`), and each open stream turns it into events.
 - **Files are uploaded as soon as they're picked** in a panel, before the
   entry is saved. The answer is a row for the panel's list, holding the new
   attachment's id; saving the entry sends the ids, and Loom attaches them.
-  This is also the order the API will use: upload, then send the entry.
+  The API works the same way: upload, then send the entry. The steps of
+  adding a file are shared (`upload`).
 - **On a card,** images are shown as thumbnails (see below), and other files
   as rows with their names.
   Clicking a thumbnail shows the image in a viewer over the page (a single
