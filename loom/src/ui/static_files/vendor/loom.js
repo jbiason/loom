@@ -14,7 +14,13 @@
  * - else, if its month is, the day goes before the first earlier day in it,
  *   or at the end of the month;
  * - else, the month goes before the first earlier month, or at the end of
- *   the timeline.
+ *   the timeline (before the button loading older months, if any).
+ *
+ * The timeline loads older months as it scrolls, whole months at a time.
+ * While some are still to load, an entry dated before the oldest month
+ * loaded isn't placed: it comes with its month, when that loads (placing it
+ * now would show it twice then). A changed entry moved there just loses its
+ * old card.
  *
  * Everything compares as text: the ids hold ISO dates (`day-2026-08-02`,
  * `month-2026-08`), and the cards' times are all in UTC, in the same format
@@ -63,10 +69,14 @@ function placeOne(month) {
     return;
   }
   const timeline = document.getElementById("timeline");
-  const next = [...timeline.querySelectorAll(":scope > .month")].find(
-    (other) => other.id < month.id,
-  );
-  timeline.insertBefore(month, next ?? null);
+  const months = [...timeline.querySelectorAll(":scope > .month")];
+  const older = timeline.querySelector(":scope > .load-older");
+  const oldest = months.at(-1);
+  if (older && oldest && month.id < oldest.id) {
+    return; // Not loaded yet: it comes with its month.
+  }
+  const next = months.find((other) => other.id < month.id);
+  timeline.insertBefore(month, next ?? older);
   htmx.process(month);
 }
 
