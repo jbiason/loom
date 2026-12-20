@@ -49,8 +49,8 @@ pub struct Config {
     pub display: DisplayConfig,
 }
 
-/// The only account, used to log in to the web UI.
-#[derive(Debug, Deserialize, Serialize)]
+/// The only account, used to log in to the web UI and the API.
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AccountConfig {
     pub username: String,
     /// The password hashed with Argon2id, in the `$argon2id$...` format,

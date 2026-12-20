@@ -1,3 +1,4 @@
+mod api;
 mod cleanup;
 mod cli;
 mod config;
@@ -89,13 +90,28 @@ async fn main() -> std::io::Result<()> {
         }
     };
     info!("Loom listening on http://{}", cli.server_addr);
+    let api_listener = match TcpListener::bind(cli.api_addr).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            error!(%error, addr = %cli.api_addr, "Failed to listen");
+            process::exit(1);
+        }
+    };
+    info!("Loom API listening on http://{}", cli.api_addr);
 
     // On Ctrl+C, open requests get 2 seconds to finish (instead of TopCoat's
     // 30). Event streams never finish on their own, so they are cut then;
     // browsers reconnect them when Loom is back.
+    let api = RouterService::new(api::router(config.account.clone()))
+        .shutdown_timeout(Duration::from_secs(2));
     let service = RouterService::new(ui::router(db, config.account, dates, storage))
         .shutdown_timeout(Duration::from_secs(2));
-    topcoat::serve(listener, service).await
+    // Both stop together: if one fails, Loom stops.
+    tokio::try_join!(
+        topcoat::serve(listener, service),
+        topcoat::serve(api_listener, api)
+    )?;
+    Ok(())
 }
 
 /// Asks for the account and the timezone in the terminal and creates the
