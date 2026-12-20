@@ -33,8 +33,9 @@ module_param!(pub entry_id: i32 else bad_request);
 /// attachments. Without a `location` field, the entry's location is
 /// removed (see `edit`).
 ///
-/// The entry may now belong to another day or thread, so the page is
-/// reloaded (`HX-Refresh`) instead of updating its parts.
+/// The entry may now belong to another day or thread, so its card is sent
+/// again through the event stream (`entry-changed`), in every tab, which
+/// places it where it now belongs.
 #[route(POST)]
 pub(in crate::ui) async fn update_entry(
     cx: &Cx,

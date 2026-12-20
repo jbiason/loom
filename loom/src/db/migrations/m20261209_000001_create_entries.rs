@@ -1,5 +1,6 @@
 //! Creates the `threads` table, with the "Journal" thread, and the `entries`
-//! table, where every entry belongs to a thread.
+//! table, where every entry belongs to a thread, and those sent through the
+//! API are known by their source and their id there.
 
 use sea_orm_migration::{prelude::*, schema::*};
 
@@ -51,6 +52,13 @@ impl MigrationTrait for Migration {
                     // and maps use): both or neither.
                     .col(double_null("latitude"))
                     .col(double_null("longitude"))
+                    // Where an entry sent through the API came from: the
+                    // spool or spinner that sent it, its id there, and a
+                    // link to the original. All empty for entries made in
+                    // Loom itself.
+                    .col(string_null("source"))
+                    .col(string_null("external_id"))
+                    .col(string_null("source_url"))
                     // A thread can't be deleted while entries use it: Loom
                     // moves or deletes them first.
                     .foreign_key(
@@ -60,6 +68,21 @@ impl MigrationTrait for Migration {
                             .to("threads", "id")
                             .on_delete(ForeignKeyAction::Restrict),
                     )
+                    .to_owned(),
+            )
+            .await?;
+
+        // Sending the same entry again replaces it, so each source has its
+        // ids only once. Entries without a source don't clash: NULLs are
+        // never equal.
+        manager
+            .create_index(
+                Index::create()
+                    .name("idx_entries_source_external_id")
+                    .table("entries")
+                    .col("source")
+                    .col("external_id")
+                    .unique()
                     .to_owned(),
             )
             .await

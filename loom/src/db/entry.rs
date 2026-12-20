@@ -20,6 +20,13 @@ pub struct Model {
     /// `Model::location`).
     pub latitude: Option<f64>,
     pub longitude: Option<f64>,
+    /// For entries sent through the API: the spool or spinner that sent it
+    /// (such as "dayone"), the entry's id there, unique per source, and a
+    /// link to the original, if it has one. All `None` for entries made in
+    /// Loom itself.
+    pub source: Option<String>,
+    pub external_id: Option<String>,
+    pub source_url: Option<String>,
     #[sea_orm(belongs_to, from = "thread_id", to = "id")]
     pub thread: BelongsTo<super::thread::Entity>,
     #[sea_orm(has_many)]
@@ -198,6 +205,8 @@ pub async fn update(
         thread_id: Set(thread_id),
         latitude: Set(location.map(Location::latitude)),
         longitude: Set(location.map(Location::longitude)),
+        // Where it came from stays: editing doesn't change the source.
+        ..Default::default()
     }
     .update(&txn)
     .await
