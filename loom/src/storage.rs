@@ -25,6 +25,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     process,
+    sync::Arc,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -37,13 +38,15 @@ use tokio::{
     sync::{RwLock, RwLockReadGuard, RwLockWriteGuard},
 };
 
-/// Where the files are stored.
+/// Where the files are stored. Clones share the lock, so the web interface
+/// and the API can each have one.
+#[derive(Clone)]
 pub struct Storage {
     root: PathBuf,
     /// Where the thumbnails are stored.
     thumbnails: PathBuf,
     /// Shared by uploads, exclusive for sweeps (see `lock_for_adding`).
-    lock: RwLock<()>,
+    lock: Arc<RwLock<()>>,
 }
 
 impl Storage {
@@ -51,7 +54,7 @@ impl Storage {
         Self {
             root,
             thumbnails,
-            lock: RwLock::new(()),
+            lock: Arc::new(RwLock::new(())),
         }
     }
 

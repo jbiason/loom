@@ -11,14 +11,16 @@ mod v1;
 use std::sync::{Mutex, PoisonError};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use sea_orm::DatabaseConnection;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use topcoat::{
     Result,
     context::{Cx, context},
     router::{
-        Body, HeaderMap, HeaderName, HeaderValue, Next, Router, StatusCode,
+        Body, HeaderMap, HeaderName, HeaderValue, LayerFn, LayerFuture, Next, Router, StatusCode,
         content::Json,
+        error::BadRequestError,
         layer, module_router,
         request::headers,
         response::{IntoResponse, Response},
@@ -26,16 +28,58 @@ use topcoat::{
 };
 use tracing::{error, warn};
 
-use crate::config::AccountConfig;
+use crate::{config::AccountConfig, storage::Storage, upload::MAX_UPLOAD};
 
-/// The API's routes, for the account `account`.
-pub fn router(account: AccountConfig) -> Router {
+/// The API's routes, for the account `account`, on the same database and
+/// storage as the web interface.
+pub fn router(account: AccountConfig, db: DatabaseConnection, storage: Storage) -> Router {
     module_router!()
         .with(Credentials {
             account,
             accepted: Mutex::new(None),
         })
+        .with(db)
+        .with(storage)
+        .layer(LayerFn::new(None::<&str>, turn_errors_into_json))
         .build()
+}
+
+/// Turns TopCoat's own error answers (such as a `413` for a body too large,
+/// or a `400` for a bad query) into JSON, like the API's own errors.
+///
+/// It is registered by hand in `router`, since TopCoat allows only one
+/// `#[layer]` per path and `require_credentials` is `/`'s. A layer
+/// registered this way takes a plain function, so it returns its future
+/// boxed.
+fn turn_errors_into_json<'a>(cx: &'a Cx, body: Body, next: Next<'a>) -> LayerFuture<'a> {
+    Box::pin(async move {
+        let error = match next.run(cx, body).await {
+            Err(error) => error,
+            result => return result,
+        };
+        // A bad request's description says what's wrong; the other errors
+        // carry no message, so the status's name stands in.
+        let description = error
+            .downcast_ref::<BadRequestError>()
+            .map(|error| error.description().to_owned());
+        let response = error.into_response(cx)?;
+        let status = response.status();
+        if !(status.is_client_error() || status.is_server_error()) {
+            return Ok(response);
+        }
+        let message = description.unwrap_or_else(|| match status {
+            // Only uploads come close to a body limit.
+            StatusCode::PAYLOAD_TOO_LARGE => format!(
+                "the file is too big (the limit is {} MB)",
+                MAX_UPLOAD / (1024 * 1024)
+            ),
+            _ => status
+                .canonical_reason()
+                .unwrap_or("something went wrong")
+                .to_ascii_lowercase(),
+        });
+        error_response(cx, status, &message)
+    })
 }
 
 /// The account, and the hash of the last credentials that matched it.
@@ -112,7 +156,7 @@ async fn require_credentials(cx: &Cx, body: Body, next: Next<'_>) -> Result<Resp
 }
 
 /// An error answer: `{ "error": message }`, with `status`.
-fn error_response(cx: &Cx, status: StatusCode, message: &str) -> Result<Response> {
+pub(crate) fn error_response(cx: &Cx, status: StatusCode, message: &str) -> Result<Response> {
     #[derive(Serialize)]
     struct ApiError<'a> {
         error: &'a str,

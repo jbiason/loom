@@ -27,11 +27,11 @@ use topcoat::{
 };
 
 use super::{database, dates::DateFormatter, render};
-use crate::{db, photo, storage::Storage, thumbnail};
-
-/// The largest upload accepted, in bytes. One file per request, so this is
-/// also the largest file.
-pub(super) const MAX_UPLOAD: usize = 25 * 1024 * 1024;
+use crate::{
+    db, photo,
+    storage::Storage,
+    upload::{self, MAX_UPLOAD},
+};
 
 /// The content types shown in the page as images. Everything else (SVG
 /// included, since it can contain scripts) is only offered as a download.
@@ -268,13 +268,9 @@ struct UploadQuery {
     ask: Option<String>,
 }
 
-/// Stores the file sent in the `file` field, and answers with its row (see
-/// `attachment_row`). The attachment belongs to no knot until a knot is
-/// saved with its id.
-///
-/// An image (of the types in `thumbnail::TYPES`) also gets its thumbnail,
-/// before the answer, so the card has it right away. If it can't be made,
-/// the upload still succeeds: the card then shows the image itself.
+/// Stores the file sent in the `file` field (see `upload::add`), and
+/// answers with its row (see `attachment_row`). The attachment belongs to no
+/// knot until a knot is saved with its id.
 ///
 /// With `ask=photo` in the query, an image that says where or when it was
 /// taken gets a question under its row (see `photo_question`).
@@ -286,51 +282,32 @@ pub(super) async fn add_attachment(cx: &Cx, mut multipart: Multipart) -> Result<
         if field.name() != Some("file") {
             continue;
         }
-        let name = display_name(field.file_name());
-        let content_type = field
-            .content_type()
-            .unwrap_or("application/octet-stream")
-            .trim()
-            .to_ascii_lowercase();
+        let name = field.file_name().map(str::to_owned);
+        let content_type = field.content_type().map(str::to_owned);
         upload = Some((name, content_type, field.bytes().await?));
         break;
     }
     let Some((name, content_type, content)) = upload else {
         return Err(bad_request("missing `file` field").into());
     };
-    if content.is_empty() {
-        return Err(bad_request("the file is empty").into());
-    }
 
-    // The read side of the lock, although this writes: uploads can run
-    // together, only a sweep (which removes files) can't run meanwhile. See
-    // `Storage::lock_for_adding`.
-    let storage = context::<Storage>(cx);
-    let _adding = storage.lock_for_adding().await;
-    let sha256 = match storage.store(&content).await {
-        Ok(sha256) => sha256,
-        Err(error) => {
-            tracing::error!(?error, "Failed to store the file");
-            return Err(internal_server_error(Error::msg("failed to store the file")).into());
-        }
+    let (attachment, file) = match upload::add(
+        database(cx),
+        context::<Storage>(cx),
+        name.as_deref(),
+        content_type.as_deref(),
+        content.clone(),
+    )
+    .await
+    {
+        Ok(attachment) => attachment,
+        Err(upload::Error::Empty) => return Err(bad_request("the file is empty").into()),
+        Err(error) => return Err(internal_server_error(Error::msg(error.to_string())).into()),
     };
-    if thumbnail::TYPES.contains(&content_type.as_str()) {
-        add_thumbnail(storage, &sha256, content.clone()).await;
-    }
-    let question = if ask_photo && content_type.starts_with("image/") {
+    let question = if ask_photo && file.content_type.starts_with("image/") {
         PhotoQuestion::new(photo::read(&content), context::<DateFormatter>(cx))
     } else {
         None
-    };
-    let size = i64::try_from(content.len()).unwrap_or(i64::MAX);
-    let attachment = match db::attachment::add(database(cx), &sha256, &content_type, size, &name)
-        .await
-    {
-        Ok(attachment) => attachment,
-        Err(error) => {
-            tracing::error!(?error, "Failed to save the attachment");
-            return Err(internal_server_error(Error::msg("failed to save the attachment")).into());
-        }
     };
 
     Html(
@@ -343,53 +320,9 @@ pub(super) async fn add_attachment(cx: &Cx, mut multipart: Multipart) -> Result<
     .into_response(cx)
 }
 
-/// Makes the thumbnail of the image `content`, with this hash, and stores
-/// it, unless it's stored already. Failures are logged, not returned: the
-/// image itself can stand in for its thumbnail.
-///
-/// The caller holds the storage's lock for adding.
-pub(super) async fn add_thumbnail(
-    storage: &Storage,
-    sha256: &str,
-    content: impl AsRef<[u8]> + Send + 'static,
-) {
-    if storage.find_thumbnail(sha256).await.is_some() {
-        return;
-    }
-    // Decoding a big photo takes a while: away from the tasks serving
-    // requests.
-    let made = tokio::task::spawn_blocking(move || thumbnail::make(content.as_ref())).await;
-    let (thumbnail, kind) = match made {
-        Ok(Ok(made)) => made,
-        Ok(Err(error)) => {
-            tracing::warn!(%error, sha256 = %sha256, "Failed to make a thumbnail");
-            return;
-        }
-        Err(error) => {
-            tracing::error!(?error, sha256 = %sha256, "Failed to make a thumbnail");
-            return;
-        }
-    };
-    if let Err(error) = storage.store_thumbnail(sha256, kind, &thumbnail).await {
-        tracing::error!(?error, sha256 = %sha256, "Failed to store a thumbnail");
-    }
-}
-
-/// The name to show for an uploaded file: the file name as sent, without any
-/// directories or control characters, or "file" if nothing is left.
-fn display_name(sent: Option<&str>) -> String {
-    let name = sent.unwrap_or_default();
-    let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
-    let name: String = name.chars().filter(|c| !c.is_control()).collect();
-    match name.trim() {
-        "" => "file".to_owned(),
-        name => name.to_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{display_name, is_kmz, is_track};
+    use super::{is_kmz, is_track};
 
     #[test]
     fn tracks() {
@@ -412,15 +345,5 @@ mod tests {
         assert!(is_kmz("park", "application/vnd.google-earth.kmz"));
         assert!(!is_kmz("park.kml", "application/vnd.google-earth.kml+xml"));
         assert!(!is_kmz("park.zip", "application/zip"));
-    }
-
-    #[test]
-    fn display_names() {
-        assert_eq!(display_name(Some("beach.jpg")), "beach.jpg");
-        assert_eq!(display_name(Some("../../etc/passwd")), "passwd");
-        assert_eq!(display_name(Some("C:\\Photos\\beach.jpg")), "beach.jpg");
-        assert_eq!(display_name(Some(" a\u{0}b\n.txt ")), "ab.txt");
-        assert_eq!(display_name(Some("photos/")), "file");
-        assert_eq!(display_name(None), "file");
     }
 }

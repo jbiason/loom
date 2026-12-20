@@ -174,7 +174,7 @@ fn turn_errors_into_callouts<'a>(cx: &'a Cx, body: Body, next: Next<'a>) -> Laye
             // a few fields of text, far below TopCoat's default 2 MiB.
             StatusCode::PAYLOAD_TOO_LARGE => format!(
                 "This bead is too big (the limit is {} MB).",
-                attachments::MAX_UPLOAD / (1024 * 1024)
+                crate::upload::MAX_UPLOAD / (1024 * 1024)
             ),
             StatusCode::INTERNAL_SERVER_ERROR => "Something went wrong on the server.".to_owned(),
             _ => status

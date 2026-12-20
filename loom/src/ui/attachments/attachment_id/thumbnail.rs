@@ -12,11 +12,7 @@ use topcoat::{
 };
 
 use super::{file_headers, find, read, read_path};
-use crate::{
-    storage::Storage,
-    thumbnail,
-    ui::attachments::{IMAGE_TYPES, add_thumbnail},
-};
+use crate::{storage::Storage, thumbnail, ui::attachments::IMAGE_TYPES, upload::add_thumbnail};
 
 /// The image attachment's thumbnail (see `thumbnail`), sent like the
 /// attachment (see `download_attachment`) and kept by the browser the same

@@ -8,6 +8,7 @@ mod photo;
 mod storage;
 mod thumbnail;
 mod ui;
+mod upload;
 
 use std::{
     io::{self, Write},
@@ -102,8 +103,12 @@ async fn main() -> std::io::Result<()> {
     // On Ctrl+C, open requests get 2 seconds to finish (instead of TopCoat's
     // 30). Event streams never finish on their own, so they are cut then;
     // browsers reconnect them when Loom is back.
-    let api = RouterService::new(api::router(config.account.clone()))
-        .shutdown_timeout(Duration::from_secs(2));
+    let api = RouterService::new(api::router(
+        config.account.clone(),
+        db.clone(),
+        storage.clone(),
+    ))
+    .shutdown_timeout(Duration::from_secs(2));
     let service = RouterService::new(ui::router(db, config.account, dates, storage))
         .shutdown_timeout(Duration::from_secs(2));
     // Both stop together: if one fails, Loom stops.

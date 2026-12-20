@@ -69,33 +69,36 @@ pub async fn get(db: &DatabaseConnection, id: i32) -> Result<Option<(Model, file
     Ok(found)
 }
 
-/// Saves an upload not attached to any entry yet, and returns it as saved.
+/// Saves an upload not attached to any entry yet, and returns it as saved,
+/// with its file.
 ///
 /// The file must already be on disk (see `storage`), so a row never points
 /// to a missing file. Its `files` row is added if this content wasn't stored
-/// before.
+/// before; if it was, it stays as it was, with the type it was first
+/// uploaded with.
 pub async fn add(
     db: &DatabaseConnection,
     sha256: &str,
     content_type: &str,
     size: i64,
     name: &str,
-) -> Result<Model, Error> {
+) -> Result<WithFile, Error> {
     let txn = db.begin().await.map_err(Error::SaveAttachment)?;
     let stored = file::Entity::find_by_id(sha256)
         .one(&txn)
         .await
         .map_err(Error::SaveAttachment)?;
-    if stored.is_none() {
-        file::ActiveModel {
+    let file = match stored {
+        Some(file) => file,
+        None => file::ActiveModel {
             sha256: Set(sha256.to_owned()),
             content_type: Set(content_type.to_owned()),
             size: Set(size),
         }
         .insert(&txn)
         .await
-        .map_err(Error::SaveAttachment)?;
-    }
+        .map_err(Error::SaveAttachment)?,
+    };
     let attachment = ActiveModel {
         entry_id: Set(None),
         sha256: Set(sha256.to_owned()),
@@ -107,5 +110,5 @@ pub async fn add(
     .await
     .map_err(Error::SaveAttachment)?;
     txn.commit().await.map_err(Error::SaveAttachment)?;
-    Ok(attachment)
+    Ok((attachment, file))
 }
