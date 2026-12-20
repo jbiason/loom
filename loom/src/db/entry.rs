@@ -3,7 +3,7 @@
 use std::{collections::HashMap, fmt, str::FromStr, time::SystemTime};
 
 use sea_orm::{
-    ActiveValue::Set, Condition, DatabaseTransaction, QueryOrder, TransactionTrait,
+    ActiveValue::Set, Condition, DatabaseTransaction, QueryOrder, QuerySelect, TransactionTrait,
     entity::prelude::*,
 };
 
@@ -394,15 +394,25 @@ pub async fn delete(db: &DatabaseConnection, id: i32) -> Result<(), Error> {
     Ok(())
 }
 
-/// All entries, or only the thread `thread_id`'s, with their threads and
-/// attachments, newest first.
+/// The entries dated from `from` (included) to `before` (excluded), either
+/// open-ended if `None`, of all threads or only the thread `thread_id`, with
+/// their threads and attachments, newest first. The timeline loads its
+/// parts with it (see `part_start`).
 pub async fn list(
     db: &DatabaseConnection,
     thread_id: Option<i32>,
-) -> Result<Vec<(Model, thread::Model, Vec<attachment::WithFile>)>, Error> {
+    from: Option<DateTimeUtc>,
+    before: Option<DateTimeUtc>,
+) -> Result<Vec<Saved>, Error> {
     let mut query = Entity::find().find_both_related(thread::Entity);
     if let Some(thread_id) = thread_id {
         query = query.filter(Column::ThreadId.eq(thread_id));
+    }
+    if let Some(from) = from {
+        query = query.filter(Column::Date.gte(from));
+    }
+    if let Some(before) = before {
+        query = query.filter(Column::Date.lt(before));
     }
     let entries = query
         .order_by_desc(Column::Date)
@@ -412,6 +422,58 @@ pub async fn list(
         .await
         .map_err(Error::LoadEntries)?;
     with_attachments(db, entries).await
+}
+
+/// When the `count`th newest entry before `before` (or of all, if `None`)
+/// happened, of all threads or only the thread `thread_id`; `None` if there
+/// are fewer. A part of the timeline holds at least `count` entries: from
+/// the start of this entry's month.
+pub async fn part_start(
+    db: &DatabaseConnection,
+    thread_id: Option<i32>,
+    before: Option<DateTimeUtc>,
+    count: u64,
+) -> Result<Option<DateTimeUtc>, Error> {
+    let mut query = Entity::find();
+    if let Some(thread_id) = thread_id {
+        query = query.filter(Column::ThreadId.eq(thread_id));
+    }
+    if let Some(before) = before {
+        query = query.filter(Column::Date.lt(before));
+    }
+    let entry = query
+        .order_by_desc(Column::Date)
+        .order_by_desc(Column::Id)
+        .offset(count.saturating_sub(1))
+        .one(db)
+        .await
+        .map_err(Error::LoadEntries)?;
+    Ok(entry.map(|entry| entry.date))
+}
+
+/// Whether there's any entry before `before`, of all threads or only the
+/// thread `thread_id`.
+pub async fn any_before(
+    db: &DatabaseConnection,
+    thread_id: Option<i32>,
+    before: DateTimeUtc,
+) -> Result<bool, Error> {
+    let mut query = Entity::find().filter(Column::Date.lt(before));
+    if let Some(thread_id) = thread_id {
+        query = query.filter(Column::ThreadId.eq(thread_id));
+    }
+    let entry = query.one(db).await.map_err(Error::LoadEntries)?;
+    Ok(entry.is_some())
+}
+
+/// The highest entry id (the last entry saved), if there's any entry.
+pub async fn last_id(db: &DatabaseConnection) -> Result<Option<i32>, Error> {
+    let entry = Entity::find()
+        .order_by_desc(Column::Id)
+        .one(db)
+        .await
+        .map_err(Error::LoadEntries)?;
+    Ok(entry.map(|entry| entry.id))
 }
 
 /// When the oldest entry happened, if there's any.

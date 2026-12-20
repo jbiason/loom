@@ -1,7 +1,8 @@
 //! How dates are shown in the web interface.
 
 use chrono::{
-    DateTime, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc, format::StrftimeItems,
+    DateTime, Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc,
+    format::StrftimeItems,
 };
 use chrono_tz::Tz;
 
@@ -75,6 +76,12 @@ impl DateFormatter {
             self.day_start(day)?,
             self.day_start(day.checked_add_days(Days::new(1))?)?,
         ))
+    }
+
+    /// The first moment of the month `date` falls on (see `local_day`), in
+    /// UTC. `None` only if no time of its first day exists there.
+    pub fn month_start(&self, date: &DateTime<Utc>) -> Option<DateTime<Utc>> {
+        self.day_start(self.local_day(date).with_day(1)?)
     }
 
     /// The first moment of `day` in the configured timezone, in UTC. Usually

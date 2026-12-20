@@ -140,9 +140,49 @@ pub async fn thread_label(
     })
 }
 
-/// All entries, or only the thread `thread`'s, grouped by month and, inside
-/// each month, by day, newest first, or a message inviting to write the first
-/// one when there are none.
+/// How many entries a part of the timeline holds at least: it ends on a
+/// whole month, so usually more (see `load_part`).
+const PART_SIZE: u64 = 50;
+
+/// An entry, with its thread and attachments.
+type Row = db::entry::Saved;
+
+/// A part of the timeline: the newest entries before `before` (or the
+/// newest of all, if `None`), of all threads or only the thread `thread`,
+/// at least `PART_SIZE` of them, from the start of a month (in the
+/// configured timezone), so a month is never split between two parts. Also
+/// gives where the next part ends (this part's start), if there are older
+/// entries.
+pub async fn load_part(
+    cx: &Cx,
+    thread: Option<i32>,
+    before: Option<DateTime<Utc>>,
+) -> Result<(Vec<Row>, Option<DateTime<Utc>>)> {
+    let db = database(cx);
+    let dates = context::<DateFormatter>(cx);
+    let loaded = async {
+        // From the start of the month of the `PART_SIZE`th entry, or all
+        // that's left if there are fewer.
+        let start = db::entry::part_start(db, thread, before, PART_SIZE)
+            .await?
+            .map(|date| dates.month_start(&date).unwrap_or(date));
+        let entries = db::entry::list(db, thread, start, before).await?;
+        let older = match start {
+            Some(start) if db::entry::any_before(db, thread, start).await? => Some(start),
+            _ => None,
+        };
+        Ok::<_, db::Error>((entries, older))
+    };
+    loaded.await.map_err(|error| {
+        tracing::error!(?error, "Failed to load the entries");
+        internal_server_error(Error::msg("failed to load the entries")).into()
+    })
+}
+
+/// The timeline: its first part (see `load_part`), grouped by month and,
+/// inside each month, by day, newest first, or a message inviting to write
+/// the first entry when there are none. Older parts load as it scrolls (see
+/// `timeline_part`).
 ///
 /// Also listens for new and changed entries (see `events`): a `new-entry`
 /// or `entry-changed` event brings an entry wrapped in its day and month,
@@ -150,20 +190,21 @@ pub async fn thread_label(
 /// belongs, replacing its old card if it has one.
 #[component]
 pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
-    let entries = match db::entry::list(database(cx), thread).await {
-        Ok(entries) => entries,
+    let (entries, older) = load_part(cx, thread, None).await?;
+
+    // The stream starts after the last entry saved (the highest id: not
+    // the newest date, since an entry may be dated before others saved
+    // earlier, which may also be in a part not loaded yet), and sends only
+    // the shown thread's entries.
+    let last = match db::entry::last_id(database(cx)).await {
+        Ok(last) => last,
         Err(error) => {
             tracing::error!(?error, "Failed to load the entries");
             return Err(internal_server_error(Error::msg("failed to load the entries")).into());
         }
     };
-
-    // The stream starts after the last entry saved among those shown here
-    // (the highest id: not the newest date, since an entry may be dated
-    // before others saved earlier), and sends only the shown thread's
-    // entries.
     let mut query = Vec::new();
-    if let Some(last) = entries.iter().map(|(entry, ..)| entry.id).max() {
+    if let Some(last) = last {
         query.push(format!("after={last}"));
     }
     if let Some(thread) = thread {
@@ -175,33 +216,6 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
     } else {
         format!("{events}?{}", query.join("&"))
     };
-
-    // Group the entries, each with its thread and attachments, by month,
-    // and each month's by day. They come newest first, so each month's and
-    // each day's entries are next to each other.
-    type Row = (
-        db::entry::Model,
-        db::thread::Model,
-        Vec<db::attachment::WithFile>,
-    );
-    // A day's entries, and the day.
-    type Day = (NaiveDate, Vec<Row>);
-    let dates = context::<DateFormatter>(cx);
-    let mut months: Vec<(NaiveDate, Vec<Day>)> = Vec::new();
-    for row in entries {
-        let day = dates.local_day(&row.0.date);
-        match months.last_mut() {
-            Some((last, days)) if same_month(*last, day) => match days.last_mut() {
-                Some((last, entries)) if *last == day => entries.push(row),
-                _ => days.push((day, vec![row])),
-            },
-            _ => months.push((day, vec![(day, vec![row])])),
-        }
-    }
-    let months: Vec<(NaiveDate, String, Vec<Day>)> = months
-        .into_iter()
-        .map(|(day, days)| (day, dates.month(day), days))
-        .collect();
 
     Ok(view! {
         <div
@@ -235,40 +249,104 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
             // reload.
             // Showing only one thread, it's that thread that's empty (and
             // "New knot" starts with it chosen).
-            if months.is_empty() && thread.is_some() {
+            if entries.is_empty() && thread.is_some() {
                 <div class="empty-tapestry">
                     <h2>"Nothing in this thread yet."</h2>
                     <button type="button" popovertarget="new-entry">"Tie a knot"</button>
                 </div>
-            } else if months.is_empty() {
+            } else if entries.is_empty() {
                 <div class="empty-tapestry">
                     <h2>"Your tapestry is empty."</h2>
                     <p>"Every knot you tie is woven into it."</p>
                     <button type="button" popovertarget="new-entry">"Tie your first knot"</button>
                 </div>
             }
-            for (first_day, name, days) in &months {
-                month(
-                    day: *first_day,
-                    name: name,
-                    for (day, entries) in days {
-                        day(
-                            day: *day,
-                            for (item, thread, attachments) in entries {
-                                entry(
-                                    id: item.id,
-                                    content: &item.content,
-                                    date: &item.date,
-                                    thread: thread,
-                                    location: item.location(),
-                                    attachments: attachments,
-                                )
-                            }
-                        )
-                    }
-                )
-            }
+            timeline_part(entries: &entries, thread: thread, older: older)
         </div>
+    })
+}
+
+/// A part of the timeline's months (see `load_part`): `entries` grouped by
+/// month and, inside each month, by day. If there are `older` entries (the
+/// part's start), it ends with a button that loads the next part in its
+/// place (`/older`, see `older`), clicked by htmx as soon as it
+/// scrolls into view, so the months stay the timeline's own children.
+#[component]
+pub async fn timeline_part(
+    cx: &Cx,
+    entries: &[Row],
+    thread: Option<i32>,
+    older: Option<DateTime<Utc>>,
+) -> Result<impl View> {
+    // Group the entries by month, and each month's by day. They come newest
+    // first, so each month's and each day's entries are next to each other.
+    // A day's entries, and the day.
+    type Day<'a> = (NaiveDate, Vec<&'a Row>);
+    let dates = context::<DateFormatter>(cx);
+    let mut months: Vec<(NaiveDate, Vec<Day<'_>>)> = Vec::new();
+    for row in entries {
+        let day = dates.local_day(&row.0.date);
+        match months.last_mut() {
+            Some((last, days)) if same_month(*last, day) => match days.last_mut() {
+                Some((last, entries)) if *last == day => entries.push(row),
+                _ => days.push((day, vec![row])),
+            },
+            _ => months.push((day, vec![(day, vec![row])])),
+        }
+    }
+    let months: Vec<(NaiveDate, String, Vec<Day<'_>>)> = months
+        .into_iter()
+        .map(|(day, days)| (day, dates.month(day), days))
+        .collect();
+
+    let older = older.map(|start| {
+        let mut url = format!(
+            "{}?before={}",
+            href!(super::older::older_part).resolve(cx),
+            start.to_rfc3339_opts(SecondsFormat::Secs, true)
+        );
+        if let Some(thread) = thread {
+            url.push_str(&format!("&thread={thread}"));
+        }
+        url
+    });
+
+    Ok(view! {
+        for (first_day, name, days) in &months {
+            month(
+                day: *first_day,
+                name: name,
+                for (day, entries) in days {
+                    day(
+                        day: *day,
+                        for (item, thread, attachments) in entries.iter().copied() {
+                            entry(
+                                id: item.id,
+                                content: &item.content,
+                                date: &item.date,
+                                thread: thread,
+                                location: item.location(),
+                                attachments: attachments,
+                            )
+                        }
+                    )
+                }
+            )
+        }
+        if let Some(url) = &older {
+            <div class="load-older">
+                <button
+                    type="button"
+                    class="outline secondary"
+                    hx-get=(url)
+                    hx-trigger="click, revealed"
+                    hx-target="closest .load-older"
+                    hx-swap="outerHTML"
+                >
+                    "Load older knots"
+                </button>
+            </div>
+        }
     })
 }
 

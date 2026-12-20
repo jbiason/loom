@@ -10,6 +10,7 @@ mod events;
 mod login;
 mod logout;
 mod markdown;
+mod older;
 mod on_this_day;
 mod session_cookie;
 mod sessions;

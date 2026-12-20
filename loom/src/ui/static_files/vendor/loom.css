@@ -978,3 +978,10 @@ body > header .thread-filter select {
   flex: 1;
   resize: none;
 }
+
+/* The button at the end of the timeline that loads older months (clicked
+   by htmx when it scrolls into view). */
+.load-older {
+  text-align: center;
+  margin: 1.5rem 0;
+}
