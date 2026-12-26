@@ -15,6 +15,7 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use chrono_tz::Tz;
 use sea_orm::DatabaseConnection;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -40,13 +41,15 @@ use crate::{
 };
 
 /// The API's routes, for the account `account`, on the same database,
-/// storage, update channel and limit for uploads as the web interface.
+/// storage, update channel, limit for uploads and timezone as the web
+/// interface.
 pub fn router(
     account: AccountConfig,
     db: DatabaseConnection,
     storage: Storage,
     updates: Updates,
     limit: upload::Limit,
+    timezone: Tz,
 ) -> Router {
     module_router!()
         .with(Credentials {
@@ -57,6 +60,7 @@ pub fn router(
         .with(storage)
         .with(updates)
         .with(limit)
+        .with(timezone)
         .layer(LayerFn::new(None::<&str>, turn_errors_into_json))
         .build()
 }

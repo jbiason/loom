@@ -45,7 +45,7 @@ impl FromStr for Start {
 /// to the server, the thread, and where to start (unless `from` tells it).
 pub fn first_run(name: &str, api: Option<&str>, from: Option<&Start>) -> Result<Config, String> {
     println!("No configuration for {name:?} yet; let's make one.");
-    let loom = ask_loom(api.unwrap_or(DEFAULT_API));
+    let (loom, _) = ask_loom(api.unwrap_or(DEFAULT_API));
     let (server, account, token) = ask_server();
     let thread = ask_default("Thread", &capitalized(name));
     let state = match from.map(|from| start_state(from, &server, &account)) {

@@ -116,6 +116,7 @@ async fn main() -> std::io::Result<()> {
         storage.clone(),
         updates.clone(),
         bead_limit,
+        dates.timezone(),
     ))
     .shutdown_timeout(Duration::from_secs(2));
     let service = RouterService::new(ui::router(

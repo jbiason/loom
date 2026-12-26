@@ -1,5 +1,6 @@
 //! Checking that Loom answers. This module maps to `/v1/health`.
 
+use chrono_tz::Tz;
 use serde::Serialize;
 use topcoat::{
     Result,
@@ -18,9 +19,12 @@ pub(super) struct Health {
     /// the account, which may use any.
     #[serde(skip_serializing_if = "Option::is_none")]
     source: Option<String>,
+    /// The timezone Loom shows dates in, as an IANA name, for a spinner that
+    /// has to tell which day something belongs to.
+    timezone: &'static str,
 }
 
-/// Answers with Loom's version. Like every API route, it needs the
+/// Answers with Loom's version and timezone. Like every API route, it needs the
 /// credentials, so a spool or spinner calls it first to check both the
 /// address and them, before sending anything. A spinner also learns its
 /// `source` from it.
@@ -32,5 +36,6 @@ pub(super) async fn health(cx: &Cx) -> Result<Json<Health>> {
             Caller::Account => None,
             Caller::Spinner(spinner) => Some(spinner.source.clone()),
         },
+        timezone: context::<Tz>(cx).name(),
     }))
 }

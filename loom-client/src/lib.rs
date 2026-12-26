@@ -77,6 +77,9 @@ pub struct Health {
     /// The `source` a spinner's entries must be sent with; `None` for the
     /// account, which may use any.
     pub source: Option<String>,
+    /// The timezone Loom shows dates in, as an IANA name such as
+    /// "America/Sao_Paulo".
+    pub timezone: String,
 }
 
 /// An entry to send.

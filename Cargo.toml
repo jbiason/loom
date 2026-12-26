@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["loom", "loom-client", "spinners/activitypub", "spools/dayone"]
+members = ["loom", "loom-client", "spinners/activitypub", "spinners/listenbrainz", "spools/dayone"]
 
 [workspace.package]
 version = "0.1.0"
@@ -8,8 +8,11 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 
 [workspace.dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["alloc"] }
+chrono-tz = "0.10.4"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 etcetera = "0.11.0"
+iana-time-zone = "0.1.65"
 loom-client = { path = "loom-client" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

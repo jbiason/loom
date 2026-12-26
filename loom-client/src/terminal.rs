@@ -5,11 +5,11 @@ use std::{
     process,
 };
 
-use crate::{Error, Login, Loom, spinner::config::LoomConfig};
+use crate::{Error, Health, Login, Loom, spinner::config::LoomConfig};
 
 /// Asks for Loom's API address, offering `default`, and the token, until
-/// they work.
-pub fn ask_loom(default: &str) -> LoomConfig {
+/// they work. Returns them with what Loom answered.
+pub fn ask_loom(default: &str) -> (LoomConfig, Health) {
     loop {
         let url = ask_default("Loom's API", default);
         loop {
@@ -18,9 +18,9 @@ pub fn ask_loom(default: &str) -> LoomConfig {
                 Ok(health) => {
                     println!(
                         "  Connected, sending as {:?}.",
-                        health.source.unwrap_or_default()
+                        health.source.as_deref().unwrap_or_default()
                     );
-                    return LoomConfig { url, token };
+                    return (LoomConfig { url, token }, health);
                 }
                 // The address is right, so only the token is asked again.
                 Err(error @ Error::WrongToken) => println!("  Error: {error}."),

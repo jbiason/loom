@@ -543,12 +543,12 @@ during a big import misses some, and shows them after a reload.
   `422`, naming it (`"field"`).
 - **Routes:**
 
-  | Route                                       | Does                                                                                                      |
-  | ------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-  | `GET /v1/health`                            | Answers with Loom's version, and a spinner's `source`: the first call, checking the address and the login |
-  | `POST /v1/attachments?name=...`             | Stores the body as a file (its type from `Content-Type`), unattached; answers with its id                 |
-  | `PUT /v1/entries/{source}/{external_id}`    | Creates the entry (`201`), or replaces the one sent before with the same ids (`200`)                      |
-  | `DELETE /v1/entries/{source}/{external_id}` | Deletes it                                                                                                |
+  | Route                                       | Does                                                                                                                   |
+  | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+  | `GET /v1/health`                            | Answers with Loom's version and timezone, and a spinner's `source`: the first call, checking the address and the login |
+  | `POST /v1/attachments?name=...`             | Stores the body as a file (its type from `Content-Type`), unattached; answers with its id                              |
+  | `PUT /v1/entries/{source}/{external_id}`    | Creates the entry (`201`), or replaces the one sent before with the same ids (`200`)                                   |
+  | `DELETE /v1/entries/{source}/{external_id}` | Deletes it                                                                                                             |
 
 - **An entry is known by its source and its id there,** both in the path,
   so `DELETE` needs no body, and a token can later be checked against the

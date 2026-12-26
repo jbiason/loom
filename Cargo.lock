@@ -3169,6 +3169,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "spinner-listenbrainz"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "clap",
+ "iana-time-zone",
+ "loom-client",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "spool-dayone"
 version = "0.1.0"
 dependencies = [
