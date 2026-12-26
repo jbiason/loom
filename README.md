@@ -26,12 +26,13 @@ journal stays on your computer, behind a login.
   can be downloaded.
 - **Places and dates** can come from a photo: Loom offers to use the ones in
   it.
-- **Spinners** keep bringing your new posts from Mastodon and Pixelfed.
+- **Spinners** keep bringing your new posts from Mastodon and Pixelfed, and
+  the songs you play and love, from ListenBrainz.
 - **Spools** import an archive from another application once. There is one for
   Day One.
 
-Spinners for Last.fm and email are planned, and so is a way to show your
-tapestry to others.
+A spinner for email is planned, and so is a way to show your tapestry to
+others.
 
 ## Building
 
@@ -41,9 +42,9 @@ You need Rust 1.99 or newer, and a C compiler, for a few of the libraries.
 cargo build --release
 ```
 
-This makes three programs in `target/release/`: `loom` itself,
-`spinner-activitypub` and `spool-dayone`. The examples below use their names
-alone, as if they were in your `PATH`.
+This makes four programs in `target/release/`: `loom` itself,
+`spinner-activitypub`, `spinner-listenbrainz` and `spool-dayone`. The examples
+below use their names alone, as if they were in your `PATH`.
 
 ## Getting started
 
@@ -78,6 +79,47 @@ another name (`spinner-activitypub pixelfed`).
 
 Boosts and direct messages are never brought, and replies to other people
 only with `replies = true` in the spinner's configuration.
+
+## Bringing your music from ListenBrainz
+
+[ListenBrainz](https://listenbrainz.org) is a free service that keeps track of
+the music you listen to. Its spinner ties up to two knots a day: one with the
+songs you played, by artist, and one with the songs you loved.
+
+1. In Loom, go to **Settings**, add a spinner with a name such as
+   "ListenBrainz", and copy the token. It's shown only once.
+2. Copy your token from
+   [ListenBrainz's settings](https://listenbrainz.org/settings/) too.
+3. Run the spinner, with a name for the account:
+
+   ```sh
+   spinner-listenbrainz listenbrainz
+   ```
+
+   The first time, it asks for both tokens, the timezone that tells when a day
+   ends, whether to bring the songs played, the loved ones or both, and the
+   thread to put them in.
+4. Leave it running. It starts with yesterday's songs, and brings each day 3
+   hours after it's over. When started again, it brings the days it missed.
+
+Plays and loved songs can reach ListenBrainz late. The spinner then sends that
+day again, which undoes the changes you made to its knot in Loom. For plays, it
+only looks at the last 14 days.
+
+To bring days from before the first run, use `--from` with the first one:
+`spinner-listenbrainz listenbrainz --from 2026-12-01`. It's meant for some
+weeks, not years: ListenBrainz asks programs not to read long histories this
+way.
+
+**What you send to ListenBrainz is public,** with your username. The knots in
+Loom stay private. ListenBrainz is open source, so you can also run your own:
+the spinner asks for its address.
+
+**If your music goes to Last.fm,** ListenBrainz can get it from there: connect
+Last.fm in its settings. You don't need Last.fm Pro or an API key. New plays
+arrive by themselves, though a few that your phone sends late may be missed.
+Loved songs don't: import them again in the same settings, from time to time.
+On a ListenBrainz of your own, this needs a Last.fm API key.
 
 ## Importing from Day One
 
@@ -141,7 +183,7 @@ Loom, in **Settings**.
 
 To back it all up, stop Loom and the spinners, and copy the three `loom`
 directories. Keep the copy private: besides your journal, it has the tokens
-that let the spinners read your accounts. If you use PostgreSQL, back up its
+that let the spinners use your accounts. If you use PostgreSQL, back up its
 database too.
 
 Loom itself sends nothing to anyone, with one exception: opening a map loads it from

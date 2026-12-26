@@ -58,6 +58,8 @@ The repository is a Cargo workspace:
   (`terminal`), and writing text as Markdown (`markdown`).
 - `spinners/activitypub`: the spinner for Mastodon and Pixelfed
   (`spinner-activitypub`).
+- `spinners/listenbrainz`: the spinner for ListenBrainz
+  (`spinner-listenbrainz`).
 - `spools/dayone`: the Day One spool (`spool-dayone`).
 
 Dependencies that several crates use (`clap`, `serde`, `tracing`,
@@ -316,6 +318,76 @@ Some details:
   without it.
 - **Files are named by what they are** ("Image 2.jpg"), since the servers
   only have random names for them. Their descriptions aren't brought.
+
+### ListenBrainz (`spinner-listenbrainz`)
+
+`spinner-listenbrainz NAME` makes up to two entries for each day: the songs
+played (`plays-2026-12-25`), with a line per artist, and the songs loved
+(`loved-2026-12-25`). It works as the one above in what isn't said here: the
+first run, Loom's address, the lock, the files, and what stops it. Its
+modules:
+
+- `main`: the steps, one after another, with the loop.
+- `setup`: the conversation in the terminal: the first run, and `--from`,
+  which starts again from another day.
+- `config`: the configuration file: the thread, what to bring, the timezone,
+  the token of both Loom and ListenBrainz, and their addresses.
+- `state`: how far the import got.
+- `timezone`: the timezone the user chose, and what it stands for now.
+- `listenbrainz`: ListenBrainz's API.
+- `sync`: bringing days to Loom, keeping the state up to date.
+- `day`: when days start and end, and their text. It has nothing specific to
+  ListenBrainz.
+
+Some details:
+
+- **A day is sent 3 hours after it's over,** so that its last plays have time
+  to arrive.
+- **The clock is checked every hour,** instead of sleeping until the next day
+  is ready: suspending the computer would make a long sleep end late. Loom's
+  login is checked every time too, but ListenBrainz is only asked when a day
+  got ready, when the last check failed, or right after starting.
+- **Plays come in UTC,** so a timezone tells which day each belongs to. The
+  configuration has `"loom"`, `"system"` or a name. The first two are looked up
+  at every check, so a change is followed; `/v1/health` gives Loom's. Nothing
+  else is done about a change: a few songs around it may be in two entries, or
+  in none.
+- **Loom shows an entry by its own timezone,** so with another one here, an
+  entry whose last song was near midnight may show on the day next to it.
+- **The first run starts from the last day that is ready.** A long history is
+  for a spool: ListenBrainz asks programs to use its export for that, not to
+  go through the plays page by page.
+- **Days are brought one by one, from the oldest,** saving the state after
+  each one. After a long time off, it goes on for as long as ListenBrainz
+  answers, and the next check does the rest.
+- **Late plays are found by counting:** the state has how many plays each of
+  the last 14 days had (`plays`). A day with more is sent again, replacing the
+  whole entry. This is done before bringing new days, so that after some time
+  off, the days from right before it are still among the 14.
+- **Loved songs can arrive much later,** since those from Last.fm are imported
+  by hand. So all the days since the first one (`start`) are compared, with
+  the counts in `loved`.
+- **A day Loom refuses doesn't stop the others.** Its plays go to `refused`,
+  and its loved songs aren't counted, so both are sent again with the next
+  day, or after a restart.
+- **`--from` forgets what the state has from that day on.** If something was
+  sent since then, it asks first, as that sends it again.
+- **The token goes in every request,** even though plays are public: without
+  it, ListenBrainz answers most of them with a page that checks for bots. If
+  that page comes anyway, the spinner doesn't try to pass it, and tries again
+  at the next check. The token also gives the username.
+- **At most one request per second,** which is ListenBrainz's rule, and it
+  waits for as long as it's told to after a `429`. The `User-Agent` has the
+  address of Loom's repository, since a contact is required.
+- **A page of plays may end in the middle of a second,** and the next one
+  can't start inside it, so that second is asked for again, and what comes
+  twice is dropped.
+- **The API and the site have different addresses,** and someone's own
+  ListenBrainz has others. `http://` is taken for those, with a warning in the
+  first run, since the token isn't encrypted then.
+- **Songs played have the names the player sent,** not the ones ListenBrainz
+  matched them with, which can be wrong. For loved songs, it gives the matched
+  ones when it has them, or no name at all: those are left out.
 
 ## Decisions
 
