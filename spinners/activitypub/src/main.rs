@@ -46,7 +46,7 @@ struct Cli {
 
     /// Loom's API address, instead of the configured one; `http://` is added
     /// if it has no scheme.
-    #[arg(long, env = "LOOM_API_URL")]
+    #[arg(long, env = "LOOM_API_ADDR")]
     api: Option<String>,
 
     /// Log in to the server again, when its login expired or was revoked.
@@ -124,7 +124,16 @@ fn main() {
         };
     }
 
+    // The command line and the environment win over the configuration. Said
+    // in the log, since the configuration shows another address.
     let api = cli.api.as_deref().unwrap_or(&config.loom.url);
+    if api != config.loom.url {
+        tracing::info!(
+            api,
+            configured = config.loom.url,
+            "Using another address for Loom than the configured one"
+        );
+    }
     let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
     let server = Server::new(&config.server.url).with_token(&config.server.token);
     let downloader = Downloader::new(&config.server.url);

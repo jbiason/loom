@@ -31,7 +31,7 @@ const SOURCE: &str = "dayone";
 #[command(version, about)]
 struct Cli {
     /// Loom's API address; `http://` is added if it has no scheme.
-    #[arg(long, env = "LOOM_API_URL", default_value = "http://127.0.0.1:8081")]
+    #[arg(long, env = "LOOM_API_ADDR", default_value = "http://127.0.0.1:8081")]
     api: String,
 
     /// The Loom account's username.
