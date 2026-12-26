@@ -86,6 +86,7 @@ async fn main() -> std::io::Result<()> {
     let storage = Storage::new(data_dir.join("attachments"), data_dir.join("thumbnails"));
     cleanup::sweep(&db, &storage).await;
 
+    tracing::info!("Loom takes beads of up to {bead_limit}");
     let listener = match TcpListener::bind(cli.server_addr).await {
         Ok(listener) => listener,
         Err(error) => {
