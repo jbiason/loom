@@ -1,0 +1,220 @@
+//! A client for Loom's API, for spools and spinners.
+//!
+//! It's blocking: both do one thing after another, so there's nothing to
+//! gain from async.
+
+use reqwest::{
+    StatusCode,
+    blocking::{Client, RequestBuilder, Response},
+};
+use serde::{Deserialize, Serialize};
+
+/// How to log in to Loom's API.
+pub enum Login {
+    /// With the account, as spools do.
+    Account { user: String, password: String },
+    /// With a spinner's token, from Loom's settings page.
+    Token(String),
+}
+
+/// Why a request failed. The variants tell what can be done about it.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// Loom didn't answer, or not in full. It may be down, so the same
+    /// request may work later.
+    #[error("can't reach Loom at {api}: {error}")]
+    Unreachable { api: String, error: reqwest::Error },
+    /// Loom doesn't know the username and password.
+    #[error("wrong username or password")]
+    WrongAccount,
+    /// Loom doesn't know the token: it's mistyped, replaced or revoked.
+    #[error("wrong or revoked token")]
+    WrongToken,
+    /// Loom answered with another error, with its message. A `5xx` status is
+    /// a problem in Loom; any other is one in the request, which would fail
+    /// again.
+    #[error("{status}: {message}")]
+    Refused { status: StatusCode, message: String },
+}
+
+/// What Loom answers to `Loom::health`.
+#[derive(Debug, Deserialize)]
+pub struct Health {
+    /// Loom's version.
+    pub version: String,
+    /// The `source` a spinner's entries must be sent with; `None` for the
+    /// account, which may use any.
+    pub source: Option<String>,
+}
+
+/// An entry to send.
+#[derive(Serialize)]
+pub struct Entry<'a> {
+    /// When it happened, in RFC 3339.
+    pub occurred_at: &'a str,
+    /// The thread's name; Loom creates it if it doesn't exist.
+    pub thread: &'a str,
+    /// Markdown.
+    pub content: &'a str,
+    /// The ids of its uploads (see `Loom::upload`).
+    pub attachments: &'a [i32],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<Location>,
+    /// A link to the original.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<&'a str>,
+}
+
+/// Where an entry happened, in degrees.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Location {
+    pub lat: f64,
+    pub lon: f64,
+}
+
+/// Loom's API, logged in with every request.
+pub struct Loom {
+    client: Client,
+    api: String,
+    login: Login,
+}
+
+impl Loom {
+    /// The API at `address`, which gets `http://` if it has no scheme.
+    /// Nothing is sent yet: `health` checks the address and the login.
+    pub fn new(address: &str, login: Login) -> Self {
+        Self {
+            client: Client::new(),
+            api: api_url(address),
+            login,
+        }
+    }
+
+    /// Checks the address and the login.
+    pub fn health(&self) -> Result<Health, Error> {
+        let request = self.client.get(format!("{}/v1/health", self.api));
+        let response = self.send(request)?;
+        self.read(response)
+    }
+
+    /// Uploads a file and returns its attachment id, to list in an entry's
+    /// `attachments`.
+    pub fn upload(&self, name: &str, content_type: &str, content: Vec<u8>) -> Result<i32, Error> {
+        #[derive(Deserialize)]
+        struct Uploaded {
+            id: i32,
+        }
+        let request = self
+            .client
+            .post(format!("{}/v1/attachments?name={}", self.api, encode(name)))
+            .header("content-type", content_type)
+            .body(content);
+        let response = self.send(request)?;
+        self.read::<Uploaded>(response).map(|uploaded| uploaded.id)
+    }
+
+    /// Sends an entry, known by `source` and its id there, replacing the one
+    /// sent before with the same ones. Returns whether it's new.
+    pub fn put(&self, source: &str, external_id: &str, entry: &Entry<'_>) -> Result<bool, Error> {
+        let request = self
+            .client
+            .put(format!(
+                "{}/v1/entries/{}/{}",
+                self.api,
+                encode(source),
+                encode(external_id)
+            ))
+            .json(entry);
+        let response = self.send(request)?;
+        Ok(response.status() == StatusCode::CREATED)
+    }
+
+    /// Sends a request, logged in, and turns the error answers into errors.
+    fn send(&self, request: RequestBuilder) -> Result<Response, Error> {
+        let request = match &self.login {
+            Login::Account { user, password } => request.basic_auth(user, Some(password)),
+            Login::Token(token) => request.bearer_auth(token),
+        };
+        let response = request.send().map_err(|error| self.unreachable(error))?;
+        match response.status() {
+            status if status.is_success() => Ok(response),
+            StatusCode::UNAUTHORIZED => Err(match self.login {
+                Login::Account { .. } => Error::WrongAccount,
+                Login::Token(_) => Error::WrongToken,
+            }),
+            status => Err(Error::Refused {
+                status,
+                message: error_message(response),
+            }),
+        }
+    }
+
+    /// Reads a successful answer's JSON.
+    fn read<T: serde::de::DeserializeOwned>(&self, response: Response) -> Result<T, Error> {
+        response.json().map_err(|error| self.unreachable(error))
+    }
+
+    fn unreachable(&self, error: reqwest::Error) -> Error {
+        Error::Unreachable {
+            api: self.api.clone(),
+            error,
+        }
+    }
+}
+
+/// An error answer's message. Loom always sends one, but something between
+/// it and here (such as a proxy) may answer instead.
+fn error_message(response: Response) -> String {
+    #[derive(Deserialize)]
+    struct ApiError {
+        error: String,
+    }
+    match response.json::<ApiError>() {
+        Ok(error) => error.error,
+        Err(_) => "no message".to_owned(),
+    }
+}
+
+/// The API's address as a base URL: with `http://` if it has no scheme
+/// (`127.0.0.1:8081`), and without a slash at the end.
+fn api_url(address: &str) -> String {
+    let address = address.trim().trim_end_matches('/');
+    if address.contains("://") {
+        address.to_owned()
+    } else {
+        format!("http://{address}")
+    }
+}
+
+/// Percent-encodes a path segment or a query value (most ids need nothing,
+/// but file names often do).
+fn encode(segment: &str) -> String {
+    segment
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (byte as char).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn api_urls() {
+        assert_eq!(api_url("127.0.0.1:8089"), "http://127.0.0.1:8089");
+        assert_eq!(api_url("localhost:8081/"), "http://localhost:8081");
+        assert_eq!(api_url("http://127.0.0.1:8081/"), "http://127.0.0.1:8081");
+        assert_eq!(api_url("https://loom.example"), "https://loom.example");
+    }
+
+    #[test]
+    fn encodes_ids() {
+        assert_eq!(encode("0A1B-c2"), "0A1B-c2");
+        assert_eq!(encode("<a@b>"), "%3Ca%40b%3E");
+    }
+}

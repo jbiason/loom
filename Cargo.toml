@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["loom", "spools/dayone"]
+members = ["loom", "loom-client", "spools/dayone"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,6 +9,8 @@ license = "AGPL-3.0-or-later"
 
 [workspace.dependencies]
 clap = { version = "4.6.10", features = ["derive", "env"] }
+loom-client = { path = "loom-client" }
 serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter"] }

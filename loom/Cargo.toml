@@ -21,7 +21,7 @@ sea-orm = { version = "2.0.4", default-features = false, features = ["macros", "
 sea-orm-migration = { version = "2.0.4", default-features = false, features = ["runtime-tokio-rustls", "sqlx-sqlite", "sqlx-postgres"] }
 serde.workspace = true
 sha2 = "0.11.3"
-thiserror = "2.0.21"
+thiserror.workspace = true
 tokio = { version = "1.54.1", features = ["fs", "macros", "rt-multi-thread", "net", "sync"] }
 tokio-stream = "0.1.19"
 toml = "1.2.3"

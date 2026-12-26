@@ -1,0 +1,10 @@
+[package]
+name = "loom-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json"] }
+serde.workspace = true
+thiserror.workspace = true

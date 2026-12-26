@@ -18,11 +18,8 @@ use std::{
 };
 
 use clap::Parser;
-use reqwest::{
-    StatusCode,
-    blocking::{Client, Response},
-};
-use serde::{Deserialize, Serialize};
+use loom_client::{Location, Login, Loom};
+use serde::Deserialize;
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
@@ -93,127 +90,6 @@ struct Media {
     pdf_name: Option<String>,
 }
 
-/// What Loom's API takes for an entry.
-#[derive(Serialize)]
-struct EntryBody<'a> {
-    occurred_at: &'a str,
-    thread: &'a str,
-    content: String,
-    attachments: Vec<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    location: Option<LocationBody>,
-}
-
-#[derive(Serialize)]
-struct LocationBody {
-    lat: f64,
-    lon: f64,
-}
-
-#[derive(Deserialize)]
-struct Uploaded {
-    id: i32,
-}
-
-#[derive(Deserialize)]
-struct ApiError {
-    error: String,
-}
-
-/// Loom's API, logged in.
-struct Loom {
-    client: Client,
-    api: String,
-    user: String,
-    password: String,
-}
-
-impl Loom {
-    /// Checks the address and the login.
-    fn health(&self) -> Result<(), String> {
-        let response = self
-            .client
-            .get(format!("{}/v1/health", self.api))
-            .basic_auth(&self.user, Some(&self.password))
-            .send()
-            .map_err(|error| format!("can't reach Loom at {}: {error}", self.api))?;
-        match response.status() {
-            StatusCode::OK => Ok(()),
-            StatusCode::UNAUTHORIZED => Err("wrong username or password".to_owned()),
-            _ => Err(error_text(response)),
-        }
-    }
-
-    /// Uploads a file and returns its attachment id.
-    fn upload(&self, name: &str, content_type: &str, content: Vec<u8>) -> Result<i32, String> {
-        let response = self
-            .client
-            .post(format!("{}/v1/attachments?name={}", self.api, encode(name)))
-            .basic_auth(&self.user, Some(&self.password))
-            .header("content-type", content_type)
-            .body(content)
-            .send()
-            .map_err(|error| error.to_string())?;
-        if response.status() != StatusCode::CREATED {
-            return Err(error_text(response));
-        }
-        response
-            .json::<Uploaded>()
-            .map(|uploaded| uploaded.id)
-            .map_err(|error| error.to_string())
-    }
-
-    /// Sends an entry; returns whether it's new (or else replaced one).
-    fn put(&self, uuid: &str, body: &EntryBody<'_>) -> Result<bool, String> {
-        let response = self
-            .client
-            .put(format!("{}/v1/entries/{SOURCE}/{}", self.api, encode(uuid)))
-            .basic_auth(&self.user, Some(&self.password))
-            .json(body)
-            .send()
-            .map_err(|error| error.to_string())?;
-        match response.status() {
-            StatusCode::CREATED => Ok(true),
-            StatusCode::OK => Ok(false),
-            _ => Err(error_text(response)),
-        }
-    }
-}
-
-/// The API's address as a base URL: with `http://` if it has no scheme
-/// (`127.0.0.1:8081`), and without a slash at the end.
-fn api_url(address: &str) -> String {
-    let address = address.trim().trim_end_matches('/');
-    if address.contains("://") {
-        address.to_owned()
-    } else {
-        format!("http://{address}")
-    }
-}
-
-/// An error answer's message, or its status if it has none.
-fn error_text(response: Response) -> String {
-    let status = response.status();
-    match response.json::<ApiError>() {
-        Ok(error) => format!("{status}: {}", error.error),
-        Err(_) => status.to_string(),
-    }
-}
-
-/// Percent-encodes a path segment or a query value (Day One's UUIDs need
-/// nothing, but file names often do).
-fn encode(segment: &str) -> String {
-    segment
-        .bytes()
-        .map(|byte| match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (byte as char).to_string()
-            }
-            _ => format!("%{byte:02X}"),
-        })
-        .collect()
-}
-
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -246,12 +122,11 @@ fn main() {
         thread => thread.to_owned(),
     };
 
-    let loom = Loom {
-        client: Client::new(),
-        api: api_url(&cli.api),
+    let login = Login::Account {
         user: cli.user,
         password,
     };
+    let loom = Loom::new(&cli.api, login);
     if let Err(error) = loom.health() {
         error!(%error, "Failed to log in to Loom");
         process::exit(1);
@@ -285,7 +160,12 @@ fn main() {
 
 /// Uploads an entry's files and sends it. A missing or refused file is
 /// logged and left out; the entry still goes in.
-fn import(loom: &Loom, folder: &Path, thread: &str, entry: &Entry) -> Result<bool, String> {
+fn import(
+    loom: &Loom,
+    folder: &Path,
+    thread: &str,
+    entry: &Entry,
+) -> Result<bool, loom_client::Error> {
     let mut media: Vec<(&str, &Media)> = entry
         .photos
         .iter()
@@ -315,17 +195,18 @@ fn import(loom: &Loom, folder: &Path, thread: &str, entry: &Entry) -> Result<boo
         }
     }
 
-    let body = EntryBody {
+    let body = loom_client::Entry {
         occurred_at: &entry.creation_date,
         thread,
-        content: content(&entry.text, &entry.tags),
-        attachments,
-        location: entry.location.as_ref().map(|location| LocationBody {
+        content: &content(&entry.text, &entry.tags),
+        attachments: &attachments,
+        location: entry.location.as_ref().map(|location| Location {
             lat: location.latitude,
             lon: location.longitude,
         }),
+        source_url: None,
     };
-    loom.put(&entry.uuid, &body)
+    loom.put(SOURCE, &entry.uuid, &body)
 }
 
 /// The name to give a Day One file: the original name, when Day One kept
@@ -493,19 +374,5 @@ mod tests {
             file_name_for(&media("xyz", Some("notes"), None), "abc.xyz"),
             "notes"
         );
-    }
-
-    #[test]
-    fn api_urls() {
-        assert_eq!(api_url("127.0.0.1:8089"), "http://127.0.0.1:8089");
-        assert_eq!(api_url("localhost:8081/"), "http://localhost:8081");
-        assert_eq!(api_url("http://127.0.0.1:8081/"), "http://127.0.0.1:8081");
-        assert_eq!(api_url("https://loom.example"), "https://loom.example");
-    }
-
-    #[test]
-    fn encodes_ids() {
-        assert_eq!(encode("0A1B-c2"), "0A1B-c2");
-        assert_eq!(encode("<a@b>"), "%3Ca%40b%3E");
     }
 }

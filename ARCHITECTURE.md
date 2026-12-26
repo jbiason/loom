@@ -48,11 +48,17 @@ messages, and this document) uses the ones on the right.
 The repository is a Cargo workspace:
 
 - `loom`: the main binary, which serves the web interface and the API.
+- `loom-client`: a client for Loom's [API](#api), which the spools and
+  spinners use. It logs in with the account or a spinner's token, and its
+  errors tell apart what a spinner does about them: try again later (Loom
+  didn't answer), stop (the login is wrong), or leave that entry out (Loom
+  refused it).
 - `spools/dayone`: the Day One spool (`spool-dayone`).
 
 The spinners will be added as their own crates too. Dependencies that
-several crates use (`clap`, `serde`, `tracing`, `tracing-subscriber`) are
-declared once, in the workspace's `Cargo.toml`.
+several crates use (`clap`, `serde`, `thiserror`, `tracing`,
+`tracing-subscriber`, and `loom-client` itself) are declared once, in the
+workspace's `Cargo.toml`.
 
 ## The `loom` binary
 
