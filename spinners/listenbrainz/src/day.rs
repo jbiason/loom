@@ -32,6 +32,23 @@ pub struct Love {
     pub url: Option<String>,
 }
 
+/// Something that happened at some time.
+pub trait Timed {
+    fn at(&self) -> DateTime<Utc>;
+}
+
+impl Timed for Play {
+    fn at(&self) -> DateTime<Utc> {
+        self.at
+    }
+}
+
+impl Timed for Love {
+    fn at(&self) -> DateTime<Utc> {
+        self.at
+    }
+}
+
 /// The newest day that can be sent at `now`.
 pub fn last_ready(now: DateTime<Utc>, timezone: Tz) -> NaiveDate {
     let today = (now - DELAY).with_timezone(&timezone).date_naive();
@@ -53,12 +70,17 @@ pub fn start(day: NaiveDate, timezone: Tz) -> DateTime<Utc> {
         .with_timezone(&Utc)
 }
 
-/// The songs loved on each day that has any, keeping their order.
-pub fn split(loved: Vec<Love>, timezone: Tz) -> BTreeMap<NaiveDate, Vec<Love>> {
+/// The end of `day`, which is when the next one starts.
+pub fn end(day: NaiveDate, timezone: Tz) -> DateTime<Utc> {
+    start(day + Days::new(1), timezone)
+}
+
+/// The songs of each day that has any, keeping their order.
+pub fn split<T: Timed>(songs: Vec<T>, timezone: Tz) -> BTreeMap<NaiveDate, Vec<T>> {
     let mut days: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    for love in loved {
-        let day = love.at.with_timezone(&timezone).date_naive();
-        days.entry(day).or_default().push(love);
+    for song in songs {
+        let day = song.at().with_timezone(&timezone).date_naive();
+        days.entry(day).or_default().push(song);
     }
     days
 }

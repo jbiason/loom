@@ -1,13 +1,16 @@
-//! The conversation in the terminal of the first run with a new name.
+//! The conversations in the terminal: the first run with a new name, and
+//! starting again from another day.
 //!
 //! An answer that doesn't work is asked for again, and nothing is saved
 //! until everything does, so a conversation cut short leaves nothing behind.
 
+use chrono::{NaiveDate, Utc};
 use loom_client::terminal::{ask, ask_default, ask_loom};
 
 use crate::{
     config::{self, Config, ListenBrainzConfig},
     listenbrainz::{self, DEFAULT_API, DEFAULT_SITE, ListenBrainz},
+    state::{self, State},
     timezone::{self, Timezone},
 };
 
@@ -37,8 +40,29 @@ pub fn first_run(name: &str, api: Option<&str>) -> Result<Config, String> {
         .save(name)
         .map_err(|error| format!("failed to save {}: {error}", path.display()))?;
     println!("Saved to {}.", path.display());
-    println!("It starts with yesterday's songs.");
     Ok(config)
+}
+
+/// Makes `day` the next one to bring, and saves that in the state of `name`.
+/// If days from there on were handled already, asks whether to go on first,
+/// and returns `false` if not.
+pub fn start_again(name: &str, day: NaiveDate, state: &mut State) -> Result<bool, String> {
+    let today = Utc::now().with_timezone(&timezone::system()).date_naive();
+    if day > today {
+        return Err(format!("{day} is in the future"));
+    }
+    if state.reached(day) {
+        println!("The days from {day} on that are already in Loom are sent again: changes");
+        println!("made to them in Loom are lost, and the ones deleted there come back.");
+        if !matches!(ask_default("Go on? (y/n)", "n").as_str(), "y" | "Y" | "yes") {
+            return Ok(false);
+        }
+    }
+    state.go_to(day);
+    state
+        .save(name)
+        .map_err(|error| format!("failed to save {}: {error}", state::path(name).display()))?;
+    Ok(true)
 }
 
 /// Asks for ListenBrainz's address and the user's token, until they work. With

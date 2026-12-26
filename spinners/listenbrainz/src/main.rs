@@ -4,9 +4,8 @@
 //! Each user has a name ("listenbrainz"), given in the command line, with a
 //! configuration and a state of its own, so one process runs for each. The
 //! first run with a new name asks for what it needs in the terminal
-//! (`setup`).
-//!
-//! For now, it only works with `--once`.
+//! (`setup`); the next ones start right away. It keeps running, and brings
+//! each day some hours after it's over.
 
 mod config;
 mod day;
@@ -18,10 +17,11 @@ mod timezone;
 
 use std::{
     io::{self, IsTerminal},
-    process,
+    process, thread,
+    time::Duration,
 };
 
-use chrono::{Days, Utc};
+use chrono::{NaiveDate, Utc};
 use clap::Parser;
 use loom_client::{Login, Loom};
 use tracing_subscriber::EnvFilter;
@@ -32,6 +32,10 @@ use crate::{
     state::{Lock, State},
     sync::Sync,
 };
+
+/// How often to look whether there's a new day to bring. Sleeping until then
+/// instead would end late if the computer is suspended in the meantime.
+const INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 /// Brings the songs played and loved on ListenBrainz into Loom.
 #[derive(Debug, Parser)]
@@ -47,8 +51,13 @@ struct Cli {
     #[arg(long, env = "LOOM_API_ADDR")]
     api: Option<String>,
 
-    /// Check once and exit. Required, since it can't keep running yet.
-    #[arg(long, required = true)]
+    /// Start again from this day, such as 2026-12-01, instead of where it
+    /// stopped.
+    #[arg(long, value_name = "DAY")]
+    from: Option<NaiveDate>,
+
+    /// Check once and exit, instead of keeping running.
+    #[arg(long)]
     once: bool,
 }
 
@@ -90,6 +99,18 @@ fn main() {
         )),
     };
 
+    // Start from another day, if asked to.
+    if let Some(day) = cli.from {
+        if state.reached(day) {
+            need_terminal("--from asks before going back");
+        }
+        match setup::start_again(&cli.name, day, &mut state) {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(error) => fail(&error),
+        }
+    }
+
     // The command line and the environment win over the configuration. Said
     // in the log, since the configuration shows another address.
     let api = cli.api.as_deref().unwrap_or(&config.loom.url);
@@ -101,78 +122,105 @@ fn main() {
         );
     }
     let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
-
     let listenbrainz = ListenBrainz::new(&config.listenbrainz.api, &config.listenbrainz.token);
 
-    // Check both logins, and get Loom's timezone and the username, which may
-    // have changed.
-    let health = loom
-        .health()
-        .unwrap_or_else(|error| fail(&message(&error.into(), &cli.name)));
-    let user = listenbrainz
-        .user()
-        .unwrap_or_else(|error| fail(&message(&error.into(), &cli.name)));
-    let source = health.source.unwrap_or_default();
-    let timezone = config
-        .timezone
-        .current(&health.timezone)
-        .unwrap_or_else(|error| fail(&error));
-    tracing::info!(
-        user,
-        source,
-        thread = config.thread,
-        timezone = timezone.name(),
-        "Started"
-    );
+    let mut started = false;
+    // The last day of the last check that worked.
+    let mut checked = None;
 
-    // Find the days to bring: from the last one that is over, the first time,
-    // or from where it started then.
-    let last = day::last_ready(Utc::now(), timezone);
-    let start = *state.start.get_or_insert(last);
-    if let Err(error) = state.save(&cli.name) {
-        fail(&message(&error.into(), &cli.name));
+    loop {
+        // Check Loom's login, every time, since Loom shows when it last heard
+        // from the spinner. Its timezone may have changed.
+        let Some(health) = or_wait(loom.health(), &cli) else {
+            continue;
+        };
+        let timezone = config
+            .timezone
+            .current(&health.timezone)
+            .unwrap_or_else(|error| fail(&error));
+
+        // Only go on if there's a new day, or if the last check failed.
+        let last = day::last_ready(Utc::now(), timezone);
+        if checked == Some(last) {
+            tracing::debug!(%last, "No new day yet");
+            thread::sleep(INTERVAL);
+            continue;
+        }
+
+        // Check ListenBrainz's login, and get the username, which may have
+        // changed too.
+        let Some(user) = or_wait(listenbrainz.user(), &cli) else {
+            continue;
+        };
+        let source = health.source.unwrap_or_default();
+        if !started {
+            started = true;
+            tracing::info!(
+                user,
+                source,
+                thread = config.thread,
+                timezone = timezone.name(),
+                "Started"
+            );
+        }
+
+        // The first time, start from the last day that is over.
+        let start = *state.start.get_or_insert(last);
+        if or_wait(state.save(&cli.name), &cli).is_none() {
+            continue;
+        }
+
+        // Send the days left from before and the ones that gained plays, then
+        // the new ones, and then the ones that gained loved songs.
+        let sync = Sync {
+            name: &cli.name,
+            config: &config,
+            loom: &loom,
+            source: &source,
+            listenbrainz: &listenbrainz,
+            user: &user,
+            timezone,
+            start,
+            last,
+        };
+        let mut sent = Ok(());
+        if config.plays {
+            sent = sync
+                .send_refused(&mut state)
+                .and_then(|()| sync.send_late(&mut state))
+                .and_then(|()| sync.send_new(&mut state));
+        }
+        if config.loved {
+            sent = sent.and_then(|()| sync.send_loved(&mut state));
+        }
+        if or_wait(sent, &cli).is_none() {
+            continue;
+        }
+        checked = Some(last);
+        tracing::info!(%last, "Up to date");
+
+        // Wait for the next check.
+        if cli.once {
+            break;
+        }
+        thread::sleep(INTERVAL);
     }
-    let sync = Sync {
-        name: &cli.name,
-        config: &config,
-        loom: &loom,
-        source: &source,
-        user: &user,
+}
+
+/// The value of a step that worked. If it didn't, waits for the next check
+/// and returns `None`, to start over: Loom or ListenBrainz may be back by
+/// then. Exits instead if the user has to do something, or with `--once`.
+fn or_wait<T, E: Into<sync::Error>>(result: Result<T, E>, cli: &Cli) -> Option<T> {
+    let error = match result {
+        Ok(value) => return Some(value),
+        Err(error) => error.into(),
     };
-
-    // Send the songs played on the days not handled yet, one by one from the
-    // oldest: whenever this stops, the next run goes on from there.
-    if config.plays {
-        let first = state.last.map_or(start, |last| last + Days::new(1));
-        if first > last {
-            tracing::info!(%last, "No new day yet");
-        }
-        for day in first.iter_days().take_while(|day| *day <= last) {
-            let from = day::start(day, timezone);
-            let until = day::start(day + Days::new(1), timezone);
-            let sent = listenbrainz
-                .plays(&user, from, until)
-                .map_err(sync::Error::from)
-                .and_then(|plays| sync.send_plays(day, &plays, until, &mut state));
-            if let Err(error) = sent {
-                fail(&message(&error, &cli.name));
-            }
-        }
+    if cli.once || error.needs_user() {
+        fail(&message(&error, &cli.name));
     }
-
-    // Send the days with songs loved since the last time. That's any day,
-    // since they can arrive much later.
-    if config.loved {
-        let from = day::start(start, timezone);
-        let loved = listenbrainz
-            .loved(&user, from, &config.listenbrainz.site)
-            .unwrap_or_else(|error| fail(&message(&error.into(), &cli.name)));
-        for (day, loved) in day::split(loved, timezone).range(..=last) {
-            if let Err(error) = sync.send_loved(*day, loved, &mut state) {
-                fail(&message(&error, &cli.name));
-            }
-        }
-    }
+    tracing::warn!(%error, "Failed; trying again in an hour");
+    thread::sleep(INTERVAL);
+    None
 }
 
 /// What to tell the user about an error: what to do, for a token that

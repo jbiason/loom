@@ -20,7 +20,8 @@ const COUNTED_DAYS: usize = 14;
 #[derive(Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct State {
-    /// The first day to bring: the last one that was ready in the first run.
+    /// The first day to bring: the last one that was ready in the first run,
+    /// or an earlier one the user asked for.
     pub start: Option<NaiveDate>,
     /// The last day whose plays were handled: sent, refused by Loom, or
     /// without any.
@@ -35,13 +36,28 @@ pub struct State {
 
 impl State {
     /// Notes (without saving it) that the plays of `day` were handled, and
-    /// how many it had.
+    /// how many it had. It may have been handled before.
     pub fn handled(&mut self, day: NaiveDate, plays: usize) {
-        self.last = Some(day);
+        self.last = self.last.max(Some(day));
         self.plays.insert(day, plays);
         while self.plays.len() > COUNTED_DAYS {
             self.plays.pop_first();
         }
+    }
+
+    /// Whether anything was sent for `day` or later, or could have been.
+    pub fn reached(&self, day: NaiveDate) -> bool {
+        self.last >= Some(day) || self.loved.range(day..).next().is_some()
+    }
+
+    /// Forgets (without saving it) what was done from `day` on, so that it's
+    /// the next one.
+    pub fn go_to(&mut self, day: NaiveDate) {
+        self.start = Some(self.start.map_or(day, |start| start.min(day)));
+        self.last = day.pred_opt();
+        self.refused.split_off(&day);
+        self.plays.split_off(&day);
+        self.loved.split_off(&day);
     }
 
     /// Loads the state of `name`, or the default if it has none.
@@ -90,5 +106,47 @@ mod tests {
         assert_eq!(state.last, Some(day(20)));
         assert_eq!(state.plays.len(), COUNTED_DAYS);
         assert_eq!(state.plays.first_key_value(), Some((&day(7), &0)));
+    }
+
+    #[test]
+    fn handles_a_day_again() {
+        let day = |day| NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
+        let mut state = State::default();
+        for handled in 5..=20 {
+            state.handled(day(handled), 1);
+        }
+        state.handled(day(10), 2);
+        // Too old to be counted.
+        state.handled(day(5), 2);
+        assert_eq!(state.last, Some(day(20)));
+        assert_eq!(state.plays[&day(10)], 2);
+        assert_eq!(state.plays.first_key_value(), Some((&day(7), &1)));
+    }
+
+    #[test]
+    fn goes_to_another_day() {
+        let day = |day| NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
+        let mut state = State {
+            start: Some(day(5)),
+            refused: [day(6), day(8)].into(),
+            loved: [(day(5), 1), (day(9), 1)].into(),
+            ..State::default()
+        };
+        for handled in 5..=8 {
+            state.handled(day(handled), 1);
+        }
+        assert!(state.reached(day(9)));
+        assert!(!state.reached(day(10)));
+
+        state.go_to(day(7));
+        assert_eq!(state.start, Some(day(5)));
+        assert_eq!(state.last, Some(day(6)));
+        assert_eq!(state.refused, [day(6)].into());
+        assert_eq!(state.plays, [(day(5), 1), (day(6), 1)].into());
+        assert_eq!(state.loved, [(day(5), 1)].into());
+
+        state.go_to(day(1));
+        assert_eq!(state.start, Some(day(1)));
+        assert!(state.plays.is_empty());
     }
 }
