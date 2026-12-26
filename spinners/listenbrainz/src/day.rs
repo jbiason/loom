@@ -6,7 +6,7 @@
 
 use std::{
     cmp::Reverse,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
 };
 
 use chrono::{DateTime, Days, NaiveDate, NaiveTime, TimeDelta, TimeZone, Utc};
@@ -89,7 +89,7 @@ pub fn end(day: NaiveDate, timezone: Tz) -> DateTime<Utc> {
 pub fn without_repeats(mut plays: Vec<Play>) -> Vec<Play> {
     let mut last = HashMap::new();
     plays.retain(|play| {
-        let song = (key(&play.artist), key(&play.title));
+        let song = song_key(play);
         let repeat = last.get(&song).is_some_and(|at| play.at - *at <= REPEAT);
         if !repeat {
             last.insert(song, play.at);
@@ -109,56 +109,59 @@ pub fn split<T: Timed>(songs: Vec<T>, timezone: Tz) -> BTreeMap<NaiveDate, Vec<T
     days
 }
 
-/// The songs played on a day as Markdown: the totals, then a line per artist, from
-/// the most played, with their songs in the same order.
+/// The songs played on a day as Markdown: the totals, then a list with each
+/// song once, from the most played; the ones with as many plays, in the order
+/// they were first played.
 pub fn plays_text(plays: &[Play]) -> String {
-    let mut artists: Names<Names<()>> = Names::default();
+    let mut songs: Vec<(&Play, usize)> = Vec::new();
+    // Where each one is in `songs`.
+    let mut known = HashMap::new();
+    let mut artists = HashSet::new();
     for play in plays {
-        artists.add(&play.artist).add(&play.title);
+        artists.insert(key(&play.artist));
+        let at = *known.entry(song_key(play)).or_insert(songs.len());
+        if at == songs.len() {
+            songs.push((play, 0));
+        }
+        songs[at].1 += 1;
     }
-    let artists = artists.most_played();
+    // Keeps the order between equals.
+    songs.sort_by_key(|(_, times)| Reverse(*times));
+
     let mut text = format!(
         "{}, {}\n",
         count(plays.len(), "song"),
         count(artists.len(), "artist")
     );
-    for artist in artists {
-        let songs: Vec<_> = artist
-            .inner
-            .most_played()
-            .into_iter()
-            .map(|song| {
-                let title = markdown::escape(&song.name, Some(' '));
-                match song.plays {
-                    1 => title,
-                    plays => format!("{title} ×{plays}"),
-                }
-            })
-            .collect();
-        text.push_str(&format!(
-            "\n{} ({}): {}",
-            markdown::line(&artist.name),
-            artist.plays,
-            songs.join(", ")
-        ));
+    for (song, times) in songs {
+        text.push_str(&song_line(&song.title, &song.artist, None));
+        if times > 1 {
+            text.push_str(&format!(", played {times} times"));
+        }
     }
     text
 }
 
-/// The songs loved on a day as Markdown, with a line for each, in the order
-/// given.
+/// The songs loved on a day as Markdown: how many, then a list with them, in
+/// the order given.
 pub fn loved_text(loved: &[Love]) -> String {
     let mut text = format!("Loved {}\n", count(loved.len(), "song"));
     for love in loved {
-        let title = match &love.url {
-            Some(url) => markdown::link(&love.title, url),
-            None => markdown::line(&love.title),
-        };
-        let artist = markdown::collapse(love.artist.trim());
-        let artist = markdown::escape(&artist, Some(' '));
-        text.push_str(&format!("\n{title}, by {artist}"));
+        text.push_str(&song_line(&love.title, &love.artist, love.url.as_deref()));
     }
     text
+}
+
+/// A song as an item of a Markdown list, on a line of its own, with a link in
+/// its title if it has a page.
+fn song_line(title: &str, artist: &str, url: Option<&str>) -> String {
+    let title = title.trim();
+    let title = match url {
+        Some(url) => markdown::link(title, url),
+        None => markdown::escape(&markdown::collapse(title), Some('"')),
+    };
+    let artist = markdown::escape(&markdown::collapse(artist.trim()), Some('*'));
+    format!("\n- **\"{title}\"** by **{artist}**")
 }
 
 /// `1 song`, `2 songs`.
@@ -175,37 +178,9 @@ fn key(name: &str) -> String {
     markdown::collapse(name.trim()).to_lowercase()
 }
 
-/// Names and how many plays each has, with something else about each. They're
-/// the same one if their `key` is.
-#[derive(Default)]
-struct Names<T>(BTreeMap<String, Name<T>>);
-
-#[derive(Default)]
-struct Name<T> {
-    /// As it was first written.
-    name: String,
-    plays: usize,
-    inner: T,
-}
-
-impl<T: Default> Names<T> {
-    /// Counts a play for `name`.
-    fn add(&mut self, name: &str) -> &mut T {
-        let known = self.0.entry(key(name)).or_insert_with(|| Name {
-            name: markdown::collapse(name.trim()),
-            ..Name::default()
-        });
-        known.plays += 1;
-        &mut known.inner
-    }
-
-    /// From the most played; the ones with as many plays, alphabetically.
-    fn most_played(self) -> Vec<Name<T>> {
-        let mut names: Vec<_> = self.0.into_values().collect();
-        // Keeps the map's order, which is alphabetical, between equals.
-        names.sort_by_key(|name| Reverse(name.plays));
-        names
-    }
+/// What tells whether two plays are of the same song.
+fn song_key(play: &Play) -> (String, String) {
+    (key(&play.artist), key(&play.title))
 }
 
 #[cfg(test)]
@@ -269,13 +244,14 @@ mod tests {
         assert_eq!(
             plays_text(&plays),
             "5 songs, 3 artists\n\n\
-             Röyksopp (3): Some Resolve ×2, Tell Him\n\
-             Abba (1): SOS\n\
-             Sia (1): Solsbury Hill"
+             - **\"Some Resolve\"** by **Röyksopp**, played 2 times\n\
+             - **\"Solsbury Hill\"** by **Sia**\n\
+             - **\"Tell Him\"** by **Röyksopp**\n\
+             - **\"SOS\"** by **Abba**"
         );
         assert_eq!(
             plays_text(&plays[..1]),
-            "1 song, 1 artist\n\nSia (1): Solsbury Hill"
+            "1 song, 1 artist\n\n- **\"Solsbury Hill\"** by **Sia**"
         );
     }
 
@@ -300,7 +276,9 @@ mod tests {
         let plays = [play(at, "#", "*Asterisk*"), play(at, "1. FC", "_[x](y)_")];
         assert_eq!(
             plays_text(&plays),
-            "2 songs, 2 artists\n\n\\# (1): \\*Asterisk\\*\n1\\. FC (1): \\_\\[x\\](y)\\_"
+            "2 songs, 2 artists\n\n\
+             - **\"\\*Asterisk\\*\"** by **#**\n\
+             - **\"\\_\\[x\\](y)\\_\"** by **1. FC**"
         );
     }
 
@@ -337,8 +315,8 @@ mod tests {
         assert_eq!(
             loved_text(&loved),
             "Loved 2 songs\n\n\
-             [\\[One\\]](https://a.example/1/), by A\\*B\n\
-             2\\. Two, by A\\*B"
+             - **\"[\\[One\\]](https://a.example/1/)\"** by **A\\*B**\n\
+             - **\"2. Two\"** by **A\\*B**"
         );
         assert!(loved_text(&loved[..1]).starts_with("Loved 1 song\n"));
     }
