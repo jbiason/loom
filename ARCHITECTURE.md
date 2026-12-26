@@ -23,8 +23,8 @@ Entries can also come from other programs, through Loom's API (see
   holds a lot of thread at once, while a spinner makes it a little at a
   time. The Day One spool exists (see [Spools](#spools)).
 - *Spinners*: small separate programs that keep pulling your content from
-  other places and push it into Loom. The first one, for Mastodon and
-  Pixelfed, is being written (see [Spinners](#spinners)).
+  other places and push it into Loom. The first one is for Mastodon and
+  Pixelfed (see [Spinners](#spinners)).
 - *Gallery* (planned): an API for other services to show Loom's content,
   the opposite direction of the spinners' API. A tapestry is made to be
   shown, and the gallery is where others see it.
