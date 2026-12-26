@@ -13,7 +13,9 @@ journal stays on your computer, behind a login.
 
 > **Status:** in development, before the first release. It works, but until
 > then an update may change the database in a way that means starting over
-> with an empty one. Keep the originals of what you import.
+> with an empty one. Before updating, [export your journal](#your-data), so
+> that you can import it into the new version, and keep the originals of what
+> you import.
 
 ## What it does
 
@@ -218,9 +220,24 @@ directories. Keep the copy private: besides your journal, it has the tokens
 that let the spinners use your accounts. If you use PostgreSQL, back up its
 database too.
 
+`loom export loom.zip` puts all of that in a single file, from either
+database, and nothing has to be stopped. Keep it private as well. It leaves out
+spinners that run on another computer.
+
 Loom itself sends nothing to anyone, with one exception: opening a map loads it from
 [OpenStreetMap](https://www.openstreetmap.org/), which can tell what area
 you're looking at.
+
+### Moving to another computer or database
+
+1. Stop Loom and the spinners, and run `loom export loom.zip`.
+2. On the other computer, before running Loom there for the first time, run
+   `loom import loom.zip`. For another database, add `--database-url` to it.
+3. Start Loom and the spinners there. Your login is the same, and the spinners
+   go on from where they were, with the same names and tokens.
+
+Loom only imports into a new Loom, and never replaces anything. On the same
+computer, move the directories in the table above somewhere else first.
 
 ## Learning more
 

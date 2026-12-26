@@ -15,11 +15,11 @@ getrandom = "0.4.4"
 iana-time-zone.workspace = true
 kamadak-exif = "0.6.2"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
-miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 sea-orm = { version = "2.0.4", default-features = false, features = ["macros", "with-chrono", "runtime-tokio-rustls", "sqlx-sqlite", "sqlx-postgres"] }
 sea-orm-migration = { version = "2.0.4", default-features = false, features = ["runtime-tokio-rustls", "sqlx-sqlite", "sqlx-postgres"] }
 serde.workspace = true
+serde_json.workspace = true
 sha2 = "0.11.3"
 thiserror.workspace = true
 tokio = { version = "1.54.1", features = ["fs", "macros", "rt-multi-thread", "net", "sync"] }
@@ -28,3 +28,4 @@ toml.workspace = true
 topcoat = { version = "=0.12.1", default-features = false, features = ["discover", "multipart", "router", "serve", "session", "sse", "view"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }

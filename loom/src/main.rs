@@ -1,8 +1,11 @@
 mod api;
+mod archive;
 mod cleanup;
 mod cli;
 mod config;
 mod db;
+mod export;
+mod import;
 mod kmz;
 mod photo;
 mod storage;
@@ -13,7 +16,7 @@ mod upload;
 
 use std::{
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process,
     time::Duration,
 };
@@ -26,8 +29,10 @@ use topcoat::router::RouterService;
 use tracing_subscriber::EnvFilter;
 
 use crate::{
-    cli::Cli,
+    archive::{Journal, Places, Settings},
+    cli::{Cli, Command},
     config::{AccountConfig, BeadsConfig, Config, DisplayConfig},
+    import::{Import, Why},
     storage::Storage,
     ui::dates::DateFormatter,
     updates::Updates,
@@ -47,6 +52,19 @@ async fn main() -> std::io::Result<()> {
         .init();
 
     let cli = Cli::parse();
+
+    // The other commands do their work and end; the rest is serving Loom.
+    match &cli.command {
+        Some(Command::Export { file }) => {
+            export(file, &cli.database_url).await;
+            return Ok(());
+        }
+        Some(Command::Import { file }) => {
+            import(file, &cli.database_url).await;
+            return Ok(());
+        }
+        None => {}
+    }
 
     let data_dir = data_dir();
     match tokio::fs::create_dir_all(&data_dir).await {
@@ -84,7 +102,7 @@ async fn main() -> std::io::Result<()> {
         }
     };
 
-    let storage = Storage::new(data_dir.join("attachments"), data_dir.join("thumbnails"));
+    let storage = storage();
     cleanup::sweep(&db, &storage).await;
 
     tracing::info!("Loom takes beads of up to {bead_limit}");
@@ -135,6 +153,137 @@ async fn main() -> std::io::Result<()> {
         topcoat::serve(api_listener, api)
     )?;
     Ok(())
+}
+
+/// Saves everything to the ZIP file `file`, for `loom export`.
+///
+/// Exits with 1 if it can't, and with 2 if only some attached files couldn't
+/// be saved, like the spools do.
+async fn export(file: &Path, database_url: &str) {
+    // Checked first, not to find out after all the work.
+    if file.symlink_metadata().is_ok() {
+        tracing::error!(path = %file.display(), "The file to export to already exists");
+        process::exit(1);
+    }
+
+    // Before the database (see `export`).
+    let settings = match Settings::read(&places()) {
+        Ok(settings) => settings,
+        Err(error) => {
+            tracing::error!(%error, "Failed to read the configuration");
+            process::exit(1);
+        }
+    };
+
+    let db = match db::connect(database_url).await {
+        Ok(db) => db,
+        Err(error) => {
+            tracing::error!(?error, "Failed to set up the database");
+            process::exit(1);
+        }
+    };
+    let journal = match Journal::load(&db).await {
+        Ok(journal) => journal,
+        Err(error) => {
+            tracing::error!(?error, "Failed to load the journal");
+            process::exit(1);
+        }
+    };
+
+    let spinners: Vec<_> = settings.spinners().collect();
+    tracing::info!(entries = journal.entries.len(), ?spinners, "Exporting");
+    let missing = match export::write(file, &settings, &journal, &storage()) {
+        Ok(missing) => missing,
+        Err(error) => {
+            tracing::error!(%error, path = %file.display(), "Failed to export");
+            process::exit(1);
+        }
+    };
+
+    println!("Saved to {}.", file.display());
+    println!("Keep it private: it has your journal, and the tokens that let the spinners");
+    println!("use your accounts.");
+    for path in &missing {
+        println!("missing: {}", path.display());
+    }
+    if !missing.is_empty() {
+        process::exit(2);
+    }
+}
+
+/// Loads the ZIP file `file` into a new Loom, for `loom import`.
+///
+/// Exits with 1 if it can't, and with 2 if only some attached files couldn't
+/// be loaded, like `export`.
+async fn import(file: &Path, database_url: &str) {
+    let mut import = match Import::open(file) {
+        Ok(import) => import,
+        Err(error) => {
+            tracing::error!(%error, path = %file.display(), "Failed to read the export");
+            process::exit(1);
+        }
+    };
+
+    // Everything that could stop it is checked before changing anything.
+    let places = places();
+    let in_the_way = import.in_the_way(&places);
+    if !in_the_way.is_empty() {
+        for path in &in_the_way {
+            println!("already there: {}", path.display());
+        }
+        tracing::error!("Loom only imports into a new Loom: move these files away first");
+        process::exit(1);
+    }
+    let data_dir = data_dir();
+    if let Err(error) = tokio::fs::create_dir_all(&data_dir).await {
+        tracing::error!(%error, path = %data_dir.display(), "Failed to create the data directory");
+        process::exit(1);
+    }
+    let db = match db::connect(database_url).await {
+        Ok(db) => db,
+        Err(error) => {
+            tracing::error!(?error, "Failed to set up the database");
+            process::exit(1);
+        }
+    };
+    match db::restore::is_new(&db).await {
+        Ok(true) => {}
+        Ok(false) => {
+            tracing::error!("Loom only imports into a new Loom: this database is already in use");
+            process::exit(1);
+        }
+        Err(error) => {
+            tracing::error!(?error, "Failed to check the database");
+            process::exit(1);
+        }
+    }
+
+    let entries = import.entries();
+    let spinners: Vec<_> = import.spinners().collect();
+    tracing::info!(entries, ?spinners, "Importing");
+    let lost = match import.store_files(&storage()).await {
+        Ok(lost) => lost,
+        Err(error) => {
+            tracing::error!(%error, "Failed to import the attached files");
+            process::exit(1);
+        }
+    };
+    if let Err(error) = import.save(&db, &places).await {
+        tracing::error!(?error, "Failed to import");
+        process::exit(1);
+    }
+
+    println!("Imported {entries} knots. Start Loom as usual: the login is the same.");
+    for bead in &lost {
+        let why = match bead.why {
+            Why::Missing => "missing",
+            Why::Damaged => "damaged",
+        };
+        println!("{why}: {}, from the knot of {}", bead.name, bead.date);
+    }
+    if !lost.is_empty() {
+        process::exit(2);
+    }
 }
 
 /// Asks for the account and the timezone in the terminal and creates the
@@ -243,4 +392,33 @@ fn data_dir() -> PathBuf {
         .expect("could not find the home directory")
         .data_dir()
         .join("loom")
+}
+
+/// Loom's state directory, `$XDG_STATE_HOME/loom` (default
+/// `~/.local/state/loom`). Only the spinners use it.
+///
+/// # Panics
+///
+/// If the home directory can't be found.
+fn state_dir() -> PathBuf {
+    Xdg::new()
+        .expect("could not find the home directory")
+        .state_dir()
+        .expect("XDG always has a state directory")
+        .join("loom")
+}
+
+/// Where the configuration files of Loom and its spinners are.
+fn places() -> Places {
+    Places {
+        loom: config::path(),
+        spinners: config_dir().join("spinners"),
+        states: state_dir().join("spinners"),
+    }
+}
+
+/// The attached files and their thumbnails, in the data directory.
+fn storage() -> Storage {
+    let data_dir = data_dir();
+    Storage::new(data_dir.join("attachments"), data_dir.join("thumbnails"))
 }

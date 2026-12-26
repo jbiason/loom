@@ -545,6 +545,27 @@ pub async fn after(
     with_attachments(db, entries).await
 }
 
+/// All entries, with their threads and attachments, in the order they were
+/// saved.
+pub async fn all(db: &impl ConnectionTrait) -> Result<Vec<Saved>, Error> {
+    let entries = Entity::find()
+        .find_both_related(thread::Entity)
+        .order_by_asc(Column::Id)
+        .all(db)
+        .await
+        .map_err(Error::LoadEntries)?;
+    // Not by the entries' ids, as `with_attachments` does: a database only
+    // takes so many values in a query.
+    let attachments = attachment::Entity::find()
+        .find_both_related(file::Entity)
+        .filter(attachment::Column::EntryId.is_not_null())
+        .order_by_asc(attachment::Column::Id)
+        .all(db)
+        .await
+        .map_err(Error::LoadAttachments)?;
+    Ok(join_attachments(entries, attachments))
+}
+
 /// Adds each entry's attachments, with their files, in the order they were
 /// uploaded, loaded for all the entries with a single query.
 async fn with_attachments(
@@ -559,7 +580,14 @@ async fn with_attachments(
         .all(db)
         .await
         .map_err(Error::LoadAttachments)?;
+    Ok(join_attachments(entries, attachments))
+}
 
+/// Puts each of the `attachments` with its entry, keeping their order.
+fn join_attachments(
+    entries: Vec<(Model, thread::Model)>,
+    attachments: Vec<attachment::WithFile>,
+) -> Vec<Saved> {
     let mut by_entry: HashMap<i32, Vec<attachment::WithFile>> = HashMap::new();
     for (attachment, file) in attachments {
         if let Some(entry_id) = attachment.entry_id {
@@ -569,13 +597,13 @@ async fn with_attachments(
                 .push((attachment, file));
         }
     }
-    Ok(entries
+    entries
         .into_iter()
         .map(|(entry, thread)| {
             let attachments = by_entry.remove(&entry.id).unwrap_or_default();
             (entry, thread, attachments)
         })
-        .collect())
+        .collect()
 }
 
 /// How many entries the thread `thread_id` has.

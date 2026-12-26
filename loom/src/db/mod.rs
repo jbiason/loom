@@ -1,10 +1,12 @@
 //! Database: one module per table (its model and the operations on it), plus
-//! the migrations that create and change the tables.
+//! the migrations that create and change the tables, and `restore`, which
+//! fills all of them from an export.
 
 pub mod attachment;
 pub mod entry;
 pub mod file;
 pub mod migrations;
+pub mod restore;
 pub mod spinner;
 pub mod thread;
 
@@ -68,6 +70,8 @@ pub enum Error {
     LoadSpinners(#[source] DbErr),
     #[error("failed to save the spinner")]
     SaveSpinner(#[source] DbErr),
+    #[error("failed to save the imported journal")]
+    Restore(#[source] DbErr),
     #[error("failed to make a token")]
     MakeToken(#[source] getrandom::Error),
     #[error("the spinner doesn't exist")]

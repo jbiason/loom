@@ -84,7 +84,9 @@ compile.
 
 1. Sets up logging (`tracing`, see [Logging](#logging)).
 2. Parses the command line (`cli`). Every option can also come from an
-   environment variable (`LOOM_SERVER_ADDR`, `LOOM_DATABASE_URL`, ...).
+   environment variable (`LOOM_SERVER_ADDR`, `LOOM_DATABASE_URL`, ...). With
+   a command, such as `loom export`, it does only that and exits (see
+   [Export and import](#export-and-import)).
 3. Creates the data directory.
 4. Loads the configuration file (`config`). If there is none, it asks for a
    username, a password and the timezone in the terminal, and writes the file
@@ -151,6 +153,10 @@ they are printed as they are.
   - `spinner`: the spinners: adding and revoking them, their tokens, and
     finding one by its token.
   - `migrations`: the schema.
+  - `restore`: filling all tables of a new database, for `import`.
+- `export` and `import`: saving everything to a ZIP file, and loading it into
+  a new Loom (see [Export and import](#export-and-import)). `archive` is what
+  both share: the file's format, and where the configuration files are.
 - `kmz`: reading the KML file inside a KMZ archive.
 - `photo`: reading where and when a photo was taken, from its EXIF data.
 - `storage`: the attached files and their thumbnails on disk.
@@ -826,14 +832,13 @@ during a big import misses some, and shows them after a reload.
   KMZ, so downloading it gives back the file that was attached. The card's
   link carries what the map loads in `data-map`: the file itself, or that
   address.
-- **Loom reads only what a KMZ needs** (`kmz`): the archive's central
-  directory, to find the KML file, and that file, stored as is or
-  compressed with DEFLATE, inflated by `miniz_oxide`. ZIP64 archives and
-  encrypted files aren't supported, and the checksums aren't checked. The
-  extracted KML may be up to 50 MB (checked again while inflating, since an
-  archive's sizes can't be trusted), so a small archive can't fill the
-  memory. Other KML files in the archive, which the first one may load with
-  a `NetworkLink`, are not followed yet.
+- **Loom extracts only the KML file it needs** (`kmz`, with the `zip`
+  crate), stored as is or compressed with DEFLATE, the only method KMZ files
+  use. The crate's other methods, and encryption, are left out, since each
+  brings more dependencies. The extracted KML may be up to 50 MB (counted
+  while inflating, since an archive's sizes can't be trusted), so a small
+  archive can't fill the memory. Other KML files in the archive, which the
+  first one may load with a `NetworkLink`, are not followed yet.
 - **Map files are recognized by name or type:** a `.gpx`, `.kml` or `.kmz`
   extension, or `application/gpx+xml`, `application/vnd.google-earth.kml+xml`
   or `application/vnd.google-earth.kmz`. Browsers rarely know these types,
@@ -844,6 +849,59 @@ during a big import misses some, and shows them after a reload.
   Opening a map loads tiles from them, which tells them roughly what area is
   being looked at; nothing is loaded until a map is opened. Another tile
   provider, or a self-hosted one, is a single address in `map.js`.
+
+### Export and import
+
+`loom export FILE` saves everything to a ZIP file: `loom.json` (the threads,
+entries and spinners), `loom.toml`, the attached files, laid out as in the
+data directory, and each spinner's configuration and state
+(`spinners/<name>/config.toml` and `state.json`).
+
+- **It doesn't depend on the database,** unlike a copy of the data directory:
+  it can go from SQLite to PostgreSQL, or to a Loom whose tables changed.
+- **The spinners' tokens go on working after an import,** since `loom.json`
+  has their hashes, and the spinners' configurations the tokens themselves.
+  Leaving the spinners out would be worse than making new tokens: a new
+  spinner can't take the source of existing entries.
+- **The spinners' states are saved too.** Without its state, the one for
+  Mastodon would bring the whole account again, over what was edited in Loom,
+  and the one for ListenBrainz would start from yesterday, leaving days out.
+- **Only the spinners on the same computer are saved.** Loom reads their files
+  from where they keep them, which `loom-client` decides, so both have to
+  agree.
+- **Loom and the spinners may be running.** The states are read first, and
+  then the database, in one transaction: an entry sent in between is only sent
+  again. Attached files never change, and only a start of Loom removes them.
+- **The file is private.** It has the spinners' tokens for other services as
+  they are, so only the user can read it, and what's unzipped from it.
+- **The attached files aren't compressed,** since most are photos and videos,
+  which already are. One missing from the disk is reported and left out, and
+  the command then exits with `2`.
+- **Ids are saved,** and an import keeps them. Browsers keep attached
+  files for good by their address, which has the id, so new ids would show the
+  wrong ones.
+- **`version` in `loom.json`** is the format's, not Loom's.
+- **Thumbnails are left out,** since Loom makes them again, and so are uploads
+  whose entry wasn't saved.
+
+`loom import FILE` loads that file:
+
+- **Only into a new Loom:** none of the configuration files in the export may
+  exist, and the database may only have the thread it starts with. Merging two
+  journals would need deciding what to do about every clash. All of this is
+  checked before anything is changed.
+- **All or nothing.** The configuration files are written while the database's
+  transaction is still open, and removed again if anything fails. Attached
+  files are stored before, and stay after a failure: without rows they are
+  harmless, and the next try uses them.
+- **Attached files are checked against their hash.** One that is damaged or
+  missing is reported and left out, but its entry isn't, and the command then
+  exits with `2`.
+- **What names files on disk is checked,** the hashes and the spinners' names,
+  so that a ZIP file from somewhere else can't write outside Loom's
+  directories.
+- **PostgreSQL has to be told where the ids go on from,** after rows that
+  brought their own. SQLite knows by itself.
 
 ### Files
 
