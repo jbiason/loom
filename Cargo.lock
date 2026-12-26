@@ -1807,6 +1807,7 @@ dependencies = [
  "chrono-tz",
  "clap",
  "etcetera",
+ "getrandom 0.4.4",
  "iana-time-zone",
  "image",
  "kamadak-exif",
