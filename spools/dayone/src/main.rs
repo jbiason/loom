@@ -131,23 +131,28 @@ fn main() {
         process::exit(1);
     }
 
-    let total = journal.entries.len();
-    tracing::info!(total, thread, "Importing");
+    tracing::info!(total = journal.entries.len(), thread, "Importing");
     let (mut created, mut replaced) = (0, 0);
     let mut failed = Vec::new();
-    for (index, entry) in journal.entries.iter().enumerate() {
-        eprint!("\r{}/{total}", index + 1);
+    for entry in &journal.entries {
         match import(&loom, &folder, &thread, entry) {
-            Ok(true) => created += 1,
-            Ok(false) => replaced += 1,
+            Ok(true) => {
+                tracing::info!(uuid = entry.uuid, "Sent an entry");
+                created += 1;
+            }
+            Ok(false) => {
+                tracing::info!(
+                    uuid = entry.uuid,
+                    "Sent an entry again, replacing the one in Loom"
+                );
+                replaced += 1;
+            }
             Err(error) => {
-                eprintln!();
                 tracing::warn!(uuid = entry.uuid, %error, "Failed to import an entry");
                 failed.push((entry.uuid.clone(), error));
             }
         }
     }
-    eprintln!();
     tracing::info!(created, replaced, failed = failed.len(), "Done");
     for (uuid, error) in &failed {
         println!("failed: {uuid}: {error}");
