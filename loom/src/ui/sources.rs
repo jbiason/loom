@@ -9,8 +9,9 @@ use super::database;
 use crate::db;
 
 /// The names of the spools' sources. Unlike spinners, they aren't added in
-/// Loom, so there's nowhere else to get them from.
-const SPOOLS: [(&str, &str); 1] = [("dayone", "Day One")];
+/// Loom, so there's nowhere else to get them from. ListenBrainz's is also its
+/// spinner's, whose name wins if there's one.
+const SPOOLS: [(&str, &str); 2] = [("dayone", "Day One"), ("listenbrainz", "ListenBrainz")];
 
 /// The sources' names. A page loads them once, for all of its cards.
 pub struct Sources(HashMap<String, String>);
@@ -65,6 +66,7 @@ mod tests {
         for (source, name) in [
             (Some("my-mastodon"), Some("My Mastodon")),
             (Some("dayone"), Some("Day One")),
+            (Some("listenbrainz"), Some("ListenBrainz")),
             (Some("other"), Some("other")),
             (None, None),
         ] {

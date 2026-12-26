@@ -67,23 +67,35 @@ pub fn start_again(name: &str, day: NaiveDate, state: &mut State) -> Result<bool
     Ok(true)
 }
 
-/// Asks for ListenBrainz's address and the user's token, until they work. With
-/// another address than the official one, asks for the site's too.
+/// Asks which ListenBrainz it is and for the user's token, until they work.
+/// Only for the user's own instance, asks for the API's and the site's
+/// addresses.
 fn ask_listenbrainz() -> ListenBrainzConfig {
     loop {
-        let api = ask_url("ListenBrainz's API", DEFAULT_API);
+        println!("Which ListenBrainz do you use?");
+        println!("  (1) the default one, {DEFAULT_SITE}");
+        println!("  (2) your own instance");
+        let api = match ask_choice("ListenBrainz", 2, 1) {
+            1 => DEFAULT_API.to_owned(),
+            _ => ask_url("Its API's address", None),
+        };
         if api.starts_with("http://") {
             println!("  Note: with http://, the token isn't encrypted on its way there.");
         }
+        let settings = if api == DEFAULT_API {
+            format!("{DEFAULT_SITE}/settings/")
+        } else {
+            "its settings page".to_owned()
+        };
         loop {
-            let token = ask("ListenBrainz token (from its settings page): ");
+            let token = ask(&format!("ListenBrainz token (from {settings}): "));
             match ListenBrainz::new(&api, &token).user() {
                 Ok(user) => {
                     println!("  Connected, as {user:?}.");
                     let site = if api == DEFAULT_API {
                         DEFAULT_SITE.to_owned()
                     } else {
-                        ask_url("Its site, for links", &api)
+                        ask_url("Its site, for links", Some(&api))
                     };
                     return ListenBrainzConfig { token, api, site };
                 }
@@ -98,10 +110,15 @@ fn ask_listenbrainz() -> ListenBrainzConfig {
     }
 }
 
-/// Asks for a web address, offering `default`, until it's one.
-fn ask_url(question: &str, default: &str) -> String {
+/// Asks for a web address, offering `default` if there's one, until it's
+/// valid.
+fn ask_url(question: &str, default: Option<&str>) -> String {
     loop {
-        match listenbrainz::parse_url(&ask_default(question, default)) {
+        let answer = match default {
+            Some(default) => ask_default(question, default),
+            None => ask(&format!("{question}: ")),
+        };
+        match listenbrainz::parse_url(&answer) {
             Ok(url) => return url,
             Err(error) => println!("  Error: {error}."),
         }

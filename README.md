@@ -119,7 +119,7 @@ way. For those, import its export, as below.
 
 **What you send to ListenBrainz is public,** with your username. The knots in
 Loom stay private. ListenBrainz is open source, so you can also run your own:
-the spinner asks for its address.
+the spinner asks which one you use.
 
 **If your music goes to Last.fm,** ListenBrainz can get it from there: connect
 Last.fm in its settings. You don't need Last.fm Pro or an API key. New plays
