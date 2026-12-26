@@ -125,7 +125,8 @@ they are printed as they are.
   - `attachment`: files attached to entries, or uploaded and waiting for
     their entry to be saved.
   - `file`: the stored files, one row per file on disk.
-  - `spinner`: the spinners, and finding one by its token.
+  - `spinner`: the spinners: adding and revoking them, their tokens, and
+    finding one by its token.
   - `migrations`: the schema.
 - `kmz`: reading the KML file inside a KMZ archive.
 - `photo`: reading where and when a photo was taken, from its EXIF data.
@@ -147,6 +148,8 @@ they are printed as they are.
     and its parts, a month, a day, an entry's card, a thread's label, an entry's location
     link, the "New entry" thread select).
   - `entries`, `threads`: the routes that edit entries and threads.
+  - `settings`: the settings page, with a module for each section's routes
+    (`spinners`).
   - `attachments`: the upload route (see `upload`), serving attached files
     (and the thumbnails of images, and the KML inside a KMZ), and the
     panels' attachment list.
@@ -270,7 +273,7 @@ closed.
   so a tab can be reloaded or bookmarked. Both pages share the same panels
   and viewers, so cards work the same on either.
 - **A journal page can show only one thread.** A select in the top bar, left
-  of "Log out", picks it ("All threads", or one of them), and picking reloads
+  of "Settings", picks it ("All threads", or one of them), and picking reloads
   the page with the thread in the query (`?thread=3`), so a filtered page
   can be reloaded or bookmarked, and each browser tab filters on its own.
   The tab links keep it. An unknown thread (such as a deleted one, from an old bookmark) is
@@ -389,8 +392,15 @@ during a big import misses some, and shows them after a reload.
   table keeps its name, its `source`, and the token's SHA-256, never the
   token: tokens are long and random, so they need no slow hash like the
   password's. It's looked up on every request, so revoking works right away;
-  a revoked spinner keeps its row, without a hash, for its name. There is no
-  way to add spinners in the interface yet.
+  a revoked spinner keeps its row, without a hash, for its name.
+- **Spinners are managed in the settings page** (`/settings`). A token is
+  shown once, in the answer that makes it: 32 random bytes in hex, after
+  `loom_sp_`. A spinner's `source` is made from its name when it's added
+  ("My Pixelfed" is `my-pixelfed`) and never changes. One already used is
+  refused, by another spinner or by existing entries, so a spinner can't
+  replace a spool's.
+- **"Last seen"** is when a spinner last used the API, updated at most once a
+  minute, so a big import doesn't write it on every request.
 - **A spinner may only touch its own `source`'s entries;** any other is a
   `403`. A layer over `/v1/entries/{source}` checks it, so every route under
   it is covered. The account may use any source, as spools have no row in

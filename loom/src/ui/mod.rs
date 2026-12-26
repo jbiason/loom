@@ -14,6 +14,7 @@ mod older;
 mod on_this_day;
 mod session_cookie;
 mod sessions;
+mod settings;
 mod static_files;
 mod threads;
 
@@ -277,17 +278,19 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
             ">
                 <header>
                     // Pico lays out a `<nav>` with two lists as a bar: the
-                    // name on the left and, when logged in, the logout button
-                    // on the right, after the thread filter on journal pages.
+                    // name (a link to the timeline) on the left and, when
+                    // logged in, the settings and the logout button on the
+                    // right, after the thread filter on journal pages.
                     <nav>
                         <ul>
-                            <li><strong>"Loom"</strong></li>
+                            <li><strong><a href=(href!(home))>"Loom"</a></strong></li>
                         </ul>
                         if logged_in {
                             <ul>
                                 if let Some((threads, shown)) = &filter {
                                     <li>thread_filter(threads: threads, shown: *shown)</li>
                                 }
+                                <li><a href=(href!(settings::settings))>"Settings"</a></li>
                                 <li>
                                     <form
                                         method="post"

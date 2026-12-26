@@ -66,6 +66,18 @@ pub enum Error {
     DeleteAttachments(#[source] DbErr),
     #[error("failed to load the spinners")]
     LoadSpinners(#[source] DbErr),
+    #[error("failed to save the spinner")]
+    SaveSpinner(#[source] DbErr),
+    #[error("failed to make a token")]
+    MakeToken(#[source] getrandom::Error),
+    #[error("the spinner doesn't exist")]
+    SpinnerNotFound,
+    #[error("the spinner name is empty")]
+    EmptySpinnerName,
+    #[error("the spinner name needs a letter from A to Z, or a digit")]
+    InvalidSpinnerName,
+    #[error("{0:?} is already used by another spinner, or by imported knots")]
+    SourceTaken(String),
 }
 
 /// URL of the default database: a SQLite file in Loom's data directory.

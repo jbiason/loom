@@ -171,7 +171,14 @@ impl fmt::Display for Caller {
 /// every request, so a revoked one stops working right away.
 async fn caller(cx: &Cx, authorization: &[u8]) -> Result<Option<Caller>, CallerError> {
     if let Some(token) = bearer_token(authorization) {
-        let spinner = spinner::find_by_token(context::<DatabaseConnection>(cx), token).await?;
+        let db = context::<DatabaseConnection>(cx);
+        let spinner = spinner::find_by_token(db, token).await?;
+        // Only for the settings page, so not worth failing the request.
+        if let Some(spinner) = &spinner
+            && let Err(error) = spinner::seen(db, spinner).await
+        {
+            warn!(?error, "Failed to record when a spinner was last seen");
+        }
         return Ok(spinner.map(Caller::Spinner));
     }
     let account = context::<Credentials>(cx).check(authorization)?;
