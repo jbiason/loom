@@ -855,7 +855,7 @@ during a big import misses some, and shows them after a reload.
 `loom export FILE` saves everything to a ZIP file: `loom.json` (the threads,
 entries and spinners), `loom.toml`, the attached files, laid out as in the
 data directory, and each spinner's configuration and state
-(`spinners/<name>/config.toml` and `state.json`).
+(`spinners/<name>/config.toml` and `state.toml`).
 
 - **It doesn't depend on the database,** unlike a copy of the data directory:
   it can go from SQLite to PostgreSQL, or to a Loom whose tables changed.
@@ -917,4 +917,4 @@ Spinners have their own, by name:
 - Configuration: `$XDG_CONFIG_HOME/loom/spinners/<name>.toml`, readable only
   by the user, since it holds both tokens.
 - State: `$XDG_STATE_HOME/loom/spinners/<name>/`
-  (`~/.local/state/loom/spinners/<name>/`), with `state.json` and the lock.
+  (`~/.local/state/loom/spinners/<name>/`), with `state.toml` and the lock.

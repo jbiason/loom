@@ -503,7 +503,7 @@ mod tests {
             spinners: vec![SpinnerFiles {
                 name: "toots".to_owned(),
                 config: b"thread = 'Toots'".to_vec(),
-                state: Some(b"{}".to_vec()),
+                state: Some(b"pending = []".to_vec()),
             }],
         };
         let old_journal = serde_json::from_value(journal()).unwrap();

@@ -157,7 +157,7 @@ impl Sync<'_> {
             let edited = state
                 .edits
                 .get(&post.id)
-                .is_some_and(|known| *known != post.edited_at);
+                .is_some_and(|known| *known != post.edited_at.as_deref().unwrap_or_default());
             // One waiting to be tried again gets its newest text then.
             if edited && !state.pending.contains(&post.id) {
                 self.handle(post, state, counts)?;
@@ -175,7 +175,8 @@ impl Sync<'_> {
         if matches!(sent, Sent::Failed) {
             state.pending.push(post.id.clone());
         } else {
-            state.edits.insert(post.id.clone(), post.edited_at.clone());
+            let edited_at = post.edited_at.clone().unwrap_or_default();
+            state.edits.insert(post.id.clone(), edited_at);
         }
         // Edits are only looked for in the newest posts.
         state

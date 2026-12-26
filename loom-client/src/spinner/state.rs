@@ -1,5 +1,5 @@
 //! Where the spinners keep how far they got,
-//! `$XDG_STATE_HOME/loom/spinners/<name>/state.json`, and the lock that lets
+//! `$XDG_STATE_HOME/loom/spinners/<name>/state.toml`, and the lock that lets
 //! only one process at a time run for a name.
 
 use std::{
@@ -12,7 +12,7 @@ use etcetera::base_strategy::{BaseStrategy, Xdg};
 
 /// Where the state of `name` is.
 pub fn path(name: &str) -> PathBuf {
-    directory(name).join("state.json")
+    directory(name).join("state.toml")
 }
 
 /// What `lock` answers.

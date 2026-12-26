@@ -1,5 +1,5 @@
 //! How far a user's import got, in
-//! `$XDG_STATE_HOME/loom/spinners/<name>/state.json`.
+//! `$XDG_STATE_HOME/loom/spinners/<name>/state.toml`.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -62,8 +62,8 @@ impl State {
 
     /// Loads the state of `name`, or the default if it has none.
     pub fn load(name: &str) -> io::Result<Self> {
-        match fs::read(path(name)) {
-            Ok(text) => Ok(serde_json::from_slice(&text)?),
+        match fs::read_to_string(path(name)) {
+            Ok(text) => toml::from_str(&text).map_err(io::Error::other),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error),
         }
@@ -71,7 +71,8 @@ impl State {
 
     /// Saves it as the state of `name`.
     pub fn save(&self, name: &str) -> io::Result<()> {
-        write_private(&path(name), &serde_json::to_string_pretty(self)?)
+        let text = toml::to_string(self).map_err(io::Error::other)?;
+        write_private(&path(name), &text)
     }
 }
 
@@ -87,11 +88,11 @@ mod tests {
             ..State::default()
         };
         state.handled(day, 3);
-        let text = serde_json::to_string(&state).unwrap();
-        assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+        let text = toml::to_string(&state).unwrap();
+        assert_eq!(toml::from_str::<State>(&text).unwrap(), state);
         // What a later version adds or an older one lacks isn't an error.
         assert_eq!(
-            serde_json::from_str::<State>(r#"{"other": 1}"#).unwrap(),
+            toml::from_str::<State>("other = 1").unwrap(),
             State::default()
         );
     }

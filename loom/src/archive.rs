@@ -4,7 +4,7 @@
 //! loom.json                      threads, entries and spinners
 //! loom.toml                      Loom's configuration, with the account
 //! spinners/<name>/config.toml    a spinner's configuration
-//! spinners/<name>/state.json     how far it got, if it started already
+//! spinners/<name>/state.toml     how far it got, if it started already
 //! attachments/ab/cd/<sha256>     the attached files, laid out as on disk
 //! ```
 
@@ -27,7 +27,7 @@ pub fn spinner_config(name: &str) -> String {
 
 /// The name in the ZIP file of a spinner's state.
 pub fn spinner_state(name: &str) -> String {
-    format!("spinners/{name}/state.json")
+    format!("spinners/{name}/state.toml")
 }
 
 /// The name in the ZIP file of the attached file with this hash.
@@ -52,7 +52,7 @@ impl Places {
     }
 
     pub fn spinner_state(&self, name: &str) -> PathBuf {
-        self.states.join(name).join("state.json")
+        self.states.join(name).join("state.toml")
     }
 }
 

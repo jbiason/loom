@@ -1,5 +1,5 @@
 //! How far an account's import got, in
-//! `$XDG_STATE_HOME/loom/spinners/<name>/state.json`.
+//! `$XDG_STATE_HOME/loom/spinners/<name>/state.toml`.
 
 use std::{collections::BTreeMap, fs, io};
 
@@ -19,17 +19,17 @@ pub struct State {
     /// The ids of posts up to `last` that still have to be sent.
     pub pending: Vec<String>,
     /// When each of the newest posts was last edited, by id, as of when it
-    /// was handled: if the server has another date, it was edited since. Only
-    /// posts handled are here, so that editing one from before the start
-    /// doesn't bring it.
-    pub edits: BTreeMap<String, Option<String>>,
+    /// was handled: if the server has another date, it was edited since. Empty
+    /// if it never was, since TOML has no null. Only posts handled are here,
+    /// so that editing one from before the start doesn't bring it.
+    pub edits: BTreeMap<String, String>,
 }
 
 impl State {
     /// Loads the state of `name`, or the default if it has none.
     pub fn load(name: &str) -> io::Result<Self> {
-        match fs::read(path(name)) {
-            Ok(text) => Ok(serde_json::from_slice(&text)?),
+        match fs::read_to_string(path(name)) {
+            Ok(text) => toml::from_str(&text).map_err(io::Error::other),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error),
         }
@@ -37,7 +37,8 @@ impl State {
 
     /// Saves it as the state of `name`.
     pub fn save(&self, name: &str) -> io::Result<()> {
-        write_private(&path(name), &serde_json::to_string_pretty(self)?)
+        let text = toml::to_string(self).map_err(io::Error::other)?;
+        write_private(&path(name), &text)
     }
 }
 
@@ -51,15 +52,15 @@ mod tests {
             last: Some("12".to_owned()),
             pending: vec!["12".to_owned()],
             edits: BTreeMap::from([
-                ("11".to_owned(), None),
-                ("12".to_owned(), Some("2026-12-26T10:00:00Z".to_owned())),
+                ("11".to_owned(), String::new()),
+                ("12".to_owned(), "2026-12-26T10:00:00Z".to_owned()),
             ]),
         };
-        let text = serde_json::to_string(&state).unwrap();
-        assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+        let text = toml::to_string(&state).unwrap();
+        assert_eq!(toml::from_str::<State>(&text).unwrap(), state);
         // What a later version adds or an older one lacks isn't an error.
         assert_eq!(
-            serde_json::from_str::<State>(r#"{"other": 1}"#).unwrap(),
+            toml::from_str::<State>("other = 1").unwrap(),
             State::default()
         );
     }

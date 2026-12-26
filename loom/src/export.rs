@@ -325,7 +325,7 @@ mod tests {
         fs::write(spinners.join("toots.toml"), "thread = 'Toots'").unwrap();
         fs::write(spinners.join("music.toml"), "thread = 'Music'").unwrap();
         fs::write(spinners.join("music.toml.tmp"), "thr").unwrap();
-        fs::write(states.join("toots/state.json"), "{}").unwrap();
+        fs::write(states.join("toots/state.toml"), "pending = []").unwrap();
 
         let url = format!("sqlite://{}?mode=rwc", root.join("loom.db").display());
         let db = db::connect(&url).await.unwrap();
@@ -389,7 +389,7 @@ mod tests {
             ("loom.toml", b"[account]"),
             ("spinners/music/config.toml", b"thread = 'Music'"),
             ("spinners/toots/config.toml", b"thread = 'Toots'"),
-            ("spinners/toots/state.json", b"{}"),
+            ("spinners/toots/state.toml", b"pending = []"),
             (&stored, b"a"),
         ];
         assert_eq!(files[0].0, "loom.json");
