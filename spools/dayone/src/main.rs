@@ -3,10 +3,10 @@
 //!
 //! The export, unzipped, has one JSON file per journal and the journals'
 //! files next to them, in `photos/`, `videos/` and `pdfs/`, each named by
-//! its MD5 and type. The spool asks for the password and the thread to
-//! import into, uploads each entry's files, then sends the entry, known by
-//! its Day One UUID: running it again replaces the entries instead of
-//! adding them twice.
+//! its MD5 and type. The spool asks for the password, and for the thread to
+//! import into if it isn't given, uploads each entry's files, then sends the
+//! entry, known by its Day One UUID: running it again replaces the entries
+//! instead of adding them twice.
 //!
 //! Weather, music, activity, starred and pinned are left out. Tags that the
 //! text doesn't already have as `#tag` are added as a last line.
@@ -17,7 +17,7 @@ use std::{
     process,
 };
 
-use clap::Parser;
+use clap::{Parser, builder::NonEmptyStringValueParser};
 use loom_client::{Location, Login, Loom};
 use serde::Deserialize;
 use tracing_subscriber::EnvFilter;
@@ -37,6 +37,11 @@ struct Cli {
     /// The Loom account's username.
     #[arg(long)]
     user: String,
+
+    /// The thread to import into, created if it doesn't exist. If it isn't
+    /// given, the spool asks for it.
+    #[arg(long, value_parser = NonEmptyStringValueParser::new())]
+    thread: Option<String>,
 
     /// The journal's JSON file, with the export's `photos/`, `videos/` and
     /// `pdfs/` next to it.
@@ -116,9 +121,12 @@ fn main() {
         .unwrap_or_else(|| "Journal".to_owned());
 
     let password = ask("Password: ");
-    let thread = match ask(&format!("Thread [{default_thread}]: ")).trim() {
-        "" => default_thread,
-        thread => thread.to_owned(),
+    let thread = match cli.thread {
+        Some(thread) => thread,
+        None => match ask(&format!("Thread [{default_thread}]: ")).trim() {
+            "" => default_thread,
+            thread => thread.to_owned(),
+        },
     };
 
     let login = Login::Account {

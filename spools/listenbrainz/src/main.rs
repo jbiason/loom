@@ -3,10 +3,10 @@
 //!
 //! The export, unzipped, has the username in `user.json`, and the plays in
 //! `listens/<year>/<month>.jsonl`, one per line. The spool asks for the
-//! password and the thread to import into, then sends one entry per day, the
-//! same one the spinner would make, with the same source and id: a day that
-//! both of them send, or that is imported again, is replaced instead of added
-//! twice.
+//! password, and for the thread to import into if it isn't given, then sends one entry per day, the
+//! same one the spinner would make, with the same id, and the same source if
+//! the spinner is named "ListenBrainz" in Loom: a day that both of them send,
+//! or that is imported again, is replaced instead of added twice.
 //!
 //! Loved songs are left out: the export only has their ids, not their names.
 
@@ -19,7 +19,7 @@ use std::{
 
 use chrono::{DateTime, NaiveDate, SecondsFormat};
 use chrono_tz::Tz;
-use clap::Parser;
+use clap::{Parser, builder::NonEmptyStringValueParser};
 use loom_client::{
     Login, Loom,
     terminal::{ask_default, ask_password},
@@ -31,6 +31,10 @@ use spinner_listenbrainz::{
     timezone,
 };
 use tracing_subscriber::EnvFilter;
+
+/// The `source` the entries are sent with: the one of a spinner named
+/// "ListenBrainz" in Loom, so that both know a day by the same source and id.
+const SOURCE: &str = "listenbrainz";
 
 /// Imports the songs played in a ListenBrainz export into Loom, as one knot
 /// per day.
@@ -45,10 +49,10 @@ struct Cli {
     #[arg(long)]
     user: String,
 
-    /// The source of the ListenBrainz spinner, if you use it: its name in
-    /// Loom, in lowercase and with dashes ("my-music" for "My Music").
-    #[arg(long, default_value = "listenbrainz")]
-    source: String,
+    /// The thread to import into, created if it doesn't exist. If it isn't
+    /// given, the spool asks for it.
+    #[arg(long, value_parser = NonEmptyStringValueParser::new())]
+    thread: Option<String>,
 
     /// The first day to import, such as 2013-09-01.
     #[arg(long, value_name = "DAY")]
@@ -105,7 +109,7 @@ fn main() {
         user: cli.user,
         password: ask_password("Password: "),
     };
-    let thread = ask_default("Thread", "Music");
+    let thread = (cli.thread).unwrap_or_else(|| ask_default("Thread", "Music"));
     let loom = Loom::new(&cli.api, login);
     let health = loom.health().unwrap_or_else(|error| {
         tracing::error!(%error, "Failed to log in to Loom");
@@ -145,7 +149,7 @@ fn main() {
     let (mut created, mut replaced) = (0, 0);
     let mut failed = Vec::new();
     for (day, plays) in &days {
-        match send(&loom, &cli.source, &user, &thread, timezone, *day, plays) {
+        match send(&loom, &user, &thread, timezone, *day, plays) {
             Ok(true) => {
                 tracing::info!(%day, "Sent a day");
                 created += 1;
@@ -234,7 +238,6 @@ fn complete_days(
 /// entry is new.
 fn send(
     loom: &Loom,
-    source: &str,
     user: &str,
     thread: &str,
     timezone: Tz,
@@ -254,7 +257,7 @@ fn send(
             day::end(day, timezone),
         )),
     };
-    loom.put(source, &format!("plays-{day}"), &entry)
+    loom.put(SOURCE, &format!("plays-{day}"), &entry)
 }
 
 /// What's in a folder.
