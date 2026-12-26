@@ -3198,6 +3198,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "spool-listenbrainz"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "clap",
+ "loom-client",
+ "serde",
+ "serde_json",
+ "spinner-listenbrainz",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "sqlx"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

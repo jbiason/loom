@@ -1,0 +1,16 @@
+[package]
+name = "spool-listenbrainz"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+chrono-tz.workspace = true
+clap.workspace = true
+loom-client.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+spinner-listenbrainz = { path = "../../spinners/listenbrainz" }
+tracing.workspace = true
+tracing-subscriber.workspace = true

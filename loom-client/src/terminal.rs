@@ -1,4 +1,5 @@
-//! Asking questions in the terminal, for a spinner's first run.
+//! Asking questions in the terminal, for a spinner's first run and for
+//! spools.
 
 use std::{
     io::{self, Write},
@@ -51,9 +52,20 @@ pub fn ask(question: &str) -> String {
     }
 }
 
+/// Asks for a password once. Spaces around it are part of it.
+pub fn ask_password(question: &str) -> String {
+    read_line(question)
+}
+
 /// Asks a question once, and returns the answer without the spaces around
-/// it. Exits if the terminal can't be read or is closed.
+/// it.
 fn read_answer(question: &str) -> String {
+    read_line(question).trim().to_owned()
+}
+
+/// Asks a question once, and returns the answer without the line ending. Exits
+/// if the terminal can't be read or is closed.
+fn read_line(question: &str) -> String {
     print!("{question}");
     let _ = io::stdout().flush();
     let mut answer = String::new();
@@ -62,7 +74,7 @@ fn read_answer(question: &str) -> String {
             eprintln!("\nNo answer; stopping.");
             process::exit(1);
         }
-        Ok(_) => answer.trim().to_owned(),
+        Ok(_) => answer.trim_end_matches(['\r', '\n']).to_owned(),
         Err(error) => {
             eprintln!("\nFailed to read the answer: {error}");
             process::exit(1);
