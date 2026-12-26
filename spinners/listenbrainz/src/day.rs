@@ -1,0 +1,203 @@
+//! When days start and end, and writing a day's plays as an entry.
+//!
+//! Nothing here uses the network, the disk or the clock, or is specific to
+//! ListenBrainz.
+
+use std::{cmp::Reverse, collections::BTreeMap};
+
+use chrono::{DateTime, Days, NaiveDate, NaiveTime, TimeDelta, TimeZone, Utc};
+use chrono_tz::Tz;
+use loom_client::markdown;
+
+/// How long after a day is over it's sent, so that its last plays have time
+/// to arrive.
+const DELAY: TimeDelta = TimeDelta::hours(3);
+
+/// A song played.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Play {
+    pub at: DateTime<Utc>,
+    pub artist: String,
+    pub title: String,
+}
+
+/// The newest day that can be sent at `now`.
+pub fn last_ready(now: DateTime<Utc>, timezone: Tz) -> NaiveDate {
+    let today = (now - DELAY).with_timezone(&timezone).date_naive();
+    today - Days::new(1)
+}
+
+/// The first moment of `day`. Usually midnight, but where the clocks move
+/// forward at midnight that hour is skipped, and the day starts later.
+pub fn start(day: NaiveDate, timezone: Tz) -> DateTime<Utc> {
+    let midnight = day.and_time(NaiveTime::MIN);
+    // More than a day, for the places that skipped a whole one by moving
+    // across the date line.
+    (0..48)
+        .find_map(|hours| {
+            let time = midnight + TimeDelta::hours(hours);
+            timezone.from_local_datetime(&time).earliest()
+        })
+        .expect("no timezone ever skipped two days")
+        .with_timezone(&Utc)
+}
+
+/// The songs of a day as Markdown: the totals, then a line per artist, from
+/// the most played, with their songs in the same order.
+pub fn text(plays: &[Play]) -> String {
+    let mut artists: Names<Names<()>> = Names::default();
+    for play in plays {
+        artists.add(&play.artist).add(&play.title);
+    }
+    let artists = artists.most_played();
+    let mut text = format!(
+        "{}, {}\n",
+        count(plays.len(), "song"),
+        count(artists.len(), "artist")
+    );
+    for artist in artists {
+        let songs: Vec<_> = artist
+            .inner
+            .most_played()
+            .into_iter()
+            .map(|song| {
+                let title = markdown::escape(&song.name, Some(' '));
+                match song.plays {
+                    1 => title,
+                    plays => format!("{title} ×{plays}"),
+                }
+            })
+            .collect();
+        text.push_str(&format!(
+            "\n{} ({}): {}",
+            markdown::line(&artist.name),
+            artist.plays,
+            songs.join(", ")
+        ));
+    }
+    text
+}
+
+/// `1 song`, `2 songs`.
+fn count(number: usize, name: &str) -> String {
+    match number {
+        1 => format!("1 {name}"),
+        _ => format!("{number} {name}s"),
+    }
+}
+
+/// Names and how many plays each has, with something else about each. Names
+/// that only differ in case or spaces are the same one.
+#[derive(Default)]
+struct Names<T>(BTreeMap<String, Name<T>>);
+
+#[derive(Default)]
+struct Name<T> {
+    /// As it was first written.
+    name: String,
+    plays: usize,
+    inner: T,
+}
+
+impl<T: Default> Names<T> {
+    /// Counts a play for `name`.
+    fn add(&mut self, name: &str) -> &mut T {
+        let name = markdown::collapse(name.trim());
+        let known = self.0.entry(name.to_lowercase()).or_insert_with(|| Name {
+            name,
+            ..Name::default()
+        });
+        known.plays += 1;
+        &mut known.inner
+    }
+
+    /// From the most played; the ones with as many plays, alphabetically.
+    fn most_played(self) -> Vec<Name<T>> {
+        let mut names: Vec<_> = self.0.into_values().collect();
+        // Keeps the map's order, which is alphabetical, between equals.
+        names.sort_by_key(|name| Reverse(name.plays));
+        names
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn time(text: &str) -> DateTime<Utc> {
+        text.parse().unwrap()
+    }
+
+    fn date(text: &str) -> NaiveDate {
+        text.parse().unwrap()
+    }
+
+    fn play(at: &str, artist: &str, title: &str) -> Play {
+        Play {
+            at: time(at),
+            artist: artist.to_owned(),
+            title: title.to_owned(),
+        }
+    }
+
+    #[test]
+    fn waits_for_the_last_plays() {
+        let ready = |now| last_ready(time(now), Tz::America__Sao_Paulo).to_string();
+        // 02:59 and 03:00 there.
+        assert_eq!(ready("2026-12-26T05:59:59Z"), "2026-12-24");
+        assert_eq!(ready("2026-12-26T06:00:00Z"), "2026-12-25");
+        assert_eq!(ready("2026-12-27T05:59:59Z"), "2026-12-25");
+    }
+
+    #[test]
+    fn finds_where_days_start() {
+        for (day, timezone, at) in [
+            ("2026-12-26", Tz::UTC, "2026-12-26T00:00:00Z"),
+            ("2026-12-26", Tz::America__Sao_Paulo, "2026-12-26T03:00:00Z"),
+            // The clocks moved from 00:00 to 01:00.
+            ("2018-11-04", Tz::America__Sao_Paulo, "2018-11-04T03:00:00Z"),
+            // They moved from 00:00 back to 23:00 of the day before.
+            ("2018-02-18", Tz::America__Sao_Paulo, "2018-02-18T03:00:00Z"),
+            // They moved from 01:00 back to 00:00: the first one counts.
+            ("2026-11-01", Tz::America__Havana, "2026-11-01T04:00:00Z"),
+            // A day that didn't exist starts with the next one.
+            ("2011-12-30", Tz::Pacific__Apia, "2011-12-30T10:00:00Z"),
+            ("2011-12-31", Tz::Pacific__Apia, "2011-12-30T10:00:00Z"),
+        ] {
+            assert_eq!(start(date(day), timezone), time(at), "{day} {timezone}");
+        }
+    }
+
+    #[test]
+    fn writes_a_day() {
+        let at = "2026-12-25T12:00:00Z";
+        let plays = [
+            play(at, "Sia", "Solsbury Hill"),
+            play(at, "Röyksopp", "Tell Him"),
+            play(at, "Röyksopp", "Some Resolve"),
+            play(at, "RÖYKSOPP", "Some  resolve"),
+            play(at, "Abba", "SOS"),
+        ];
+        assert_eq!(
+            text(&plays),
+            "5 songs, 3 artists\n\n\
+             Röyksopp (3): Some Resolve ×2, Tell Him\n\
+             Abba (1): SOS\n\
+             Sia (1): Solsbury Hill"
+        );
+        assert_eq!(
+            text(&plays[..1]),
+            "1 song, 1 artist\n\nSia (1): Solsbury Hill"
+        );
+    }
+
+    #[test]
+    fn escapes_names() {
+        let at = "2026-12-25T12:00:00Z";
+        let plays = [play(at, "#", "*Asterisk*"), play(at, "1. FC", "_[x](y)_")];
+        assert_eq!(
+            text(&plays),
+            "2 songs, 2 artists\n\n\\# (1): \\*Asterisk\\*\n1\\. FC (1): \\_\\[x\\](y)\\_"
+        );
+    }
+}

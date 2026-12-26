@@ -50,8 +50,8 @@ fn on() -> bool {
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 pub struct ListenBrainzConfig {
-    /// The username, whose songs anyone can read.
-    pub user: String,
+    /// The user's token, from ListenBrainz's settings page.
+    pub token: String,
     /// The API's address.
     #[serde(default = "default_api")]
     pub api: String,
@@ -88,7 +88,7 @@ impl Config {
     }
 
     /// Saves it as the configuration of `name`, readable only by the user,
-    /// since it holds Loom's token.
+    /// since it holds both tokens.
     pub fn save(&self, name: &str) -> Result<(), Error> {
         Ok(write_private(&path(name), &toml::to_string(self)?)?)
     }
@@ -104,7 +104,7 @@ mod tests {
         url = "http://127.0.0.1:8081"
         token = "loom_sp_1"
         [listenbrainz]
-        user = "me"
+        token = "1-2"
     "#;
 
     #[test]
@@ -119,7 +119,7 @@ mod tests {
                 token: "loom_sp_1".to_owned(),
             },
             listenbrainz: ListenBrainzConfig {
-                user: "me".to_owned(),
+                token: "1-2".to_owned(),
                 api: "http://localhost:8100".to_owned(),
                 site: "http://localhost:8100".to_owned(),
             },

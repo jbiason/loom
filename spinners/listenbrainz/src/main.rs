@@ -6,12 +6,14 @@
 //! first run with a new name asks for what it needs in the terminal
 //! (`setup`).
 //!
-//! It doesn't bring anything yet: for now, it only makes the configuration.
+//! For now, it only brings the songs played, and only with `--once`.
 
 mod config;
+mod day;
 mod listenbrainz;
 mod setup;
 mod state;
+mod sync;
 mod timezone;
 
 use std::{
@@ -19,13 +21,16 @@ use std::{
     process,
 };
 
+use chrono::{Days, Utc};
 use clap::Parser;
 use loom_client::{Login, Loom};
 use tracing_subscriber::EnvFilter;
 
 use crate::{
     config::Config,
+    listenbrainz::ListenBrainz,
     state::{Lock, State},
+    sync::Sync,
 };
 
 /// Brings the songs played and loved on ListenBrainz into Loom.
@@ -41,6 +46,10 @@ struct Cli {
     /// if it has no scheme.
     #[arg(long, env = "LOOM_API_ADDR")]
     api: Option<String>,
+
+    /// Check once and exit. Required, since it can't keep running yet.
+    #[arg(long, required = true)]
+    once: bool,
 }
 
 fn main() {
@@ -73,7 +82,7 @@ fn main() {
             config::path(&cli.name).display()
         )),
     };
-    let state = match State::load(&cli.name) {
+    let mut state = match State::load(&cli.name) {
         Ok(state) => state,
         Err(error) => fail(&format!(
             "failed to load {}: {error}",
@@ -93,24 +102,81 @@ fn main() {
     }
     let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
 
-    // Check Loom's login, and get its timezone, which may have changed.
+    let listenbrainz = ListenBrainz::new(&config.listenbrainz.api, &config.listenbrainz.token);
+
+    // Check both logins, and get Loom's timezone and the username, which may
+    // have changed.
     let health = loom
         .health()
-        .unwrap_or_else(|error| fail(&error.to_string()));
+        .unwrap_or_else(|error| fail(&message(&error.into(), &cli.name)));
+    let user = listenbrainz
+        .user()
+        .unwrap_or_else(|error| fail(&message(&error.into(), &cli.name)));
+    let source = health.source.unwrap_or_default();
     let timezone = config
         .timezone
         .current(&health.timezone)
         .unwrap_or_else(|error| fail(&error));
     tracing::info!(
-        user = config.listenbrainz.user,
-        source = health.source.unwrap_or_default(),
+        user,
+        source,
         thread = config.thread,
-        plays = config.plays,
-        loved = config.loved,
         timezone = timezone.name(),
-        start = state.start.map(tracing::field::display),
-        "Ready, but bringing songs isn't implemented yet"
+        "Started"
     );
+    if config.loved {
+        tracing::warn!("Bringing loved songs isn't implemented yet");
+    }
+    if !config.plays {
+        return;
+    }
+
+    // Find the days to bring: the ones that are over since the last one
+    // handled, or only the last one, the first time.
+    let last = day::last_ready(Utc::now(), timezone);
+    let first = state.next().unwrap_or(last);
+    if first > last {
+        tracing::info!(%last, "No new day yet");
+    }
+
+    // Send them to Loom, one by one from the oldest: whenever this stops, the
+    // next run goes on from there.
+    let sync = Sync {
+        name: &cli.name,
+        config: &config,
+        loom: &loom,
+        source: &source,
+        user: &user,
+    };
+    for day in first.iter_days().take_while(|day| *day <= last) {
+        let from = day::start(day, timezone);
+        let until = day::start(day + Days::new(1), timezone);
+        let sent = listenbrainz
+            .plays(&user, from, until)
+            .map_err(sync::Error::from)
+            .and_then(|plays| sync.send(day, &plays, until, &mut state));
+        if let Err(error) = sent {
+            fail(&message(&error, &cli.name));
+        }
+    }
+}
+
+/// What to tell the user about an error: what to do, for a token that
+/// stopped working.
+fn message(error: &sync::Error, name: &str) -> String {
+    match error {
+        sync::Error::Loom(loom_client::Error::WrongToken) => format!(
+            "Loom doesn't take the token of {name:?} anymore; make a new one in Loom, in \
+             Settings > Spinners, and put it in {}",
+            config::path(name).display()
+        ),
+        sync::Error::ListenBrainz(listenbrainz::Error::WrongToken) => format!(
+            "ListenBrainz doesn't take the token of {name:?} anymore; copy the new one from its \
+             settings page to {}",
+            config::path(name).display()
+        ),
+        error => error.to_string(),
+    }
 }
 
 /// Tells why the spinner can't go on, and exits.
