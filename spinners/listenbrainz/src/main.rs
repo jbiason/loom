@@ -8,12 +8,9 @@
 //! each day some hours after it's over.
 
 mod config;
-mod day;
-mod listenbrainz;
 mod setup;
 mod state;
 mod sync;
-mod timezone;
 
 use std::{
     io::{self, IsTerminal},
@@ -24,11 +21,14 @@ use std::{
 use chrono::{NaiveDate, Utc};
 use clap::Parser;
 use loom_client::{Login, Loom};
+use spinner_listenbrainz::{
+    day,
+    listenbrainz::{self, ListenBrainz},
+};
 use tracing_subscriber::EnvFilter;
 
 use crate::{
     config::Config,
-    listenbrainz::ListenBrainz,
     state::{Lock, State},
     sync::Sync,
 };

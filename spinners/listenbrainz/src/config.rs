@@ -8,8 +8,7 @@ use std::{fs, io};
 use loom_client::spinner::config::write_private;
 pub use loom_client::spinner::config::{LoomConfig, parse_name, path};
 use serde::{Deserialize, Serialize};
-
-use crate::{
+use spinner_listenbrainz::{
     listenbrainz::{DEFAULT_API, DEFAULT_SITE},
     timezone::Timezone,
 };

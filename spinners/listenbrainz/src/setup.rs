@@ -6,12 +6,14 @@
 
 use chrono::{NaiveDate, Utc};
 use loom_client::terminal::{ask, ask_default, ask_loom};
+use spinner_listenbrainz::{
+    listenbrainz::{self, DEFAULT_API, DEFAULT_SITE, ListenBrainz},
+    timezone::{self, Timezone},
+};
 
 use crate::{
     config::{self, Config, ListenBrainzConfig},
-    listenbrainz::{self, DEFAULT_API, DEFAULT_SITE, ListenBrainz},
     state::{self, State},
-    timezone::{self, Timezone},
 };
 
 /// Loom's API address when none is given.

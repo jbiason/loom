@@ -5,13 +5,12 @@ use std::io;
 use chrono::{DateTime, Days, NaiveDate, SecondsFormat, Utc};
 use chrono_tz::Tz;
 use loom_client::Loom;
-
-use crate::{
-    config::Config,
+use spinner_listenbrainz::{
     day::{self, Play},
     listenbrainz::{self, ListenBrainz},
-    state::State,
 };
+
+use crate::{config::Config, state::State};
 
 /// Why bringing days stopped. The ones before are in the state, so the next
 /// run goes on from there.
