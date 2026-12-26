@@ -252,6 +252,7 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
                 <meta name="htmx-config" content=(HTMX_CONFIG) />
                 <title>(title)</title>
+                <link rel="icon" type="image/svg+xml" href=(href!(static_files::icon)) />
                 <link rel="stylesheet" href=(href!(static_files::pico)) />
                 <link rel="stylesheet" href=(href!(static_files::leaflet_css)) />
                 <link rel="stylesheet" href=(href!(static_files::loom)) />
@@ -281,12 +282,20 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
             ">
                 <header>
                     // Pico lays out a `<nav>` with two lists as a bar: the
-                    // name (a link to the timeline) on the left and, when
+                    // icon and name (a link to the timeline) on the left and, when
                     // logged in, the settings and the logout button on the
                     // right, after the thread filter on journal pages.
                     <nav>
                         <ul>
-                            <li><strong><a href=(href!(home))>"Loom"</a></strong></li>
+                            <li>
+                                <strong>
+                                    <a href=(href!(home))>
+                                        // Without a description: the name follows.
+                                        <img src=(href!(static_files::icon)) alt="" />
+                                        <span>"Loom"</span>
+                                    </a>
+                                </strong>
+                            </li>
                         </ul>
                         if logged_in {
                             <ul>

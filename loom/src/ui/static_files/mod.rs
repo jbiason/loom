@@ -14,7 +14,7 @@ use topcoat::{
         Body, HeaderName, HeaderValue, Next,
         content::{Css, Js},
         layer,
-        response::{Response, response_headers},
+        response::{IntoResponse, Response, response_headers},
         route, segment,
     },
 };
@@ -39,6 +39,8 @@ const MAP: &str = include_str!("vendor/map.js");
 const LOOM_JS: &str = include_str!("vendor/loom.js");
 /// Loom's own styles, on top of Pico.
 const LOOM: &str = include_str!("vendor/loom.css");
+/// Loom's icon, for the browser's tab and the top bar.
+const ICON: &str = include_str!("vendor/icon.svg");
 
 /// Adds `Cache-Control: no-cache` to the files: the browser may keep them,
 /// but asks the server each time before using them, so a new build's CSS
@@ -98,4 +100,13 @@ pub(super) async fn loom_js(cx: &Cx) -> Result<Js<&'static str>> {
 #[route(GET "./loom.css")]
 pub(super) async fn loom(cx: &Cx) -> Result<Css<&'static str>> {
     Ok(Css(LOOM))
+}
+
+#[route(GET "./icon.svg")]
+pub(super) async fn icon(cx: &Cx) -> Result<Response> {
+    let content_type = (
+        HeaderName::from_static("content-type"),
+        HeaderValue::from_static("image/svg+xml"),
+    );
+    ([content_type], ICON).into_response(cx)
 }

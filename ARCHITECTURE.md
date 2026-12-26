@@ -179,16 +179,18 @@ they are printed as they are.
   - `markdown`: rendering entries (see [Security](#security)).
   - `static_files`: the CSS and JavaScript files: the vendored libraries
     (Pico CSS, htmx and its SSE extension, Leaflet), and Loom's own
-    `loom.css`, `loom.js` (placing new entries) and `map.js`.
+    `loom.css`, `loom.js` (placing new entries) and `map.js`; and Loom's
+    icon, `icon.svg`.
 
 ## Spools
 
 A spool is its own binary in the workspace, which reads an archive and
 sends it through the API. It asks for the password in the terminal (shown
 as typed, like the first run: it runs once, or seldom), and takes the API's
-address from `LOOM_API_URL`, which all spools and spinners share, or from
-`--api`. An address without a scheme (`127.0.0.1:8081`, written the way
-Loom's `--api-addr` takes it) gets `http://`.
+address from `--api` or `LOOM_API_ADDR`. That's the variable Loom itself
+takes the address to listen on from, so setting it once is enough for Loom
+and all spools and spinners. Loom writes it without a scheme
+(`127.0.0.1:8081`), so one without it gets `http://`.
 
 ### Day One (`spool-dayone`)
 
@@ -258,6 +260,9 @@ Some details:
 - **The first run saves nothing until every answer works,** the
   configuration last: that it exists means the first run is over. Without a
   terminal (as a service), a missing configuration is an error.
+- **Loom's address** comes from `--api`, `LOOM_API_ADDR` or the
+  configuration, in this order, so the variable moves everything at once.
+  The first run offers it as the default answer.
 - **The account is kept by its id,** and `--login` refuses another one, so
   two accounts never mix under one name.
 - **The state is the last post handled** (`last`), and those up to it still

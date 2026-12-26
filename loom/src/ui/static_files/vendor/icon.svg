@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- A weave: two vertical threads and two horizontal ones, each going over
+       one of the others and under (cut where it passes) the other. At 16
+       pixels, one here is half a pixel. -->
+  <g fill="#1583c4">
+    <rect x="6" y="1" width="8" height="15" rx="1.2"/>
+    <rect x="6" y="28" width="8" height="3" rx="1.2"/>
+    <rect x="18" y="1" width="8" height="3" rx="1.2"/>
+    <rect x="18" y="16" width="8" height="15" rx="1.2"/>
+  </g>
+  <g fill="#ee8a2a">
+    <rect x="1" y="6" width="3" height="8" rx="1.2"/>
+    <rect x="16" y="6" width="15" height="8" rx="1.2"/>
+    <rect x="1" y="18" width="15" height="8" rx="1.2"/>
+    <rect x="28" y="18" width="3" height="8" rx="1.2"/>
+  </g>
+</svg>
