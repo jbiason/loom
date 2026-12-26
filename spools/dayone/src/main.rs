@@ -186,7 +186,7 @@ fn import(
             }
         };
         let name = file_name_for(media, &file_name);
-        match loom.upload(&name, content_type(&media.kind), content) {
+        match loom.upload(&name, loom_client::content_type(&media.kind), content) {
             Ok(id) => attachments.push(id),
             Err(error) => {
                 tracing::warn!(uuid = entry.uuid, path = %path.display(), %error, "Failed to upload a file; left out");
@@ -217,25 +217,10 @@ fn file_name_for(media: &Media, stored: &str) -> String {
         return stored.to_owned();
     };
     let has_extension = Path::new(name).extension().is_some();
-    if has_extension || content_type(&media.kind) == "application/octet-stream" {
+    if has_extension || loom_client::content_type(&media.kind) == "application/octet-stream" {
         name.to_owned()
     } else {
         format!("{name}.{}", media.kind.to_ascii_lowercase())
-    }
-}
-
-/// The content type of a Day One file, by its type.
-fn content_type(kind: &str) -> &'static str {
-    match kind.to_ascii_lowercase().as_str() {
-        "jpeg" | "jpg" => "image/jpeg",
-        "png" => "image/png",
-        "gif" => "image/gif",
-        "heic" => "image/heic",
-        "webp" => "image/webp",
-        "mov" => "video/quicktime",
-        "mp4" => "video/mp4",
-        "pdf" => "application/pdf",
-        _ => "application/octet-stream",
     }
 }
 

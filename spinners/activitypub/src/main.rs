@@ -8,6 +8,7 @@
 
 mod config;
 mod markdown;
+mod media;
 mod post;
 mod server;
 mod setup;
@@ -25,6 +26,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::{
     config::Config,
+    media::Downloader,
     server::Server,
     state::{Lock, State},
     sync::{Counts, Sync},
@@ -126,13 +128,14 @@ fn main() {
         "Got the posts"
     );
 
-    // Send them to Loom, after the ones left from before.
+    // Send them to Loom with their files, after the ones left from before.
     let sync = Sync {
         name: &cli.name,
         config: &config,
         loom: &loom,
         source: &source,
         server: &server,
+        downloader: &Downloader::new(&config.server.url),
         account: &account,
     };
     let mut counts = Counts::default();

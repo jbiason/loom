@@ -224,9 +224,8 @@ can fail or be revoked without the others.
 
 `spinner-activitypub NAME` asks in the terminal for what it needs the first
 time it runs with a new name, and starts right away after that: it gets the
-posts newer than the last one it handled, sends them to Loom, and exits (it
-will keep checking for new ones later). Files attached to a post are only
-links for now. Its modules:
+posts newer than the last one it handled, sends them to Loom with their
+files, and exits (it will keep checking for new ones later). Its modules:
 
 - `main`: the steps, one after another.
 - `setup`: the conversation in the terminal: the first run, and `--login`,
@@ -237,6 +236,7 @@ links for now. Its modules:
 - `server`: the server's API.
 - `sync`: sending posts to Loom, keeping the state up to date.
 - `post`: a post's fields, which posts to bring, and their text.
+- `media`: a post's files, and downloading them.
 - `markdown`: the posts' HTML to Markdown.
 
 Some details:
@@ -276,6 +276,15 @@ Some details:
   keeps its asterisks.
 - **When the server asks to slow down** (`429`), the spinner waits for as
   long as it says, up to 5 minutes at a time.
+- **Files are downloaded without the login,** by a client of their own,
+  since they may be on another host. It follows redirects, which the one for
+  the server's API doesn't.
+- **A file that can't be brought** is a link in the text if it would fail
+  again (it's over Loom's limit, gone, or not a media file). If it may work
+  later (the server has a problem or doesn't answer), the post goes to
+  `pending`, and arrives when all of its files do.
+- **Files are named by what they are** ("Image 2.jpg"), since the servers
+  only have random names for them. Their descriptions aren't brought.
 
 ## Decisions
 

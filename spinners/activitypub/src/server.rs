@@ -218,8 +218,7 @@ impl Server {
     }
 
     /// Sends a request, logged in if there's a token, and turns the error
-    /// answers into errors. If the server asks to slow down, it waits and
-    /// sends it again.
+    /// answers into errors.
     fn answer(&self, request: RequestBuilder) -> Result<Response, Error> {
         let request = match &self.token {
             Some(token) => request.bearer_auth(token),
@@ -229,19 +228,7 @@ impl Server {
         // unless JSON is asked for.
         let request = request.header("accept", "application/json");
 
-        let mut waits = 0;
-        let response = loop {
-            let request = request.try_clone().expect("the body isn't a stream");
-            let response = request.send().map_err(|error| self.unreachable(&error))?;
-            if response.status() != StatusCode::TOO_MANY_REQUESTS || waits == MAX_WAITS {
-                break response;
-            }
-            waits += 1;
-            let seconds = wait_time(response.headers());
-            tracing::warn!(seconds, "The server asks to slow down; waiting");
-            thread::sleep(Duration::from_secs(seconds));
-        };
-
+        let response = send_waiting(request).map_err(|error| self.unreachable(&error))?;
         let status = response.status();
         if status.is_success() {
             return Ok(response);
@@ -262,18 +249,39 @@ impl Server {
         Err(Error::Refused { status, message })
     }
 
-    /// `reqwest`'s message only says that the request failed; what happened
-    /// (a name not found, a bad certificate) is in the errors behind it.
     fn unreachable(&self, error: &reqwest::Error) -> Error {
-        let mut reason = error.source();
-        while let Some(next) = reason.and_then(|error| error.source()) {
-            reason = Some(next);
-        }
         Error::Unreachable {
             url: self.url.clone(),
-            reason: reason.map_or_else(|| error.to_string(), |reason| reason.to_string()),
+            reason: reason(error),
         }
     }
+}
+
+/// Sends a request, waiting and sending it again if the server asks to slow
+/// down.
+pub fn send_waiting(request: RequestBuilder) -> reqwest::Result<Response> {
+    let mut waits = 0;
+    loop {
+        let request = request.try_clone().expect("the body isn't a stream");
+        let response = request.send()?;
+        if response.status() != StatusCode::TOO_MANY_REQUESTS || waits == MAX_WAITS {
+            return Ok(response);
+        }
+        waits += 1;
+        let seconds = wait_time(response.headers());
+        tracing::warn!(seconds, "The server asks to slow down; waiting");
+        thread::sleep(Duration::from_secs(seconds));
+    }
+}
+
+/// Why a request failed. `reqwest`'s message only says that it did; what
+/// happened (a name not found, a bad certificate) is in the errors behind it.
+pub fn reason(error: &reqwest::Error) -> String {
+    let mut reason = error.source();
+    while let Some(next) = reason.and_then(|error| error.source()) {
+        reason = Some(next);
+    }
+    reason.map_or_else(|| error.to_string(), |reason| reason.to_string())
 }
 
 /// How long the server asks to wait, in seconds.

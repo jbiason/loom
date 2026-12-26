@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 
 use crate::{
     markdown::{self, Mention},
+    media::Media,
     server::Account,
 };
 
@@ -37,19 +38,9 @@ pub struct Post {
     #[serde(default, deserialize_with = "lenient")]
     mentions: Vec<Mention>,
     #[serde(default, deserialize_with = "lenient")]
-    media_attachments: Vec<Media>,
+    pub media_attachments: Vec<Media>,
     #[serde(default, deserialize_with = "lenient")]
     poll: Option<Poll>,
-}
-
-/// A file attached to a post.
-#[derive(Debug, Deserialize)]
-struct Media {
-    /// `image`, `video`, `gifv`, `audio` or `unknown`.
-    #[serde(rename = "type")]
-    kind: String,
-    /// Empty while the server still works on it.
-    url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -80,8 +71,9 @@ impl Post {
     }
 
     /// Its text in Markdown: the content warning in bold, the text, the
-    /// poll's options, and links to the files. `host` is its server's name.
-    pub fn content(&self, host: &str) -> String {
+    /// poll's options, and links to the files in `linked`, the ones that
+    /// aren't attached. `host` is its server's name.
+    pub fn content(&self, host: &str, linked: &[&Media]) -> String {
         let mut parts = Vec::new();
         if !self.spoiler_text.trim().is_empty() {
             parts.push(format!("**CW: {}**", markdown::line(&self.spoiler_text)));
@@ -95,27 +87,10 @@ impl Post {
                 .collect();
             parts.push(options.join("\n"));
         }
-        let media: Vec<String> = self
-            .media_attachments
-            .iter()
-            .filter_map(Media::link)
-            .collect();
-        parts.push(media.join("\n"));
+        let links: Vec<String> = linked.iter().filter_map(|media| media.link()).collect();
+        parts.push(links.join("\n"));
         parts.retain(|part| !part.is_empty());
         parts.join("\n\n")
-    }
-}
-
-impl Media {
-    /// A link to the file, named after what it is.
-    fn link(&self) -> Option<String> {
-        let name = match self.kind.as_str() {
-            "image" => "Image",
-            "video" | "gifv" => "Video",
-            "audio" => "Audio",
-            _ => "File",
-        };
-        Some(markdown::link(name, self.url.as_deref()?))
     }
 }
 
@@ -190,8 +165,9 @@ mod tests {
                 { "type": "image", "url": null },
             ],
         }));
+        let linked: Vec<&Media> = post.media_attachments.iter().collect();
         assert_eq!(
-            post.content("a.example"),
+            post.content("a.example", &linked),
             "**CW: food \\***\n\nHi\n\n- 1\\. yes\n- no\n\n\
              [Image](https://a.example/1.jpg)\n[Video](https://a.example/2.mp4)"
         );
@@ -206,7 +182,7 @@ mod tests {
             "poll": [],
             "url": 5,
         }));
-        assert_eq!(post.content("a.example"), "");
+        assert_eq!(post.content("a.example", &[]), "");
         assert_eq!(post.url, None);
     }
 }

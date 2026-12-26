@@ -6,6 +6,8 @@
 //! `http_client` also makes clients for other servers, with `reqwest` as
 //! re-exported here.
 
+use std::time::Duration;
+
 pub use reqwest;
 use reqwest::{
     StatusCode,
@@ -26,6 +28,13 @@ pub fn http_client() -> ClientBuilder {
     let _ = provider.install_default();
     Client::builder().user_agent(concat!("Loom/", env!("CARGO_PKG_VERSION")))
 }
+
+/// The largest file Loom takes, in bytes (its own `upload::MAX_UPLOAD`).
+pub const MAX_UPLOAD: usize = 25 * 1024 * 1024;
+
+/// How long an upload may take. `reqwest`'s 30 seconds are short for a large
+/// file on a slow connection.
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// How to log in to Loom's API.
 pub enum Login {
@@ -127,6 +136,7 @@ impl Loom {
         let request = self
             .client
             .post(format!("{}/v1/attachments?name={}", self.api, encode(name)))
+            .timeout(UPLOAD_TIMEOUT)
             .header("content-type", content_type)
             .body(content);
         let response = self.send(request)?;
@@ -203,6 +213,27 @@ fn api_url(address: &str) -> String {
         address.to_owned()
     } else {
         format!("http://{address}")
+    }
+}
+
+/// The content type of a file with this extension, for `Loom::upload`.
+pub fn content_type(extension: &str) -> &'static str {
+    match extension.to_ascii_lowercase().as_str() {
+        "jpeg" | "jpg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "heic" => "image/heic",
+        "webp" => "image/webp",
+        "mov" => "video/quicktime",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
     }
 }
 

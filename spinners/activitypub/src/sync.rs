@@ -6,6 +6,7 @@ use loom_client::Loom;
 
 use crate::{
     config::Config,
+    media::{self, Downloader, Media},
     post::Post,
     server::{self, Account, Server},
     state::State,
@@ -32,6 +33,7 @@ pub struct Sync<'a> {
     /// What Loom knows the account's entries by.
     pub source: &'a str,
     pub server: &'a Server,
+    pub downloader: &'a Downloader,
     pub account: &'a Account,
 }
 
@@ -51,7 +53,17 @@ enum Sent {
     Created,
     Replaced,
     Skipped,
-    /// Loom refused it.
+    /// Loom refused it, or a file of it can't be downloaded for now.
+    Failed,
+}
+
+/// What happened to a post's file.
+enum Brought {
+    /// It's in Loom, with this attachment id.
+    Attached(i32),
+    /// It can't be: the text links to it.
+    Linked,
+    /// It couldn't be downloaded for now.
     Failed,
 }
 
@@ -129,8 +141,20 @@ impl Sync<'_> {
         if !post.is_wanted(self.account, self.config.replies) {
             return Ok(Sent::Skipped);
         }
-        let content = post.content(self.server.host());
-        if content.is_empty() {
+        let mut attachments = Vec::new();
+        let mut linked = Vec::new();
+        let numbered = post.media_attachments.len() > 1;
+        for (index, media) in post.media_attachments.iter().enumerate() {
+            let name = media.file_name(numbered.then_some(index + 1));
+            match self.bring(&post.id, media, &name)? {
+                Brought::Attached(id) => attachments.push(id),
+                Brought::Linked => linked.push(media),
+                // Any file sent already is deleted by Loom after a day.
+                Brought::Failed => return Ok(Sent::Failed),
+            }
+        }
+        let content = post.content(self.server.host(), &linked);
+        if content.is_empty() && attachments.is_empty() {
             tracing::warn!(id = post.id, "The post is empty; left out");
             return Ok(Sent::Skipped);
         }
@@ -138,7 +162,7 @@ impl Sync<'_> {
             occurred_at: &post.created_at,
             thread: &self.config.thread,
             content: &content,
-            attachments: &[],
+            attachments: &attachments,
             location: None,
             source_url: post.url.as_deref(),
         };
@@ -150,6 +174,42 @@ impl Sync<'_> {
             {
                 tracing::warn!(id = post.id, %error, "Loom refused a post; trying again next time");
                 Ok(Sent::Failed)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Downloads a file of the post `id` and uploads it to Loom as `name`.
+    /// One that can't be brought isn't an error: it's left as a link, or for
+    /// later. Loom not working is.
+    fn bring(&self, id: &str, media: &Media, name: &str) -> Result<Brought, Error> {
+        let Some(url) = &media.url else {
+            tracing::warn!(id, name, "A file has no address; left out");
+            return Ok(Brought::Linked);
+        };
+        let file = match self.downloader.download(url) {
+            Ok(file) => file,
+            Err(media::Error::Temporary(reason)) => {
+                tracing::warn!(
+                    id,
+                    url,
+                    reason,
+                    "Failed to download a file; trying the post again next time"
+                );
+                return Ok(Brought::Failed);
+            }
+            Err(media::Error::Permanent(reason)) => {
+                tracing::warn!(id, url, reason, "Can't bring a file; left as a link");
+                return Ok(Brought::Linked);
+            }
+        };
+        match self.loom.upload(name, &file.content_type, file.content) {
+            Ok(attachment) => Ok(Brought::Attached(attachment)),
+            Err(error @ loom_client::Error::Refused { status, .. })
+                if !status.is_server_error() =>
+            {
+                tracing::warn!(id, url, %error, "Loom refused a file; left as a link");
+                Ok(Brought::Linked)
             }
             Err(error) => Err(error.into()),
         }
