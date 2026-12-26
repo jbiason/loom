@@ -17,6 +17,9 @@ pub struct Post {
     /// When it was posted, in RFC 3339.
     pub created_at: String,
     pub account: Account,
+    /// When it was last edited, if it was.
+    #[serde(default, deserialize_with = "lenient")]
+    pub edited_at: Option<String>,
     /// Its page.
     #[serde(default, deserialize_with = "lenient")]
     pub url: Option<String>,

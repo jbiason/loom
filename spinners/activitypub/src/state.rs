@@ -3,6 +3,7 @@
 //! only one process at a time run for a name.
 
 use std::{
+    collections::BTreeMap,
     fs::{self, File, OpenOptions, TryLockError},
     io,
     path::PathBuf,
@@ -24,6 +25,11 @@ pub struct State {
     pub last: Option<String>,
     /// The ids of posts up to `last` that still have to be sent.
     pub pending: Vec<String>,
+    /// When each of the newest posts was last edited, by id, as of when it
+    /// was handled: if the server has another date, it was edited since. Only
+    /// posts handled are here, so that editing one from before the start
+    /// doesn't bring it.
+    pub edits: BTreeMap<String, Option<String>>,
 }
 
 impl State {
@@ -95,6 +101,10 @@ mod tests {
         let state = State {
             last: Some("12".to_owned()),
             pending: vec!["12".to_owned()],
+            edits: BTreeMap::from([
+                ("11".to_owned(), None),
+                ("12".to_owned(), Some("2026-12-26T10:00:00Z".to_owned())),
+            ]),
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);

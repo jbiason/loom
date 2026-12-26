@@ -6,6 +6,7 @@
 use std::{
     fs::{self, OpenOptions},
     io::{self, Write},
+    num::NonZeroU32,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
@@ -31,8 +32,16 @@ pub struct Config {
     /// Whether to bring the replies to other people too.
     #[serde(default)]
     pub replies: bool,
+    /// How many minutes to wait between checks for new posts.
+    #[serde(default = "default_interval")]
+    pub interval: NonZeroU32,
     pub loom: LoomConfig,
     pub server: ServerConfig,
+}
+
+/// 15 minutes.
+pub fn default_interval() -> NonZeroU32 {
+    NonZeroU32::new(15).expect("it isn't zero")
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -143,6 +152,7 @@ mod tests {
         let config = Config {
             thread: "Toots \"quoted\"".to_owned(),
             replies: true,
+            interval: default_interval(),
             loom: LoomConfig {
                 url: "http://127.0.0.1:8081".to_owned(),
                 token: "loom_sp_1".to_owned(),

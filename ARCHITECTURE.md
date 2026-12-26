@@ -223,13 +223,15 @@ can fail or be revoked without the others.
 ### Mastodon and Pixelfed (`spinner-activitypub`)
 
 `spinner-activitypub NAME` asks in the terminal for what it needs the first
-time it runs with a new name, and starts right away after that: it gets the
-posts newer than the last one it handled, sends them to Loom with their
-files, and exits (it will keep checking for new ones later). Its modules:
+time it runs with a new name, and starts right away after that. Every 15
+minutes (`interval` in the configuration), it gets the posts newer than the
+last one it handled and the ones edited since, and sends them to Loom with
+their files. `--once` checks once and exits. Its modules:
 
-- `main`: the steps, one after another.
-- `setup`: the conversation in the terminal: the first run, and `--login`,
-  which only gets a new login from the server.
+- `main`: the steps, one after another, with the loop.
+- `setup`: the conversation in the terminal: the first run, `--login`, which
+  only gets a new login from the server, and `--from`, which starts from
+  another post.
 - `config`: the configuration file: the thread, and the address and token
   of both Loom and the server.
 - `state`: how far the import got, and the lock.
@@ -257,7 +259,8 @@ Some details:
   two accounts never mix under one name.
 - **The state is the last post handled** (`last`), and those up to it still
   to be sent (`pending`). Starting from a given post puts it in both, so
-  it's included. Both files are written apart and renamed, so a crash can't
+  it's included. `--from` only changes these two, then goes on as usual.
+  Both files are written apart and renamed, so a crash can't
   leave half of one.
 - **Only one process per name,** by a lock on a file next to the state,
   which the system lets go of when the process ends.
@@ -267,7 +270,21 @@ Some details:
 - **They're sent from the oldest,** saving the state after each one, so
   stopping at any point loses nothing: at most, the last post is sent again
   and replaces itself. A post that Loom refuses goes to `pending` and the
-  others go on; if Loom or the server stops working, so does the spinner.
+  others go on; if Loom or the server stops working, the check ends there,
+  and the next one goes on from the same post.
+- **Only what needs the user stops it:** a login that expired or was
+  revoked, or a state that can't be saved. Anything else is logged and tried
+  again at the next check, also right after starting, since Loom may start
+  later than its spinners.
+- **Both logins are checked every time,** even with nothing to send. It's
+  how Loom's settings page shows that a spinner is alive; and Mastodon may
+  answer a login that's gone with only the public posts, not with an error.
+- **Edits are found by their date,** kept in the state (`edits`) for the 40
+  newest posts: one with another date is sent again, replacing the whole
+  entry. Only the ones the spinner handled are there, so editing a post from
+  before the start doesn't bring it.
+- **Deleting a post doesn't delete its entry:** Mastodon can delete old
+  posts by itself, and Pixelfed lists none for an account that moved.
 - **Which posts to bring is decided here,** not by the server's options,
   which differ: boosts and direct messages never, replies to others only
   with `replies = true` in the configuration, replies to oneself always.

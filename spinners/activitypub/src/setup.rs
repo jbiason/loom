@@ -1,5 +1,5 @@
-//! The conversation in the terminal: the first run with a new name, and
-//! logging in to the server again.
+//! The conversation in the terminal: the first run with a new name, logging
+//! in to the server again, and starting from another post.
 //!
 //! An answer that doesn't work is asked for again, and nothing is saved
 //! until everything does, so a conversation cut short leaves nothing behind.
@@ -7,6 +7,7 @@
 use std::{
     io::{self, Write},
     process,
+    str::FromStr,
 };
 
 use loom_client::{Login, Loom};
@@ -20,18 +21,50 @@ use crate::{
 /// Loom's API address when none is given.
 const DEFAULT_API: &str = "http://127.0.0.1:8081";
 
+/// Where to start getting the posts from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Start {
+    /// The account's first post.
+    All,
+    /// The post at this address, included.
+    Post(String),
+    /// The next one posted.
+    Now,
+}
+
+impl FromStr for Start {
+    type Err = String;
+
+    fn from_str(answer: &str) -> Result<Self, String> {
+        match answer {
+            "all" => Ok(Self::All),
+            "now" => Ok(Self::Now),
+            address if address.contains("://") => Ok(Self::Post(address.to_owned())),
+            _ => Err("use `all`, `now`, or the address of a post".to_owned()),
+        }
+    }
+}
+
 /// Asks for everything `name` needs, and saves it: how to log in to Loom and
-/// to the server, the thread, and where to start.
-pub fn first_run(name: &str, api: Option<&str>) -> Result<Config, String> {
+/// to the server, the thread, and where to start (unless `from` tells it).
+pub fn first_run(name: &str, api: Option<&str>, from: Option<&Start>) -> Result<Config, String> {
     println!("No configuration for {name:?} yet; let's make one.");
     let loom = ask_loom(api.unwrap_or(DEFAULT_API));
     let (server, account, token) = ask_server();
     let thread = ask_default("Thread", &capitalized(name));
-    let state = ask_start(&server, &account);
+    let state = match from.map(|from| start_state(from, &server, &account)) {
+        Some(Ok(state)) => state,
+        Some(Err(error)) => {
+            println!("  Error: {error}.");
+            ask_start(&server, &account)
+        }
+        None => ask_start(&server, &account),
+    };
 
     let config = Config {
         thread,
         replies: false,
+        interval: config::default_interval(),
         loom,
         server: ServerConfig {
             url: server.url().to_owned(),
@@ -64,6 +97,38 @@ pub fn login_again(name: &str, mut config: Config) -> Result<Config, String> {
     config.server.username = account.username;
     save(name, &config)?;
     Ok(config)
+}
+
+/// Moves the state of `name` to start from `from`, and saves it. Returns
+/// `None` if the user doesn't want to after all: going back sends posts that
+/// Loom has already, so it asks before.
+///
+/// The posts left to try again are forgotten: they come with the others, or
+/// are among the ones to skip.
+pub fn start_again(
+    name: &str,
+    from: &Start,
+    config: &Config,
+    state: State,
+) -> Result<Option<State>, String> {
+    let server = Server::new(&config.server.url).with_token(&config.server.token);
+    let account = server.account().map_err(|error| error.to_string())?;
+    let new = start_state(from, &server, &account)?;
+    if *from != Start::Now {
+        println!("The posts from there on that are already in Loom are sent again: changes");
+        println!("made to them in Loom are lost, and the ones deleted there come back.");
+        if !matches!(ask_default("Go on? (y/n)", "n").as_str(), "y" | "Y" | "yes") {
+            return Ok(None);
+        }
+    }
+    // The posts in Loom stay, so their edits still matter.
+    let new = State {
+        edits: state.edits,
+        ..new
+    };
+    new.save(name)
+        .map_err(|error| format!("failed to save {}: {error}", state::path(name).display()))?;
+    Ok(Some(new))
 }
 
 fn save(name: &str, config: &Config) -> Result<(), String> {
@@ -154,37 +219,50 @@ fn ask_start(server: &Server, account: &Account) -> State {
             "Start from: (1) the whole account, (2) a post, (3) only new posts",
             "1",
         );
-        let state = match answer.as_str() {
-            "1" => Ok(State::default()),
-            "2" => post_start(server, account),
-            "3" => server
-                .newest_post(account)
-                .map(|last| State {
-                    last,
-                    ..State::default()
-                })
-                .map_err(|error| error.to_string()),
-            _ => Err("answer 1, 2 or 3".to_owned()),
+        let start = match answer.as_str() {
+            "1" => Start::All,
+            "2" => Start::Post(ask("The post's address: ")),
+            "3" => Start::Now,
+            _ => {
+                println!("  Error: answer 1, 2 or 3.");
+                continue;
+            }
         };
-        match state {
+        match start_state(&start, server, account) {
             Ok(state) => return state,
             Err(error) => println!("  Error: {error}."),
         }
     }
 }
 
-/// Asks for the post to start from. It's included: the posts after it are
+/// The state that makes the import start from `start`. A post to start from
+/// has to exist and be the account's. It's included: the posts after it are
 /// new, and it's left to be sent on its own.
-fn post_start(server: &Server, account: &Account) -> Result<State, String> {
-    let id = server::post_id(server.url(), &ask("The post's address: "))?;
-    let post = server.post(&id).map_err(|error| error.to_string())?;
-    if post.account.id != account.id {
-        return Err(format!("that post is @{}'s", post.account.username));
+fn start_state(start: &Start, server: &Server, account: &Account) -> Result<State, String> {
+    match start {
+        Start::All => Ok(State::default()),
+        Start::Now => {
+            let last = server
+                .newest_post(account)
+                .map_err(|error| error.to_string())?;
+            Ok(State {
+                last,
+                ..State::default()
+            })
+        }
+        Start::Post(address) => {
+            let id = server::post_id(server.url(), address)?;
+            let post = server.post(&id).map_err(|error| error.to_string())?;
+            if post.account.id != account.id {
+                return Err(format!("that post is @{}'s", post.account.username));
+            }
+            Ok(State {
+                last: Some(post.id.clone()),
+                pending: vec![post.id],
+                ..State::default()
+            })
+        }
     }
-    Ok(State {
-        last: Some(post.id.clone()),
-        pending: vec![post.id],
-    })
 }
 
 /// "mastodon" as "Mastodon".
@@ -236,6 +314,15 @@ fn read_answer(question: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_starts() {
+        assert_eq!("all".parse(), Ok(Start::All));
+        assert_eq!("now".parse(), Ok(Start::Now));
+        let address = "https://a.example/@me/1";
+        assert_eq!(address.parse(), Ok(Start::Post(address.to_owned())));
+        assert!("1".parse::<Start>().is_err());
+    }
 
     #[test]
     fn capitalizes_names() {

@@ -4,7 +4,8 @@
 //! Each account has a name ("mastodon"), given in the command line, with a
 //! configuration and a state of its own, so one process runs for each. The
 //! first run with a new name asks for what it needs in the terminal
-//! (`setup`); the next ones start right away.
+//! (`setup`); the next ones start right away. It keeps running, and looks
+//! for new posts every few minutes.
 
 mod config;
 mod markdown;
@@ -17,7 +18,8 @@ mod sync;
 
 use std::{
     io::{self, IsTerminal},
-    process,
+    process, thread,
+    time::Duration,
 };
 
 use clap::Parser;
@@ -28,6 +30,7 @@ use crate::{
     config::Config,
     media::Downloader,
     server::Server,
+    setup::Start,
     state::{Lock, State},
     sync::{Counts, Sync},
 };
@@ -49,6 +52,15 @@ struct Cli {
     /// Log in to the server again, when its login expired or was revoked.
     #[arg(long)]
     login: bool,
+
+    /// Start from another place than where it stopped: `all` (the whole
+    /// account), `now` (only new posts), or the address of a post.
+    #[arg(long, value_name = "START")]
+    from: Option<Start>,
+
+    /// Check once and exit, instead of every few minutes.
+    #[arg(long)]
+    once: bool,
 }
 
 fn main() {
@@ -59,7 +71,7 @@ fn main() {
         .with_writer(io::stderr)
         .init();
 
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
 
     // Held until the end: two processes would send the same posts, and
     // overwrite each other's state.
@@ -82,7 +94,10 @@ fn main() {
         )),
         Ok(None) => {
             need_terminal(&format!("{:?} has no configuration yet", cli.name));
-            setup::first_run(&cli.name, cli.api.as_deref()).unwrap_or_else(|error| fail(&error))
+            let config = setup::first_run(&cli.name, cli.api.as_deref(), cli.from.as_ref())
+                .unwrap_or_else(|error| fail(&error));
+            cli.from = None;
+            config
         }
         Err(error) => fail(&format!(
             "failed to load {}: {error}",
@@ -97,85 +112,129 @@ fn main() {
         )),
     };
 
-    // Check both logins before starting.
-    let api = cli.api.as_deref().unwrap_or(&config.loom.url);
-    let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
-    let source = match loom.health() {
-        Ok(health) => health.source.unwrap_or_default(),
-        Err(error) => fail(&loom_message(&error, &cli.name)),
-    };
-    let server = Server::new(&config.server.url).with_token(&config.server.token);
-    let account = match server.account() {
-        Ok(account) => account,
-        Err(error) => fail(&server_message(&error, &cli.name)),
-    };
-    tracing::info!(
-        server = config.server.url,
-        account = account.username,
-        source,
-        thread = config.thread,
-        "Logged in"
-    );
-
-    // Get the new posts, from the oldest.
-    let posts = match server.new_posts(&account, state.last.as_deref()) {
-        Ok(posts) => posts,
-        Err(error) => fail(&server_message(&error, &cli.name)),
-    };
-    tracing::info!(
-        new = posts.len(),
-        pending = state.pending.len(),
-        "Got the posts"
-    );
-
-    // Send them to Loom with their files, after the ones left from before.
-    let sync = Sync {
-        name: &cli.name,
-        config: &config,
-        loom: &loom,
-        source: &source,
-        server: &server,
-        downloader: &Downloader::new(&config.server.url),
-        account: &account,
-    };
-    let mut counts = Counts::default();
-    let sent = sync
-        .send_pending(&mut state, &mut counts)
-        .and_then(|()| sync.send_new(&posts, &mut state, &mut counts));
-    tracing::info!(
-        created = counts.created,
-        replaced = counts.replaced,
-        skipped = counts.skipped,
-        failed = counts.failed,
-        "Sent to Loom"
-    );
-    match sent {
-        Ok(()) => {}
-        Err(sync::Error::Loom(error)) => fail(&loom_message(&error, &cli.name)),
-        Err(sync::Error::Server(error)) => fail(&server_message(&error, &cli.name)),
-        Err(error) => fail(&error.to_string()),
+    // Start from another post, if asked to.
+    if let Some(from) = &cli.from {
+        if *from != Start::Now {
+            need_terminal("--from asks before going on");
+        }
+        state = match setup::start_again(&cli.name, from, &config, state) {
+            Ok(Some(state)) => state,
+            Ok(None) => return,
+            Err(error) => fail(&error),
+        };
     }
 
-    // Sleeping, and going back to getting the new posts, go here.
+    let api = cli.api.as_deref().unwrap_or(&config.loom.url);
+    let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
+    let server = Server::new(&config.server.url).with_token(&config.server.token);
+    let downloader = Downloader::new(&config.server.url);
+    let mut started = false;
+
+    loop {
+        // Check both logins, every time: Loom shows when it last heard from
+        // the spinner, and Mastodon may answer a login that's gone with only
+        // the public posts, instead of an error.
+        let Some(health) = or_wait(loom.health(), &cli, &config) else {
+            continue;
+        };
+        let Some(account) = or_wait(server.account(), &cli, &config) else {
+            continue;
+        };
+        let source = health.source.unwrap_or_default();
+        if !started {
+            started = true;
+            tracing::info!(
+                server = config.server.url,
+                account = account.username,
+                source,
+                thread = config.thread,
+                interval = config.interval,
+                "Started"
+            );
+        }
+
+        // Get the new posts, from the oldest, and the newest ones, which may
+        // have been edited.
+        let new = server.new_posts(&account, state.last.as_deref());
+        let Some(new) = or_wait(new, &cli, &config) else {
+            continue;
+        };
+        let Some(recent) = or_wait(server.recent_posts(&account), &cli, &config) else {
+            continue;
+        };
+        if !new.is_empty() {
+            tracing::info!(posts = new.len(), "Got new posts");
+        }
+
+        // Send them to Loom with their files, after the ones left from
+        // before.
+        let sync = Sync {
+            name: &cli.name,
+            config: &config,
+            loom: &loom,
+            source: &source,
+            server: &server,
+            downloader: &downloader,
+            account: &account,
+            recent: &recent,
+        };
+        let mut counts = Counts::default();
+        let sent = sync
+            .send_pending(&mut state, &mut counts)
+            .and_then(|()| sync.send_new(&new, &mut state, &mut counts))
+            .and_then(|()| sync.send_edited(&mut state, &mut counts));
+        if counts.any() {
+            tracing::info!(
+                created = counts.created,
+                replaced = counts.replaced,
+                skipped = counts.skipped,
+                failed = counts.failed,
+                "Sent to Loom"
+            );
+        }
+        if or_wait(sent, &cli, &config).is_none() {
+            continue;
+        }
+
+        // Wait for the next check.
+        if cli.once {
+            break;
+        }
+        wait(&config);
+    }
 }
 
-/// What to tell the user about an error from Loom: what to do, for a login
-/// that stopped working.
-fn loom_message(error: &loom_client::Error, name: &str) -> String {
+/// The value of a step that worked. If it didn't, waits for the next check
+/// and returns `None`, to start over: Loom or the server may be back by
+/// then. Exits instead if the user has to do something, or with `--once`.
+fn or_wait<T, E: Into<sync::Error>>(result: Result<T, E>, cli: &Cli, config: &Config) -> Option<T> {
+    let error = match result {
+        Ok(value) => return Some(value),
+        Err(error) => error.into(),
+    };
+    if cli.once || error.needs_user() {
+        fail(&message(&error, &cli.name));
+    }
+    tracing::warn!(%error, minutes = config.interval, "Failed; trying again later");
+    wait(config);
+    None
+}
+
+/// Sleeps until the next check.
+fn wait(config: &Config) {
+    thread::sleep(Duration::from_secs(u64::from(config.interval.get()) * 60));
+}
+
+/// What to tell the user about an error: what to do, for a login that
+/// stopped working.
+fn message(error: &sync::Error, name: &str) -> String {
     match error {
-        loom_client::Error::WrongToken => format!(
+        sync::Error::Loom(loom_client::Error::WrongToken) => format!(
             "Loom doesn't take the token of {name:?} anymore; make a new one in Loom, in \
              Settings > Spinners, and put it in {}",
             config::path(name).display()
         ),
-        error => error.to_string(),
-    }
-}
-
-/// The same, for an error from the server.
-fn server_message(error: &server::Error, name: &str) -> String {
-    match error {
-        server::Error::Unauthorized => {
+        sync::Error::Server(server::Error::Unauthorized) => {
             format!("{error} anymore; run `spinner-activitypub {name} --login`")
         }
         error => error.to_string(),

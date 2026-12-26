@@ -35,6 +35,8 @@ pub struct Sync<'a> {
     pub server: &'a Server,
     pub downloader: &'a Downloader,
     pub account: &'a Account,
+    /// The account's newest posts, to look for edits in.
+    pub recent: &'a [Post],
 }
 
 /// How many posts were sent, or not.
@@ -46,6 +48,13 @@ pub struct Counts {
     pub skipped: usize,
     /// Kept to try again.
     pub failed: usize,
+}
+
+impl Counts {
+    /// Whether there was anything to send.
+    pub fn any(&self) -> bool {
+        self.created + self.replaced + self.skipped + self.failed > 0
+    }
 }
 
 /// What happened to a post.
@@ -78,28 +87,41 @@ impl Counts {
     }
 }
 
+impl Error {
+    /// Whether it needs the user: trying again later wouldn't help.
+    pub fn needs_user(&self) -> bool {
+        match self {
+            Self::Loom(error) => matches!(
+                error,
+                loom_client::Error::WrongToken | loom_client::Error::WrongAccount
+            ),
+            Self::Server(error) => matches!(error, server::Error::Unauthorized),
+            Self::State(_) => true,
+        }
+    }
+}
+
 impl Sync<'_> {
     /// Sends the posts left from before. The ones that fail again stay for
     /// the next time; the ones gone from the server don't.
     pub fn send_pending(&self, state: &mut State, counts: &mut Counts) -> Result<(), Error> {
         for id in state.pending.clone() {
-            let sent = match self.server.post(&id) {
-                Ok(post) => self.send(&post)?,
+            match self.server.post(&id) {
+                Ok(post) => {
+                    self.handle(&post, state, counts)?;
+                }
                 Err(server::Error::Refused { status, .. }) if status.as_u16() == 404 => {
                     tracing::warn!(id, "The post is gone from the server; left out");
-                    Sent::Skipped
+                    state.pending.retain(|pending| *pending != id);
+                    counts.add(&Sent::Skipped);
                 }
                 Err(error @ server::Error::Refused { .. }) => {
                     tracing::warn!(id, %error, "Failed to get a post; trying again next time");
-                    Sent::Failed
+                    counts.add(&Sent::Failed);
                 }
                 Err(error) => return Err(error.into()),
-            };
-            if !matches!(sent, Sent::Failed) {
-                state.pending.retain(|pending| *pending != id);
-                state.save(self.name)?;
             }
-            counts.add(&sent);
+            state.save(self.name)?;
         }
         Ok(())
     }
@@ -117,22 +139,55 @@ impl Sync<'_> {
             if show_progress {
                 eprint!("\r{}/{} ", index + 1, posts.len());
             }
-            let sent = self.send(post)?;
-            if matches!(sent, Sent::Failed) {
-                state.pending.push(post.id.clone());
-            }
+            let sent = self.handle(post, state, counts)?;
             state.last = Some(post.id.clone());
             // Going over a skipped post again is harmless, so it's not worth
             // a write.
             if !matches!(sent, Sent::Skipped) {
                 state.save(self.name)?;
             }
-            counts.add(&sent);
         }
         if show_progress {
             eprintln!();
         }
-        Ok(state.save(self.name)?)
+        if !posts.is_empty() {
+            state.save(self.name)?;
+        }
+        Ok(())
+    }
+
+    /// Sends again the newest posts that were edited since they were handled.
+    pub fn send_edited(&self, state: &mut State, counts: &mut Counts) -> Result<(), Error> {
+        for post in self.recent.iter().rev() {
+            let edited = state
+                .edits
+                .get(&post.id)
+                .is_some_and(|known| *known != post.edited_at);
+            // One waiting to be tried again gets its newest text then.
+            if edited && !state.pending.contains(&post.id) {
+                self.handle(post, state, counts)?;
+                state.save(self.name)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends a post, and notes in the state (without saving it) whether it
+    /// has to be tried again, and which version of it was handled.
+    fn handle(&self, post: &Post, state: &mut State, counts: &mut Counts) -> Result<Sent, Error> {
+        let sent = self.send(post)?;
+        state.pending.retain(|pending| *pending != post.id);
+        if matches!(sent, Sent::Failed) {
+            state.pending.push(post.id.clone());
+        } else {
+            state.edits.insert(post.id.clone(), post.edited_at.clone());
+        }
+        // Edits are only looked for in the newest posts.
+        state
+            .edits
+            .retain(|id, _| self.recent.iter().any(|recent| recent.id == *id));
+        counts.add(&sent);
+        Ok(sent)
     }
 
     /// Sends a post, if it's one to bring. Loom refusing it isn't an error,

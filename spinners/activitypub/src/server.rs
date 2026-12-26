@@ -167,6 +167,17 @@ impl Server {
         Ok(posts.into_iter().next().map(|post| post.id))
     }
 
+    /// The account's newest posts, a page of them, from the newest. The
+    /// boosts are left out to make room for others (Pixelfed never lists
+    /// them).
+    pub fn recent_posts(&self, account: &Account) -> Result<Vec<Post>, Error> {
+        let path = format!(
+            "/api/v1/accounts/{}/statuses?limit={PAGE}&exclude_reblogs=true",
+            account.id
+        );
+        self.send(self.client.get(self.at(&path)))
+    }
+
     /// The account's posts newer than the one with the id `after`, or all of
     /// them if none, from the oldest.
     ///
