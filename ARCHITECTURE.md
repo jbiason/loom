@@ -129,8 +129,8 @@ they are printed as they are.
 - `cleanup`: the sweep that removes unused attachments and files.
 - `cli`: command line options.
 - `config`: the configuration file: the account (username and password hash,
-  Argon2id), the display settings (timezone, month and time formats) and the
-  limit for attached files.
+  Argon2id), the display settings (timezone, month and time formats, theme)
+  and the limit for attached files.
 - `db`: the database, through SeaORM. One module per table, holding its model
   and the operations on it, plus the migrations:
   - `thread`: threads, and the rules for them (unique names ignoring case,
@@ -166,12 +166,13 @@ they are printed as they are.
     link, the "New entry" thread select).
   - `entries`, `threads`: the routes that edit entries and threads.
   - `sources`: the names of where entries came from, for their cards.
-  - `settings`: the settings page: the threads (whose routes are in
-    `threads`) and the spinners (`settings/spinners`).
+  - `settings`: the settings page: the theme (`settings/theme`), the threads
+    (whose routes are in `threads`) and the spinners (`settings/spinners`).
   - `attachments`: the upload route (see `upload`), serving attached files
     (and the thumbnails of images, and the KML inside a KMZ), and the
     panels' attachment list.
   - `login`, `logout`, `sessions`, `session_cookie`: logging in and sessions.
+  - `theme_cookie`: the theme chosen in a browser.
   - `events`: the live updates' stream (see below).
   - `dates`: showing dates in the configured timezone and formats, and reading
     them back from forms.
@@ -349,6 +350,12 @@ Some details:
   The only styles are Pico CSS (classless) and Loom's own `loom.css`.
   Scripts are small handlers inline in the HTML (`hx-on`), except for maps
   (see [Maps](#maps)).
+- **The theme is chosen per browser.** The settings page saves it in a
+  cookie, so a phone can be dark and a laptop light; browsers without one use
+  `theme` from the configuration file, which Loom only reads. The server
+  sends the page with Pico's `data-theme` already set, so it never shows in
+  the wrong colors first. Without the attribute (the "system" theme), Pico
+  follows the system.
 - **A single binary.** The CSS and JavaScript files are compiled into it, so
   there is nothing to install next to it. They are served with
   `Cache-Control: no-cache`, so a new build's files show on a normal reload.

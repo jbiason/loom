@@ -79,15 +79,43 @@ pub struct DisplayConfig {
     /// "10:30 PM". Not asked on the first run, which writes the default,
     /// `DEFAULT_TIME_FORMAT`.
     pub time_format: String,
+    /// The colors of the web UI. Not asked on the first run, which writes the
+    /// default, `Theme::System`.
+    pub theme: Theme,
 }
 
 impl Default for DisplayConfig {
-    /// The system's timezone, `DEFAULT_MONTH_FORMAT` and `DEFAULT_TIME_FORMAT`.
+    /// The system's timezone, `DEFAULT_MONTH_FORMAT`, `DEFAULT_TIME_FORMAT`
+    /// and the default theme.
     fn default() -> Self {
         Self {
             timezone: system_timezone().name().to_owned(),
             month_format: DEFAULT_MONTH_FORMAT.to_owned(),
             time_format: DEFAULT_TIME_FORMAT.to_owned(),
+            theme: Theme::default(),
+        }
+    }
+}
+
+/// The colors of the web UI, written in lowercase in the file, e.g.
+/// `"dark"`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// Light or dark, whichever the browser asks for (usually the system's).
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    /// Its name, as written in the file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
         }
     }
 }
@@ -180,7 +208,7 @@ pub fn path() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::Config;
+    use super::{Config, Theme};
 
     #[test]
     fn the_limit_for_beads_is_optional() {
@@ -193,5 +221,20 @@ mod tests {
         assert_eq!(limit("[beads]").unwrap(), 30);
         assert_eq!(limit("[beads]\nlimit = 50").unwrap(), 50);
         assert!(limit("[beads]\nlimit = 0").is_err());
+    }
+
+    #[test]
+    fn the_theme_is_optional() {
+        let theme = |section: &str| {
+            let account = "[account]\nusername = 'me'\npassword_hash = 'x'\n";
+            toml::from_str::<Config>(&format!("{account}{section}"))
+                .map(|config| config.display.theme)
+        };
+        assert_eq!(theme("").unwrap(), Theme::System);
+        assert_eq!(theme("[display]").unwrap(), Theme::System);
+        assert_eq!(theme("[display]\ntheme = 'system'").unwrap(), Theme::System);
+        assert_eq!(theme("[display]\ntheme = 'light'").unwrap(), Theme::Light);
+        assert_eq!(theme("[display]\ntheme = 'dark'").unwrap(), Theme::Dark);
+        assert!(theme("[display]\ntheme = 'drak'").is_err());
     }
 }

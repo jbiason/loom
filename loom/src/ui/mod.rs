@@ -18,6 +18,7 @@ mod sessions;
 mod settings;
 mod sources;
 mod static_files;
+mod theme_cookie;
 mod threads;
 
 use chrono::{DateTime, Utc};
@@ -47,7 +48,12 @@ use self::{
     session_cookie::CookieTokenStore,
     sessions::Sessions,
 };
-use crate::{config::AccountConfig, db, storage::Storage, upload};
+use crate::{
+    config::{AccountConfig, Theme},
+    db,
+    storage::Storage,
+    upload,
+};
 
 pub fn router(
     db: DatabaseConnection,
@@ -56,6 +62,7 @@ pub fn router(
     storage: Storage,
     updates: Updates,
     limit: upload::Limit,
+    theme: Theme,
 ) -> Router {
     module_router!()
         .with(db)
@@ -64,6 +71,7 @@ pub fn router(
         .with(storage)
         .with(updates)
         .with(limit)
+        .with(theme)
         .with(Sessions::default())
         .with(SessionTokenStore::new(CookieTokenStore))
         .layer(LayerFn::new(None::<&str>, turn_errors_into_callouts))
@@ -219,6 +227,11 @@ fn database(cx: &Cx) -> &DatabaseConnection {
     context(cx)
 }
 
+/// The theme chosen in this browser, or else the configuration's.
+fn shown_theme(cx: &Cx) -> Theme {
+    theme_cookie::read(cx).unwrap_or(*context::<Theme>(cx))
+}
+
 /// The page's title, for the layout's `<title>`. A page sets its own with
 /// `#[page(with(Title("...")))]`; otherwise it is the layout's "Loom".
 pub struct Title(pub &'static str);
@@ -234,6 +247,13 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     let Title(title) = context::<Title>(cx);
     let logged_in = logged_in(cx).await?;
 
+    // Pico has the same names for the themes, except the system's, which it
+    // follows without the attribute.
+    let theme = match shown_theme(cx) {
+        Theme::System => None,
+        theme => Some(theme.name()),
+    };
+
     // The journal pages load the threads too, for their panels; loading them
     // here again keeps the pages and the layout apart.
     let filter = if logged_in && try_context::<JournalPage>(cx).is_some() {
@@ -246,7 +266,7 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 
     Ok(view! {
         <!DOCTYPE html>
-        <html>
+        <html data-theme=(theme)>
             <head>
                 <meta charset="utf-8" />
                 <meta name="viewport" content="width=device-width, initial-scale=1" />

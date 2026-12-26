@@ -1,7 +1,8 @@
 //! The settings page. This module maps to `/settings`; each section's
-//! requests are in a module of their own (`ui::threads`, `spinners`).
+//! requests are in a module of their own (`theme`, `ui::threads`, `spinners`).
 
 mod spinners;
+mod theme;
 
 use topcoat::{
     Error, Result,
@@ -10,15 +11,15 @@ use topcoat::{
     view::{View, view},
 };
 
-use self::spinners::spinner_row;
+use self::{spinners::spinner_row, theme::theme_form};
 use super::{
     Title, database, load_threads,
     threads::{self, thread_list},
 };
 use crate::db;
 
-/// The settings, in sections: the threads and the spinners, each with its
-/// list and the form that adds one to it.
+/// The settings, in sections: the appearance, then the threads and the
+/// spinners, each with its list and the form that adds one to it.
 ///
 /// It doesn't listen for updates, unlike the timeline: changes made in
 /// another tab show after a reload.
@@ -36,6 +37,11 @@ pub(super) async fn settings(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <main class="settings">
             <h1>"Settings"</h1>
+            <section>
+                <h2>"Appearance"</h2>
+                <p>"Loom's colors, in this browser only."</p>
+                theme_form()
+            </section>
             <section>
                 <h2>"Threads"</h2>
                 <p>"What your knots are grouped in. Each knot is on one thread."</p>

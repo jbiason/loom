@@ -416,6 +416,15 @@ body > header .thread-filter select {
   border-radius: var(--pico-border-radius);
 }
 
+/* The map's zoom buttons: links that Leaflet marks as buttons, so Pico adds
+   its own padding, border and corners, which push the signs out of place.
+   This leaves only Leaflet's line between them and its outer corners. */
+.leaflet-bar a {
+  padding: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+
 /* A message over the middle of the map, above Leaflet's panes and controls
    (which go up to z-index 1000). */
 #map-viewer .map-area {

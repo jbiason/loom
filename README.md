@@ -117,6 +117,7 @@ reads it when it starts:
 timezone = "America/Sao_Paulo"
 month_format = "%B %Y"
 time_format = "%H:%M"
+theme = "system"
 
 [beads]
 limit = 30
@@ -124,6 +125,10 @@ limit = 30
 
 The two formats use the codes of
 [`strftime`](https://docs.rs/chrono/latest/chrono/format/strftime/index.html).
+
+`theme` is `"system"` (light or dark, following your system), `"light"` or
+`"dark"`. It's only the default: each browser can have its own, chosen in
+Loom, in **Settings**.
 
 ## Your data
 

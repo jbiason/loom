@@ -65,6 +65,7 @@ async fn main() -> std::io::Result<()> {
             process::exit(1);
         }
     };
+    let theme = config.display.theme;
     let dates = match DateFormatter::try_from(config.display) {
         Ok(dates) => dates,
         Err(error) => {
@@ -124,6 +125,7 @@ async fn main() -> std::io::Result<()> {
         storage,
         updates,
         bead_limit,
+        theme,
     ))
     .shutdown_timeout(Duration::from_secs(2));
     // Both stop together: if one fails, Loom stops.
