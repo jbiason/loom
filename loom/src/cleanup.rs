@@ -8,7 +8,6 @@
 use std::time::{Duration, SystemTime};
 
 use sea_orm::{DatabaseConnection, TransactionTrait, prelude::DateTimeUtc};
-use tracing::{error, info, warn};
 
 use crate::{db, storage::Storage};
 
@@ -35,7 +34,7 @@ pub async fn sweep(db: &DatabaseConnection, storage: &Storage) {
     let (uploads, files) = match deleted.await {
         Ok(deleted) => deleted,
         Err(error) => {
-            error!(?error, "Failed to delete unused attachments");
+            tracing::error!(?error, "Failed to delete unused attachments");
             return;
         }
     };
@@ -45,11 +44,11 @@ pub async fn sweep(db: &DatabaseConnection, storage: &Storage) {
     // the disk would).
     for sha256 in &files {
         if let Err(error) = storage.remove(sha256).await {
-            warn!(%error, sha256, "Failed to remove the file");
+            tracing::warn!(%error, sha256, "Failed to remove the file");
         }
     }
     if uploads > 0 || !files.is_empty() {
-        info!(
+        tracing::info!(
             "Removed {uploads} unattached uploads and {} unused files",
             files.len()
         );

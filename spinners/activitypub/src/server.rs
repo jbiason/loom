@@ -2,14 +2,17 @@
 //! and reading the account and its posts. The differences between the two
 //! stay in here.
 
-use std::error::Error as _;
+use std::{error::Error as _, thread, time::Duration};
 
 use loom_client::reqwest::{
     self, StatusCode, Url,
-    blocking::{Client, RequestBuilder},
+    blocking::{Client, RequestBuilder, Response},
+    header::HeaderMap,
     redirect::Policy,
 };
 use serde::{Deserialize, de::DeserializeOwned};
+
+use crate::post::Post;
 
 /// Tells the server to show the code instead of sending it to an address.
 const SHOW_CODE: &str = "urn:ietf:wg:oauth:2.0:oob";
@@ -17,6 +20,18 @@ const SHOW_CODE: &str = "urn:ietf:wg:oauth:2.0:oob";
 /// The permission asked for: only reading. Always given, since Pixelfed's
 /// default includes writing.
 const SCOPE: &str = "read";
+
+/// How many posts to ask for at a time: the most Mastodon gives.
+const PAGE: &str = "40";
+
+/// How long to wait when the server asks to slow down without saying for how
+/// long, and the longest wait taken from it. Mastodon counts the requests
+/// of the last 5 minutes.
+const WAIT: u64 = 60;
+const MAX_WAIT: u64 = 300;
+
+/// How many times in a row to wait for a server that asks to slow down.
+const MAX_WAITS: u32 = 10;
 
 /// Why a request to the server failed.
 #[derive(Debug, thiserror::Error)]
@@ -44,13 +59,6 @@ pub struct App {
 pub struct Account {
     pub id: String,
     pub username: String,
-}
-
-/// A post: only what the spinner uses.
-#[derive(Debug, Deserialize)]
-pub struct Post {
-    pub id: String,
-    pub account: Account,
 }
 
 /// A server, logged in if it has a token.
@@ -87,6 +95,13 @@ impl Server {
 
     pub fn url(&self) -> &str {
         &self.url
+    }
+
+    /// The server's name, as in the handles of its accounts.
+    pub fn host(&self) -> &str {
+        self.url
+            .split_once("://")
+            .map_or(self.url.as_str(), |(_, host)| host)
     }
 
     /// Registers the spinner, which the server needs before anyone can
@@ -152,27 +167,84 @@ impl Server {
         Ok(posts.into_iter().next().map(|post| post.id))
     }
 
+    /// The account's posts newer than the one with the id `after`, or all of
+    /// them if none, from the oldest.
+    ///
+    /// They're asked for from the newest back, a page at a time. Asking for
+    /// the ones right after `after` (`min_id`) would be simpler, but only
+    /// Mastodon answers that with the oldest; Pixelfed gives the newest, and
+    /// the ones between would be missed.
+    pub fn new_posts(&self, account: &Account, after: Option<&str>) -> Result<Vec<Post>, Error> {
+        let path = format!("/api/v1/accounts/{}/statuses", account.id);
+        let mut posts: Vec<Post> = Vec::new();
+        let mut before: Option<String> = None;
+        loop {
+            let mut query = vec![("limit", PAGE)];
+            query.extend(after.map(|id| ("since_id", id)));
+            query.extend(before.as_deref().map(|id| ("max_id", id)));
+            let url = Url::parse_with_params(&self.at(&path), query)
+                .expect("the server's address was checked by `parse_url`");
+
+            let response = self.answer(self.client.get(url))?;
+            let linked = next_page(response.headers());
+            let page: Vec<Post> = response.json().map_err(|error| self.unreachable(&error))?;
+            tracing::debug!(posts = page.len(), before, "Got a page of posts");
+            // An empty page is the end, unless it links to another one:
+            // Pixelfed leaves out posts it can't show after counting them.
+            let next = page.last().map(|post| post.id.clone()).or(linked);
+            // The same page again: the server doesn't know `max_id`.
+            if next == before {
+                break;
+            }
+            posts.extend(page);
+            if next.is_none() {
+                break;
+            }
+            before = next;
+        }
+        posts.reverse();
+        Ok(posts)
+    }
+
     fn at(&self, path: &str) -> String {
         format!("{}{path}", self.url)
     }
 
-    /// Sends a request, logged in if there's a token, and reads the answer's
-    /// JSON.
+    /// Sends a request (see `answer`), and reads the answer's JSON.
     fn send<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, Error> {
+        self.answer(request)?
+            .json()
+            .map_err(|error| self.unreachable(&error))
+    }
+
+    /// Sends a request, logged in if there's a token, and turns the error
+    /// answers into errors. If the server asks to slow down, it waits and
+    /// sends it again.
+    fn answer(&self, request: RequestBuilder) -> Result<Response, Error> {
         let request = match &self.token {
             Some(token) => request.bearer_auth(token),
             None => request,
         };
-        let response = request
-            // Pixelfed answers some errors with a page, or a redirect to
-            // one, unless JSON is asked for.
-            .header("accept", "application/json")
-            .send()
-            .map_err(|error| self.unreachable(&error))?;
+        // Pixelfed answers some errors with a page, or a redirect to one,
+        // unless JSON is asked for.
+        let request = request.header("accept", "application/json");
+
+        let mut waits = 0;
+        let response = loop {
+            let request = request.try_clone().expect("the body isn't a stream");
+            let response = request.send().map_err(|error| self.unreachable(&error))?;
+            if response.status() != StatusCode::TOO_MANY_REQUESTS || waits == MAX_WAITS {
+                break response;
+            }
+            waits += 1;
+            let seconds = wait_time(response.headers());
+            tracing::warn!(seconds, "The server asks to slow down; waiting");
+            thread::sleep(Duration::from_secs(seconds));
+        };
 
         let status = response.status();
         if status.is_success() {
-            return response.json().map_err(|error| self.unreachable(&error));
+            return Ok(response);
         }
         // Before logging in, a `401` is about the code or the app.
         if status == StatusCode::UNAUTHORIZED && self.token.is_some() {
@@ -202,6 +274,29 @@ impl Server {
             reason: reason.map_or_else(|| error.to_string(), |reason| reason.to_string()),
         }
     }
+}
+
+/// How long the server asks to wait, in seconds.
+fn wait_time(headers: &HeaderMap) -> u64 {
+    headers
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok()?.parse::<u64>().ok())
+        .map_or(WAIT, |seconds| seconds.clamp(1, MAX_WAIT))
+}
+
+/// The `max_id` of the next page, if the answer links to one
+/// (`Link: <https://...?max_id=123>; rel="next"`).
+fn next_page(headers: &HeaderMap) -> Option<String> {
+    let links = headers.get("link")?.to_str().ok()?;
+    let next = links
+        .split(',')
+        .find(|link| link.contains("rel=\"next\""))?;
+    let (_, url) = next.split_once('<')?;
+    let (url, _) = url.split_once('>')?;
+    let url = Url::parse(url).ok()?;
+    url.query_pairs()
+        .find(|(name, _)| name == "max_id")
+        .map(|(_, id)| id.into_owned())
 }
 
 /// What an error answer says: OAuth's description, or the API's or Laravel's
@@ -341,6 +436,25 @@ mod tests {
         ] {
             assert_eq!(error_message(body), message);
         }
+    }
+
+    #[test]
+    fn reads_headers() {
+        let headers = |name, value: &str| HeaderMap::from_iter([(name, value.parse().unwrap())]);
+        let link = |value| next_page(&headers(reqwest::header::LINK, value));
+        assert_eq!(
+            link(
+                r#"<https://a.example/x?limit=40&max_id=12>; rel="next", <https://a.example/x?min_id=50>; rel="prev""#
+            )
+            .as_deref(),
+            Some("12")
+        );
+        assert_eq!(link(r#"<https://a.example/x?min_id=50>; rel="prev""#), None);
+        assert_eq!(next_page(&HeaderMap::new()), None);
+
+        let wait = |value| wait_time(&headers(reqwest::header::RETRY_AFTER, value));
+        assert_eq!((wait("7"), wait("0"), wait("99999")), (7, 1, MAX_WAIT));
+        assert_eq!(wait("Sat, 26 Dec 2026 10:00:00 GMT"), WAIT);
     }
 
     #[test]

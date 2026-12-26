@@ -7,9 +7,12 @@
 //! (`setup`); the next ones start right away.
 
 mod config;
+mod markdown;
+mod post;
 mod server;
 mod setup;
 mod state;
+mod sync;
 
 use std::{
     io::{self, IsTerminal},
@@ -18,13 +21,13 @@ use std::{
 
 use clap::Parser;
 use loom_client::{Login, Loom};
-use tracing::error;
 use tracing_subscriber::EnvFilter;
 
 use crate::{
     config::Config,
     server::Server,
     state::{Lock, State},
+    sync::{Counts, Sync},
 };
 
 /// Brings the posts of a Mastodon or Pixelfed account into Loom.
@@ -84,7 +87,7 @@ fn main() {
             config::path(&cli.name).display()
         )),
     };
-    let state = match State::load(&cli.name) {
+    let mut state = match State::load(&cli.name) {
         Ok(state) => state,
         Err(error) => fail(&format!(
             "failed to load {}: {error}",
@@ -97,41 +100,88 @@ fn main() {
     let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
     let source = match loom.health() {
         Ok(health) => health.source.unwrap_or_default(),
-        Err(loom_client::Error::WrongToken) => fail(&format!(
-            "Loom doesn't take the token of {:?} anymore; make a new one in Loom, in \
-             Settings > Spinners, and put it in {}",
-            cli.name,
-            config::path(&cli.name).display()
-        )),
-        Err(error) => fail(&error.to_string()),
+        Err(error) => fail(&loom_message(&error, &cli.name)),
     };
     let server = Server::new(&config.server.url).with_token(&config.server.token);
     let account = match server.account() {
         Ok(account) => account,
-        Err(server::Error::Unauthorized) => fail(&format!(
-            "{} doesn't take the login anymore; run `spinner-activitypub {} --login`",
-            config.server.url, cli.name
-        )),
-        Err(error) => fail(&error.to_string()),
+        Err(error) => fail(&server_message(&error, &cli.name)),
     };
-    println!(
-        "Logged in to {} as @{}, sending to Loom as {source:?}, on the thread {:?}.",
-        config.server.url, account.username, config.thread
+    tracing::info!(
+        server = config.server.url,
+        account = account.username,
+        source,
+        thread = config.thread,
+        "Logged in"
     );
-    match &state.last {
-        Some(id) if state.pending.contains(id) => println!("Starting from the post {id}."),
-        Some(id) => println!("Starting after the post {id}."),
-        None => println!("Starting from the account's first post."),
+
+    // Get the new posts, from the oldest.
+    let posts = match server.new_posts(&account, state.last.as_deref()) {
+        Ok(posts) => posts,
+        Err(error) => fail(&server_message(&error, &cli.name)),
+    };
+    tracing::info!(
+        new = posts.len(),
+        pending = state.pending.len(),
+        "Got the posts"
+    );
+
+    // Send them to Loom, after the ones left from before.
+    let sync = Sync {
+        name: &cli.name,
+        config: &config,
+        loom: &loom,
+        source: &source,
+        server: &server,
+        account: &account,
+    };
+    let mut counts = Counts::default();
+    let sent = sync
+        .send_pending(&mut state, &mut counts)
+        .and_then(|()| sync.send_new(&posts, &mut state, &mut counts));
+    tracing::info!(
+        created = counts.created,
+        replaced = counts.replaced,
+        skipped = counts.skipped,
+        failed = counts.failed,
+        "Sent to Loom"
+    );
+    match sent {
+        Ok(()) => {}
+        Err(sync::Error::Loom(error)) => fail(&loom_message(&error, &cli.name)),
+        Err(sync::Error::Server(error)) => fail(&server_message(&error, &cli.name)),
+        Err(error) => fail(&error.to_string()),
     }
 
-    // Getting the new posts, sending them to Loom, and sleeping until the
-    // next time go here, in a loop.
-    println!("Importing the posts isn't there yet.");
+    // Sleeping, and going back to getting the new posts, go here.
+}
+
+/// What to tell the user about an error from Loom: what to do, for a login
+/// that stopped working.
+fn loom_message(error: &loom_client::Error, name: &str) -> String {
+    match error {
+        loom_client::Error::WrongToken => format!(
+            "Loom doesn't take the token of {name:?} anymore; make a new one in Loom, in \
+             Settings > Spinners, and put it in {}",
+            config::path(name).display()
+        ),
+        error => error.to_string(),
+    }
+}
+
+/// The same, for an error from the server.
+fn server_message(error: &server::Error, name: &str) -> String {
+    match error {
+        server::Error::Unauthorized => {
+            format!("{error} anymore; run `spinner-activitypub {name} --login`")
+        }
+        error => error.to_string(),
+    }
 }
 
 /// Tells why the spinner can't go on, and exits.
 fn fail(message: &str) -> ! {
-    error!("{message}");
+    tracing::error!("{message}");
     process::exit(1);
 }
 

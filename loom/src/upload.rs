@@ -2,8 +2,6 @@
 //! row, the same way whether it comes from the web interface or the API.
 //! The attachment belongs to no entry until one is saved with its id.
 
-use tracing::{error, warn};
-
 use crate::{
     db::{self, attachment},
     storage::Storage,
@@ -59,7 +57,7 @@ where
     let sha256 = storage
         .store(content.as_ref())
         .await
-        .inspect_err(|error| error!(?error, "Failed to store the file"))
+        .inspect_err(|error| tracing::error!(?error, "Failed to store the file"))
         .map_err(Error::Store)?;
     if thumbnail::TYPES.contains(&content_type.as_str()) {
         add_thumbnail(storage, &sha256, content.clone()).await;
@@ -67,7 +65,7 @@ where
     let size = i64::try_from(content.as_ref().len()).unwrap_or(i64::MAX);
     attachment::add(db, &sha256, &content_type, size, &name)
         .await
-        .inspect_err(|error| error!(?error, "Failed to save the attachment"))
+        .inspect_err(|error| tracing::error!(?error, "Failed to save the attachment"))
         .map_err(Error::Save)
 }
 
@@ -90,16 +88,16 @@ pub async fn add_thumbnail(
     let (thumbnail, kind) = match made {
         Ok(Ok(made)) => made,
         Ok(Err(error)) => {
-            warn!(%error, sha256 = %sha256, "Failed to make a thumbnail");
+            tracing::warn!(%error, sha256 = %sha256, "Failed to make a thumbnail");
             return;
         }
         Err(error) => {
-            error!(?error, sha256 = %sha256, "Failed to make a thumbnail");
+            tracing::error!(?error, sha256 = %sha256, "Failed to make a thumbnail");
             return;
         }
     };
     if let Err(error) = storage.store_thumbnail(sha256, kind, &thumbnail).await {
-        error!(?error, sha256 = %sha256, "Failed to store a thumbnail");
+        tracing::error!(?error, sha256 = %sha256, "Failed to store a thumbnail");
     }
 }
 

@@ -16,7 +16,6 @@ use topcoat::{
         route,
     },
 };
-use tracing::error;
 
 use super::source;
 use crate::{
@@ -171,6 +170,6 @@ pub(super) async fn delete_entry(cx: &Cx) -> Result<Response> {
 
 /// A `500` for a database failure, logged.
 fn failed(cx: &Cx, error: &db::Error) -> Result<Response> {
-    error!(?error, "Failed to save an entry sent through the API");
+    tracing::error!(?error, "Failed to save an entry sent through the API");
     error_response(cx, StatusCode::INTERNAL_SERVER_ERROR, &error.to_string())
 }

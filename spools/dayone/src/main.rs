@@ -20,7 +20,6 @@ use std::{
 use clap::Parser;
 use loom_client::{Location, Login, Loom};
 use serde::Deserialize;
-use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
 /// The `source` the entries are sent with.
@@ -105,7 +104,7 @@ fn main() {
     {
         Ok(journal) => journal,
         Err(error) => {
-            error!(%error, path = %cli.journal.display(), "Failed to read the journal");
+            tracing::error!(%error, path = %cli.journal.display(), "Failed to read the journal");
             process::exit(1);
         }
     };
@@ -128,12 +127,12 @@ fn main() {
     };
     let loom = Loom::new(&cli.api, login);
     if let Err(error) = loom.health() {
-        error!(%error, "Failed to log in to Loom");
+        tracing::error!(%error, "Failed to log in to Loom");
         process::exit(1);
     }
 
     let total = journal.entries.len();
-    info!(total, thread, "Importing");
+    tracing::info!(total, thread, "Importing");
     let (mut created, mut replaced) = (0, 0);
     let mut failed = Vec::new();
     for (index, entry) in journal.entries.iter().enumerate() {
@@ -143,13 +142,13 @@ fn main() {
             Ok(false) => replaced += 1,
             Err(error) => {
                 eprintln!();
-                warn!(uuid = entry.uuid, %error, "Failed to import an entry");
+                tracing::warn!(uuid = entry.uuid, %error, "Failed to import an entry");
                 failed.push((entry.uuid.clone(), error));
             }
         }
     }
     eprintln!();
-    info!(created, replaced, failed = failed.len(), "Done");
+    tracing::info!(created, replaced, failed = failed.len(), "Done");
     for (uuid, error) in &failed {
         println!("failed: {uuid}: {error}");
     }
@@ -182,7 +181,7 @@ fn import(
         let content = match std::fs::read(&path) {
             Ok(content) => content,
             Err(error) => {
-                warn!(uuid = entry.uuid, path = %path.display(), %error, "Missing file; left out");
+                tracing::warn!(uuid = entry.uuid, path = %path.display(), %error, "Missing file; left out");
                 continue;
             }
         };
@@ -190,7 +189,7 @@ fn import(
         match loom.upload(&name, content_type(&media.kind), content) {
             Ok(id) => attachments.push(id),
             Err(error) => {
-                warn!(uuid = entry.uuid, path = %path.display(), %error, "Failed to upload a file; left out");
+                tracing::warn!(uuid = entry.uuid, path = %path.display(), %error, "Failed to upload a file; left out");
             }
         }
     }

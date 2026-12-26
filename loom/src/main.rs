@@ -23,7 +23,6 @@ use clap::Parser;
 use etcetera::base_strategy::{BaseStrategy, Xdg};
 use tokio::net::TcpListener;
 use topcoat::router::RouterService;
-use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 
 use crate::{
@@ -53,7 +52,7 @@ async fn main() -> std::io::Result<()> {
     match tokio::fs::create_dir_all(&data_dir).await {
         Ok(()) => {}
         Err(error) => {
-            error!(%error, path = %data_dir.display(), "Failed to create the data directory");
+            tracing::error!(%error, path = %data_dir.display(), "Failed to create the data directory");
             process::exit(1);
         }
     }
@@ -62,14 +61,14 @@ async fn main() -> std::io::Result<()> {
         Ok(Some(config)) => config,
         Ok(None) => first_run().await,
         Err(error) => {
-            error!(%error, path = %config::path().display(), "Failed to load the configuration");
+            tracing::error!(%error, path = %config::path().display(), "Failed to load the configuration");
             process::exit(1);
         }
     };
     let dates = match DateFormatter::try_from(config.display) {
         Ok(dates) => dates,
         Err(error) => {
-            error!(%error, path = %config::path().display(), "Failed to load the configuration");
+            tracing::error!(%error, path = %config::path().display(), "Failed to load the configuration");
             process::exit(1);
         }
     };
@@ -77,7 +76,7 @@ async fn main() -> std::io::Result<()> {
     let db = match db::connect(&cli.database_url).await {
         Ok(db) => db,
         Err(error) => {
-            error!(?error, "Failed to set up the database");
+            tracing::error!(?error, "Failed to set up the database");
             process::exit(1);
         }
     };
@@ -88,19 +87,19 @@ async fn main() -> std::io::Result<()> {
     let listener = match TcpListener::bind(cli.server_addr).await {
         Ok(listener) => listener,
         Err(error) => {
-            error!(%error, addr = %cli.server_addr, "Failed to listen");
+            tracing::error!(%error, addr = %cli.server_addr, "Failed to listen");
             process::exit(1);
         }
     };
-    info!("Loom listening on http://{}", cli.server_addr);
+    tracing::info!("Loom listening on http://{}", cli.server_addr);
     let api_listener = match TcpListener::bind(cli.api_addr).await {
         Ok(listener) => listener,
         Err(error) => {
-            error!(%error, addr = %cli.api_addr, "Failed to listen");
+            tracing::error!(%error, addr = %cli.api_addr, "Failed to listen");
             process::exit(1);
         }
     };
-    info!("Loom API listening on http://{}", cli.api_addr);
+    tracing::info!("Loom API listening on http://{}", cli.api_addr);
 
     // On Ctrl+C, open requests get 2 seconds to finish (instead of TopCoat's
     // 30). Event streams never finish on their own, so they are cut then;
@@ -144,12 +143,12 @@ async fn first_run() -> Config {
             },
         },
         Err(error) => {
-            error!(%error, "Failed to create the account");
+            tracing::error!(%error, "Failed to create the account");
             process::exit(1);
         }
     };
     if let Err(error) = config.save().await {
-        error!(%error, path = %config::path().display(), "Failed to save the configuration");
+        tracing::error!(%error, path = %config::path().display(), "Failed to save the configuration");
         process::exit(1);
     }
     config

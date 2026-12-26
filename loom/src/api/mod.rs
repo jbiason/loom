@@ -30,7 +30,6 @@ use topcoat::{
         response::{IntoResponse, Response},
     },
 };
-use tracing::{error, warn};
 
 use crate::{
     config::AccountConfig,
@@ -177,7 +176,7 @@ async fn caller(cx: &Cx, authorization: &[u8]) -> Result<Option<Caller>, CallerE
         if let Some(spinner) = &spinner
             && let Err(error) = spinner::seen(db, spinner).await
         {
-            warn!(?error, "Failed to record when a spinner was last seen");
+            tracing::warn!(?error, "Failed to record when a spinner was last seen");
         }
         return Ok(spinner.map(Caller::Spinner));
     }
@@ -206,7 +205,7 @@ async fn require_credentials(cx: &Cx, body: Body, next: Next<'_>) -> Result<Resp
     match caller(cx, authorization).await {
         Ok(Some(caller)) => next.run(&cx.with(caller), body).await,
         Ok(None) => {
-            warn!("API request with missing or wrong credentials");
+            tracing::warn!("API request with missing or wrong credentials");
             let mut response =
                 error_response(cx, StatusCode::UNAUTHORIZED, "missing or wrong credentials")?;
             for scheme in [
@@ -221,7 +220,7 @@ async fn require_credentials(cx: &Cx, body: Body, next: Next<'_>) -> Result<Resp
             Ok(response)
         }
         Err(error) => {
-            error!(?error, "Failed to check an API request's credentials");
+            tracing::error!(?error, "Failed to check an API request's credentials");
             error_response(cx, StatusCode::INTERNAL_SERVER_ERROR, &error.to_string())
         }
     }

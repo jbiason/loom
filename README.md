@@ -16,7 +16,8 @@ Loom is a Rust workspace. To build and run the main binary:
 cargo run -p loom
 ```
 
-For how the code is organized, see [ARCHITECTURE.md](ARCHITECTURE.md).
+For how the code is organized, see [ARCHITECTURE.md](ARCHITECTURE.md); for how
+to write code for it, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

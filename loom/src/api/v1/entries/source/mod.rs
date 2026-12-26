@@ -8,7 +8,6 @@ use topcoat::{
     context::{Cx, context},
     router::{Body, Next, StatusCode, layer, module_param, response::Response},
 };
-use tracing::warn;
 
 use crate::api::{Caller, error_response};
 
@@ -23,7 +22,7 @@ async fn require_own_source(cx: &Cx, body: Body, next: Next<'_>) -> Result<Respo
     if caller.may_use(source) {
         return next.run(cx, body).await;
     }
-    warn!(%caller, source, "API request for another source's entries");
+    tracing::warn!(%caller, source, "API request for another source's entries");
     error_response(
         cx,
         StatusCode::FORBIDDEN,

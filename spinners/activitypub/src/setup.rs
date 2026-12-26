@@ -31,6 +31,7 @@ pub fn first_run(name: &str, api: Option<&str>) -> Result<Config, String> {
 
     let config = Config {
         thread,
+        replies: false,
         loom,
         server: ServerConfig {
             url: server.url().to_owned(),

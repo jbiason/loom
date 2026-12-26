@@ -223,16 +223,21 @@ can fail or be revoked without the others.
 ### Mastodon and Pixelfed (`spinner-activitypub`)
 
 `spinner-activitypub NAME` asks in the terminal for what it needs the first
-time it runs with a new name, and starts right away after that. For now it
-only checks both logins; importing the posts comes next. Its modules:
+time it runs with a new name, and starts right away after that: it gets the
+posts newer than the last one it handled, sends them to Loom, and exits (it
+will keep checking for new ones later). Files attached to a post are only
+links for now. Its modules:
 
-- `main`: the command line, and checking the logins.
+- `main`: the steps, one after another.
 - `setup`: the conversation in the terminal: the first run, and `--login`,
   which only gets a new login from the server.
 - `config`: the configuration file: the thread, and the address and token
   of both Loom and the server.
 - `state`: how far the import got, and the lock.
 - `server`: the server's API.
+- `sync`: sending posts to Loom, keeping the state up to date.
+- `post`: a post's fields, which posts to bring, and their text.
+- `markdown`: the posts' HTML to Markdown.
 
 Some details:
 
@@ -256,6 +261,21 @@ Some details:
   leave half of one.
 - **Only one process per name,** by a lock on a file next to the state,
   which the system lets go of when the process ends.
+- **New posts are listed from the newest back** (`since_id` and `max_id`),
+  all of them before sending any. `min_id` would give the oldest first, but
+  not in Pixelfed, where posts would be missed.
+- **They're sent from the oldest,** saving the state after each one, so
+  stopping at any point loses nothing: at most, the last post is sent again
+  and replaces itself. A post that Loom refuses goes to `pending` and the
+  others go on; if Loom or the server stops working, so does the spinner.
+- **Which posts to bring is decided here,** not by the server's options,
+  which differ: boosts and direct messages never, replies to others only
+  with `replies = true` in the configuration, replies to oneself always.
+- **The HTML is converted by hand,** since posts have few tags. The text is
+  escaped so that it shows as on the server: a post that says `*this*`
+  keeps its asterisks.
+- **When the server asks to slow down** (`429`), the spinner waits for as
+  long as it says, up to 5 minutes at a time.
 
 ## Decisions
 

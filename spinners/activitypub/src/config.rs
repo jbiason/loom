@@ -28,6 +28,9 @@ pub enum Error {
 pub struct Config {
     /// The thread the posts go into.
     pub thread: String,
+    /// Whether to bring the replies to other people too.
+    #[serde(default)]
+    pub replies: bool,
     pub loom: LoomConfig,
     pub server: ServerConfig,
 }
@@ -139,6 +142,7 @@ mod tests {
     fn reads_what_it_writes() {
         let config = Config {
             thread: "Toots \"quoted\"".to_owned(),
+            replies: true,
             loom: LoomConfig {
                 url: "http://127.0.0.1:8081".to_owned(),
                 token: "loom_sp_1".to_owned(),
