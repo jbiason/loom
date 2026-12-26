@@ -202,6 +202,16 @@ body > header nav button[type="submit"]:is(:hover, :active, :focus) {
   color: var(--pico-muted-color);
 }
 
+/* The link to where an entry came from, after its time: as faint as the time,
+   and only its underline says it's a link. */
+.entry-source {
+  color: inherit;
+}
+
+.entry-source:hover {
+  color: var(--pico-primary);
+}
+
 /* The card's thread label, and the globe of its location after it. */
 .entry-tags {
   display: inline-flex;

@@ -14,7 +14,9 @@ use super::{
     components::{day, entry, month},
     database,
     dates::DateFormatter,
-    journal, load_threads, shown_thread, tabs,
+    journal, load_threads, shown_thread,
+    sources::Sources,
+    tabs,
 };
 use crate::db;
 
@@ -71,6 +73,7 @@ pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
         })
         .collect();
 
+    let sources = Sources::load(cx).await;
     Ok(view! {
         journal(
             threads: &threads,
@@ -95,6 +98,8 @@ pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
                                 date: &item.date,
                                 thread: thread,
                                 location: item.location(),
+                                source: sources.name(item),
+                                source_url: item.source_url.as_deref(),
                                 attachments: attachments,
                             )
                         }

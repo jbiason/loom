@@ -193,7 +193,7 @@ fn bare_links(text: &str) -> Vec<Range<usize>> {
 }
 
 /// Whether a link may point to this address.
-fn is_safe(url: &str) -> bool {
+pub(super) fn is_safe(url: &str) -> bool {
     let url = url.to_ascii_lowercase();
     SAFE_SCHEMES.iter().any(|scheme| url.starts_with(scheme))
 }

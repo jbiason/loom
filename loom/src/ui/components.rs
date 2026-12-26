@@ -14,6 +14,7 @@ use super::{
     dates::DateFormatter,
     entries::entry_id,
     markdown,
+    sources::Sources,
 };
 use crate::db;
 
@@ -282,6 +283,7 @@ pub async fn timeline_part(
     // A day's entries, and the day.
     type Day<'a> = (NaiveDate, Vec<&'a Row>);
     let dates = context::<DateFormatter>(cx);
+    let sources = Sources::load(cx).await;
     let mut months: Vec<(NaiveDate, Vec<Day<'_>>)> = Vec::new();
     for row in entries {
         let day = dates.local_day(&row.0.date);
@@ -325,6 +327,8 @@ pub async fn timeline_part(
                                 date: &item.date,
                                 thread: thread,
                                 location: item.location(),
+                                source: sources.name(item),
+                                source_url: item.source_url.as_deref(),
                                 attachments: attachments,
                             )
                         }
@@ -361,6 +365,9 @@ const GLOBE_ICON: &str = r#"<svg viewBox="0 0 24 24" fill="none" stroke="current
 /// rows with their names; each linking to the file), then a line with its
 /// time on the left and its thread, as a label in the thread's color, on the
 /// right, followed by a globe opening its location on a map, if it has one.
+/// After the time of an entry sent through the API comes the name of its
+/// `source` (see `Sources`), linking to the original if it has an address:
+/// "14:30, via Mastodon".
 ///
 /// Clicking it (unless text is being selected, or on a link), or pressing
 /// Enter on it (not on a link), loads its edit form into the `#edit-entry`
@@ -373,6 +380,8 @@ pub async fn entry(
     date: &DateTime<Utc>,
     thread: &db::thread::Model,
     location: Option<db::entry::Location>,
+    source: Option<&str>,
+    source_url: Option<&str>,
     attachments: &[db::attachment::WithFile],
 ) -> Result<impl View> {
     let dates = context::<DateFormatter>(cx);
@@ -404,6 +413,9 @@ pub async fn entry(
             files.push((url, name));
         }
     }
+    // Only a web address: it comes from outside, and anything else (such as
+    // `javascript:`) could run something here.
+    let source_url = source_url.filter(|url| markdown::is_safe(url));
     // The exact moment, for screen readers and scripts.
     let moment = date.to_rfc3339_opts(SecondsFormat::Secs, true);
     Ok(view! {
@@ -513,7 +525,19 @@ pub async fn entry(
             </div>
             // Last, after the attachments, so it closes the card.
             <div class="entry-meta">
-                <time datetime=(moment)>(time)</time>
+                <span>
+                    <time datetime=(moment)>(time)</time>
+                    if let Some(source) = source {
+                        ", via "
+                        if let Some(url) = source_url {
+                            <a class="entry-source" href=(url) target="_blank" rel="noopener">
+                                (source)
+                            </a>
+                        } else {
+                            (source)
+                        }
+                    }
+                </span>
                 <span class="entry-tags">
                     thread_label(thread: thread, replaces: None)
                     if let Some(location) = location {

@@ -52,6 +52,7 @@ use super::{
     database,
     dates::DateFormatter,
     render,
+    sources::Sources,
 };
 use crate::db;
 pub(super) use crate::updates::{Update, Updates};
@@ -312,9 +313,9 @@ async fn send_entry(
     let dates = context::<DateFormatter>(cx);
     let day = dates.local_day(&entry.date);
     let name = dates.month(day);
-    // Taken out first: a method call inside `view!` would move `entry`
-    // into it.
-    let location = entry.location();
+    let sources = Sources::load(cx).await;
+    // `view!` would move the entry itself.
+    let entry = &entry;
     let html = render(
         cx,
         view! {
@@ -328,7 +329,9 @@ async fn send_entry(
                         content: &entry.content,
                         date: &entry.date,
                         thread: &thread,
-                        location: location,
+                        location: entry.location(),
+                        source: sources.name(entry),
+                        source_url: entry.source_url.as_deref(),
                         attachments: &attachments,
                     )
                 )

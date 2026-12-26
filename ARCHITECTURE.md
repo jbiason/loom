@@ -164,6 +164,7 @@ they are printed as they are.
     and its parts, a month, a day, an entry's card, a thread's label, an entry's location
     link, the "New entry" thread select).
   - `entries`, `threads`: the routes that edit entries and threads.
+  - `sources`: the names of where entries came from, for their cards.
   - `settings`: the settings page: the threads (whose routes are in
     `threads`) and the spinners (`settings/spinners`).
   - `attachments`: the upload route (see `upload`), serving attached files
@@ -389,6 +390,12 @@ Some details:
   keep its options up to date too. The top bar belongs to the layout, so
   the journal pages mark themselves (`with(JournalPage)`, which the layout
   can read like the page's title) and the layout draws the select for them.
+- **A card says where its entry came from,** after its time: "14:30, via
+  Mastodon". The name is the one typed for the spinner in the settings page
+  (also after it's revoked), or, for a spool, one built into Loom, since
+  spools aren't added there; an unknown source shows as it was sent. It
+  links to the original if the entry has a `source_url` that is a web
+  address. Entries made in Loom only show their time.
 - **"On this day" shows today's day and month in earlier years,** one heading
   per year, with the year and how long ago it was, from the oldest entry's year. Since
   dates are stored in UTC, each year's day is turned into its start and end
