@@ -29,9 +29,6 @@ pub fn http_client() -> ClientBuilder {
     Client::builder().user_agent(concat!("Loom/", env!("CARGO_PKG_VERSION")))
 }
 
-/// The largest file Loom takes, in bytes (its own `upload::MAX_UPLOAD`).
-pub const MAX_UPLOAD: usize = 25 * 1024 * 1024;
-
 /// How long an upload may take. `reqwest`'s 30 seconds are short for a large
 /// file on a slow connection.
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);

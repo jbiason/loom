@@ -27,7 +27,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::{
     cli::Cli,
-    config::{AccountConfig, Config, DisplayConfig},
+    config::{AccountConfig, BeadsConfig, Config, DisplayConfig},
     storage::Storage,
     ui::dates::DateFormatter,
     updates::Updates,
@@ -73,6 +73,8 @@ async fn main() -> std::io::Result<()> {
         }
     };
 
+    let bead_limit = cli.bead_limit.unwrap_or(config.beads.limit);
+
     let db = match db::connect(&cli.database_url).await {
         Ok(db) => db,
         Err(error) => {
@@ -111,10 +113,18 @@ async fn main() -> std::io::Result<()> {
         db.clone(),
         storage.clone(),
         updates.clone(),
+        bead_limit,
     ))
     .shutdown_timeout(Duration::from_secs(2));
-    let service = RouterService::new(ui::router(db, config.account, dates, storage, updates))
-        .shutdown_timeout(Duration::from_secs(2));
+    let service = RouterService::new(ui::router(
+        db,
+        config.account,
+        dates,
+        storage,
+        updates,
+        bead_limit,
+    ))
+    .shutdown_timeout(Duration::from_secs(2));
     // Both stop together: if one fails, Loom stops.
     tokio::try_join!(
         topcoat::serve(listener, service),
@@ -141,6 +151,7 @@ async fn first_run() -> Config {
                 timezone,
                 ..DisplayConfig::default()
             },
+            beads: BeadsConfig::default(),
         },
         Err(error) => {
             tracing::error!(%error, "Failed to create the account");

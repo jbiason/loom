@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 
 use clap::Parser;
 
-use crate::db;
+use crate::{db, upload};
 
 /// Loom, a personal journal.
 #[derive(Debug, Parser)]
@@ -17,6 +17,21 @@ pub struct Cli {
     /// Address the API (used by spinners) listens on.
     #[arg(long, env = "LOOM_API_ADDR", default_value = "127.0.0.1:8081")]
     pub api_addr: SocketAddr,
+
+    /// The largest bead (attached file) to take, in megabytes. `None` if it
+    /// isn't given: then it comes from the configuration file, which clap
+    /// doesn't know, so the help has to say it.
+    #[arg(
+        long,
+        env = "LOOM_BEAD_LIMIT",
+        value_name = "MB",
+        help = format!(
+            "The largest bead (attached file) to take, in megabytes \
+             [default: `beads.limit` in the configuration file, or {}]",
+            upload::Limit::default().megabytes(),
+        )
+    )]
+    pub bead_limit: Option<upload::Limit>,
 
     /// Database URL, e.g. `sqlite:///path/to/loom.db?mode=rwc` or
     /// `postgres://user:password@host/loom`.

@@ -13,7 +13,7 @@ use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use tokio::fs::{self, OpenOptions};
 
-use crate::config_dir;
+use crate::{config_dir, upload};
 
 /// Errors from the configuration file.
 ///
@@ -47,6 +47,9 @@ pub struct Config {
     /// Optional; files without a `[display]` section use its defaults.
     #[serde(default)]
     pub display: DisplayConfig,
+    /// Optional, like `display`.
+    #[serde(default)]
+    pub beads: BeadsConfig,
 }
 
 /// The only account, used to log in to the web UI and the API.
@@ -87,6 +90,18 @@ impl Default for DisplayConfig {
             time_format: DEFAULT_TIME_FORMAT.to_owned(),
         }
     }
+}
+
+/// What Loom takes as beads (attached files).
+///
+/// Missing fields take their value from `Default`.
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct BeadsConfig {
+    /// The largest one, in megabytes, unless the command line or the
+    /// environment gives another (see `Cli`). Not asked on the first run,
+    /// which writes the default.
+    pub limit: upload::Limit,
 }
 
 /// The month format when none is set: e.g. "December 2026".
@@ -161,4 +176,22 @@ pub fn system_timezone() -> Tz {
 /// Path of the configuration file.
 pub fn path() -> PathBuf {
     config_dir().join("loom.toml")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Config;
+
+    #[test]
+    fn the_limit_for_beads_is_optional() {
+        let limit = |section: &str| {
+            let account = "[account]\nusername = 'me'\npassword_hash = 'x'\n";
+            toml::from_str::<Config>(&format!("{account}{section}"))
+                .map(|config| config.beads.limit.megabytes())
+        };
+        assert_eq!(limit("").unwrap(), 30);
+        assert_eq!(limit("[beads]").unwrap(), 30);
+        assert_eq!(limit("[beads]\nlimit = 50").unwrap(), 50);
+        assert!(limit("[beads]\nlimit = 0").is_err());
+    }
 }

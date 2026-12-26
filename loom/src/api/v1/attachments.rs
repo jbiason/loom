@@ -6,20 +6,16 @@ use topcoat::{
     Result,
     context::{Cx, context},
     router::{
-        BodyLimit, HeaderMap, StatusCode,
+        Body, HeaderMap, Next, StatusCode,
         content::Json,
-        query_params,
+        layer, query_params,
         request::{Bytes, headers},
         response::{IntoResponse, Response},
         route,
     },
 };
 
-use crate::{
-    api::error_response,
-    storage::Storage,
-    upload::{self, MAX_UPLOAD},
-};
+use crate::{api::error_response, storage::Storage, upload};
 
 #[query_params(error = bad_request)]
 struct UploadQuery {
@@ -38,13 +34,19 @@ struct Uploaded {
     content_type: String,
 }
 
+/// Limits how large an upload can be (see `upload::with_limit`).
+#[layer]
+async fn limit_uploads(cx: &Cx, body: Body, next: Next<'_>) -> Result<Response> {
+    upload::with_limit(cx, body, next).await
+}
+
 /// Stores the request's body as a file (see `upload::add`), of the type in
 /// its `Content-Type`, named by the `name` query parameter, and answers
 /// with the new attachment (`201`). It belongs to no entry until one is sent
 /// with its id; unattached uploads are deleted after a day.
 ///
-/// An empty body is a `400`, one larger than `MAX_UPLOAD` a `413`.
-#[route(POST, with(BodyLimit::max(MAX_UPLOAD)))]
+/// An empty body is a `400`, one over the limit (`upload::Limit`) a `413`.
+#[route(POST)]
 pub(super) async fn add_attachment(cx: &Cx, content: Bytes) -> Result<Response> {
     let name = query_params::<UploadQuery>(cx)?.name.clone();
     let content_type = headers(cx)

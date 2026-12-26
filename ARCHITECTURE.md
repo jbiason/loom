@@ -129,7 +129,8 @@ they are printed as they are.
 - `cleanup`: the sweep that removes unused attachments and files.
 - `cli`: command line options.
 - `config`: the configuration file: the account (username and password hash,
-  Argon2id) and the display settings (timezone, month and time formats).
+  Argon2id), the display settings (timezone, month and time formats) and the
+  limit for attached files.
 - `db`: the database, through SeaORM. One module per table, holding its model
   and the operations on it, plus the migrations:
   - `thread`: threads, and the rules for them (unique names ignoring case,
@@ -299,9 +300,12 @@ Some details:
   since they may be on another host. It follows redirects, which the one for
   the server's API doesn't.
 - **A file that can't be brought** is a link in the text if it would fail
-  again (it's over Loom's limit, gone, or not a media file). If it may work
-  later (the server has a problem or doesn't answer), the post goes to
-  `pending`, and arrives when all of its files do.
+  again (it's gone, or not a media file). If it may work later (the server
+  has a problem or doesn't answer), the post goes to `pending`, and arrives
+  when all of its files do.
+- **Only Loom knows its limit for files,** so the spinner tries to upload
+  any size. If Loom refuses one, the spinner logs an error and sends the post
+  without it.
 - **Files are named by what they are** ("Image 2.jpg"), since the servers
   only have random names for them. Their descriptions aren't brought.
 
@@ -583,6 +587,13 @@ during a big import misses some, and shows them after a reload.
   attachment's id; saving the entry sends the ids, and Loom attaches them.
   The API works the same way: upload, then send the entry. The steps of
   adding a file are shared (`upload`).
+- **The largest file is an option,** in megabytes. The first of these that is
+  set counts: `--bead-limit`, `LOOM_BEAD_LIMIT`, `limit` in the
+  configuration's `[beads]`, and 30. Clap only knows the first two, so the
+  option has no default there, and its help says where the value comes from.
+- **An upload over the limit** gets a `413` right away, but Loom still reads
+  the rest of it: closing the connection on a client that is still sending
+  often loses the answer.
 - **On a card,** images are shown as thumbnails (see below), and other files
   as rows with their names.
   Clicking a thumbnail shows the image in a viewer over the page (a single

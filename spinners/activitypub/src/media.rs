@@ -2,12 +2,9 @@
 
 use std::io::Read;
 
-use loom_client::{
-    MAX_UPLOAD,
-    reqwest::{
-        self, Url,
-        blocking::{Client, Response},
-    },
+use loom_client::reqwest::{
+    self, Url,
+    blocking::{Client, Response},
 };
 use serde::Deserialize;
 
@@ -36,7 +33,7 @@ pub enum Error {
     /// The server has a problem, or didn't answer: it may work later.
     #[error("{0}")]
     Temporary(String),
-    /// It would fail again: the file is too large, gone, or not one.
+    /// It would fail again: the file is gone, or not one.
     #[error("{0}")]
     Permanent(String),
 }
@@ -88,7 +85,7 @@ impl Downloader {
         Self { client }
     }
 
-    /// Downloads the file at `url`, if Loom would take it.
+    /// Downloads the file at `url`.
     pub fn download(&self, url: &str) -> Result<File, Error> {
         let response = server::send_waiting(self.client.get(url)).map_err(|error| {
             let reason = server::reason(&error);
@@ -124,29 +121,13 @@ impl Downloader {
     }
 }
 
-/// Reads the file, up to what Loom takes. The size the server gives is only
-/// to stop early: it may give none.
-fn read(response: Response) -> Result<Vec<u8>, Error> {
-    let too_large = || {
-        Error::Permanent(format!(
-            "it's over {} MB, the most Loom takes",
-            MAX_UPLOAD / (1024 * 1024)
-        ))
-    };
-    let max = MAX_UPLOAD as u64;
-    if response.content_length().is_some_and(|size| size > max) {
-        return Err(too_large());
-    }
-    // Read in pieces, each with its own time limit: a slow download is fine,
-    // one that stops isn't.
+/// Reads the file. In pieces, each with its own time limit: a slow download
+/// is fine, one that stops isn't.
+fn read(mut response: Response) -> Result<Vec<u8>, Error> {
     let mut content = Vec::new();
     response
-        .take(max + 1)
         .read_to_end(&mut content)
         .map_err(|error| Error::Temporary(format!("the download stopped: {error}")))?;
-    if content.len() > MAX_UPLOAD {
-        return Err(too_large());
-    }
     Ok(content)
 }
 

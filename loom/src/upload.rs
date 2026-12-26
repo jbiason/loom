@@ -2,15 +2,85 @@
 //! row, the same way whether it comes from the web interface or the API.
 //! The attachment belongs to no entry until one is saved with its id.
 
+use std::{
+    fmt,
+    num::{NonZeroU32, ParseIntError},
+    str::FromStr,
+};
+
+use serde::{Deserialize, Serialize};
+use tokio_stream::StreamExt;
+use topcoat::{
+    Result as RouteResult,
+    context::{Cx, context},
+    router::{
+        Body, BodyLimit, Next, error::content_too_large, request::headers, response::Response,
+    },
+};
+
 use crate::{
     db::{self, attachment},
     storage::Storage,
     thumbnail,
 };
 
-/// The largest upload accepted, in bytes. One file per request, so this is
-/// also the largest file.
-pub const MAX_UPLOAD: usize = 25 * 1024 * 1024;
+/// The largest file that can be uploaded, in megabytes (see `--bead-limit`).
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct Limit(NonZeroU32);
+
+impl Default for Limit {
+    fn default() -> Self {
+        Self(const { NonZeroU32::new(30).unwrap() })
+    }
+}
+
+impl Limit {
+    pub fn megabytes(self) -> u32 {
+        self.0.get()
+    }
+
+    pub fn bytes(self) -> usize {
+        usize::try_from(self.0.get())
+            .unwrap_or(usize::MAX)
+            .saturating_mul(1024 * 1024)
+    }
+}
+
+impl FromStr for Limit {
+    type Err = ParseIntError;
+
+    fn from_str(megabytes: &str) -> Result<Self, ParseIntError> {
+        megabytes.parse().map(Self)
+    }
+}
+
+/// As "30 MB".
+impl fmt::Display for Limit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} MB", self.0)
+    }
+}
+
+/// Runs an upload's route with the `Limit` in the context, for the layers of
+/// the web interface's and the API's. It isn't in the routes' own attributes,
+/// since the command line gives it.
+///
+/// A request that says it's over the limit is refused right away (`413`),
+/// but what's still coming is read, and thrown away: if the connection were
+/// closed on whoever is sending it, they would often see only that, and not
+/// the answer.
+pub async fn with_limit(cx: &Cx, body: Body, next: Next<'_>) -> RouteResult<Response> {
+    let limit = context::<Limit>(cx).bytes();
+    let size = headers(cx)
+        .get("content-length")
+        .and_then(|size| size.to_str().ok()?.parse::<usize>().ok());
+    if size.is_some_and(|size| size > limit) {
+        let mut rest = body.into_data_stream();
+        tokio::spawn(async move { while let Some(Ok(_)) = rest.next().await {} });
+        return Err(content_too_large().into());
+    }
+    next.run(&cx.with(BodyLimit::max(limit)), body).await
+}
 
 /// Why an upload couldn't be added.
 #[derive(Debug, thiserror::Error)]
@@ -115,7 +185,7 @@ fn display_name(sent: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::display_name;
+    use super::{Limit, display_name};
 
     #[test]
     fn display_names() {
@@ -125,5 +195,15 @@ mod tests {
         assert_eq!(display_name(Some(" a\u{0}b\n.txt ")), "ab.txt");
         assert_eq!(display_name(Some("photos/")), "file");
         assert_eq!(display_name(None), "file");
+    }
+
+    #[test]
+    fn reads_limits_in_megabytes() {
+        let limit: Limit = "30".parse().unwrap();
+        assert_eq!(limit.bytes(), 30 * 1024 * 1024);
+        assert_eq!(limit.to_string(), "30 MB");
+        for wrong in ["0", "-1", "1.5", "30MB", ""] {
+            assert!(wrong.parse::<Limit>().is_err(), "{wrong:?}");
+        }
     }
 }

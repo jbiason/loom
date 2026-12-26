@@ -47,7 +47,7 @@ use self::{
     session_cookie::CookieTokenStore,
     sessions::Sessions,
 };
-use crate::{config::AccountConfig, db, storage::Storage};
+use crate::{config::AccountConfig, db, storage::Storage, upload};
 
 pub fn router(
     db: DatabaseConnection,
@@ -55,6 +55,7 @@ pub fn router(
     dates: DateFormatter,
     storage: Storage,
     updates: Updates,
+    limit: upload::Limit,
 ) -> Router {
     module_router!()
         .with(db)
@@ -62,6 +63,7 @@ pub fn router(
         .with(dates)
         .with(storage)
         .with(updates)
+        .with(limit)
         .with(Sessions::default())
         .with(SessionTokenStore::new(CookieTokenStore))
         .layer(LayerFn::new(None::<&str>, turn_errors_into_callouts))
@@ -173,8 +175,8 @@ fn turn_errors_into_callouts<'a>(cx: &'a Cx, body: Body, next: Next<'a>) -> Laye
             // Only uploads come close to a body limit: the other forms are
             // a few fields of text, far below TopCoat's default 2 MiB.
             StatusCode::PAYLOAD_TOO_LARGE => format!(
-                "This bead is too big (the limit is {} MB).",
-                crate::upload::MAX_UPLOAD / (1024 * 1024)
+                "This bead is too big (the limit is {}).",
+                context::<upload::Limit>(cx)
             ),
             StatusCode::INTERNAL_SERVER_ERROR => "Something went wrong on the server.".to_owned(),
             _ => status

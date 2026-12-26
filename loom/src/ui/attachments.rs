@@ -16,10 +16,10 @@ use topcoat::{
     Error, Result,
     context::{Cx, context},
     router::{
-        BodyLimit,
+        Body, Next,
         content::{Html, multipart::Multipart},
         error::{bad_request, internal_server_error},
-        href, query_params,
+        href, layer, query_params,
         response::{IntoResponse, Response},
         route,
     },
@@ -27,11 +27,7 @@ use topcoat::{
 };
 
 use super::{database, dates::DateFormatter, render};
-use crate::{
-    db, photo,
-    storage::Storage,
-    upload::{self, MAX_UPLOAD},
-};
+use crate::{db, photo, storage::Storage, upload};
 
 /// The content types shown in the page as images. Everything else (SVG
 /// included, since it can contain scripts) is only offered as a download.
@@ -268,13 +264,19 @@ struct UploadQuery {
     ask: Option<String>,
 }
 
+/// Limits how large an upload can be (see `upload::with_limit`).
+#[layer]
+async fn limit_uploads(cx: &Cx, body: Body, next: Next<'_>) -> Result<Response> {
+    upload::with_limit(cx, body, next).await
+}
+
 /// Stores the file sent in the `file` field (see `upload::add`), and
 /// answers with its row (see `attachment_row`). The attachment belongs to no
 /// knot until a knot is saved with its id.
 ///
 /// With `ask=photo` in the query, an image that says where or when it was
 /// taken gets a question under its row (see `photo_question`).
-#[route(POST, with(BodyLimit::max(MAX_UPLOAD)))]
+#[route(POST)]
 pub(super) async fn add_attachment(cx: &Cx, mut multipart: Multipart) -> Result<Response> {
     let ask_photo = query_params::<UploadQuery>(cx)?.ask.as_deref() == Some("photo");
     let mut upload = None;

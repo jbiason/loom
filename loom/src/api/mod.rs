@@ -36,16 +36,17 @@ use crate::{
     db::{self, spinner},
     storage::Storage,
     updates::Updates,
-    upload::MAX_UPLOAD,
+    upload,
 };
 
 /// The API's routes, for the account `account`, on the same database,
-/// storage and update channel as the web interface.
+/// storage, update channel and limit for uploads as the web interface.
 pub fn router(
     account: AccountConfig,
     db: DatabaseConnection,
     storage: Storage,
     updates: Updates,
+    limit: upload::Limit,
 ) -> Router {
     module_router!()
         .with(Credentials {
@@ -55,6 +56,7 @@ pub fn router(
         .with(db)
         .with(storage)
         .with(updates)
+        .with(limit)
         .layer(LayerFn::new(None::<&str>, turn_errors_into_json))
         .build()
 }
@@ -85,8 +87,8 @@ fn turn_errors_into_json<'a>(cx: &'a Cx, body: Body, next: Next<'a>) -> LayerFut
         let message = description.unwrap_or_else(|| match status {
             // Only uploads come close to a body limit.
             StatusCode::PAYLOAD_TOO_LARGE => format!(
-                "the file is too big (the limit is {} MB)",
-                MAX_UPLOAD / (1024 * 1024)
+                "the file is too big (the limit is {})",
+                context::<upload::Limit>(cx)
             ),
             _ => status
                 .canonical_reason()

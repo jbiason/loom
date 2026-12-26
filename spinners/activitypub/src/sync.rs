@@ -70,8 +70,10 @@ enum Sent {
 enum Brought {
     /// It's in Loom, with this attachment id.
     Attached(i32),
-    /// It can't be: the text links to it.
+    /// It can't be downloaded: the text links to it.
     Linked,
+    /// Loom doesn't take it: the post goes without it.
+    Skipped,
     /// It couldn't be downloaded for now.
     Failed,
 }
@@ -204,6 +206,7 @@ impl Sync<'_> {
             match self.bring(&post.id, media, &name)? {
                 Brought::Attached(id) => attachments.push(id),
                 Brought::Linked => linked.push(media),
+                Brought::Skipped => {}
                 // Any file sent already is deleted by Loom after a day.
                 Brought::Failed => return Ok(Sent::Failed),
             }
@@ -235,12 +238,13 @@ impl Sync<'_> {
     }
 
     /// Downloads a file of the post `id` and uploads it to Loom as `name`.
-    /// One that can't be brought isn't an error: it's left as a link, or for
-    /// later. Loom not working is.
+    /// One that can't be brought isn't an error: it's left as a link, for
+    /// later, or, if Loom refuses it (it's over the limit, which only Loom
+    /// knows), out of the post. Loom not working is.
     fn bring(&self, id: &str, media: &Media, name: &str) -> Result<Brought, Error> {
         let Some(url) = &media.url else {
             tracing::warn!(id, name, "A file has no address; left out");
-            return Ok(Brought::Linked);
+            return Ok(Brought::Skipped);
         };
         let file = match self.downloader.download(url) {
             Ok(file) => file,
@@ -263,8 +267,8 @@ impl Sync<'_> {
             Err(error @ loom_client::Error::Refused { status, .. })
                 if !status.is_server_error() =>
             {
-                tracing::warn!(id, url, %error, "Loom refused a file; left as a link");
-                Ok(Brought::Linked)
+                tracing::error!(id, url, %error, "Loom refused a file; the post won't have it");
+                Ok(Brought::Skipped)
             }
             Err(error) => Err(error.into()),
         }
