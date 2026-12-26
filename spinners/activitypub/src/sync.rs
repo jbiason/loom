@@ -1,6 +1,6 @@
 //! Sending posts to Loom, keeping track of how far it got.
 
-use std::io::{self, IsTerminal};
+use std::io;
 
 use loom_client::Loom;
 
@@ -136,11 +136,7 @@ impl Sync<'_> {
         state: &mut State,
         counts: &mut Counts,
     ) -> Result<(), Error> {
-        let show_progress = io::stderr().is_terminal() && !posts.is_empty();
-        for (index, post) in posts.iter().enumerate() {
-            if show_progress {
-                eprint!("\r{}/{} ", index + 1, posts.len());
-            }
+        for post in posts {
             let sent = self.handle(post, state, counts)?;
             state.last = Some(post.id.clone());
             // Going over a skipped post again is harmless, so it's not worth
@@ -148,9 +144,6 @@ impl Sync<'_> {
             if !matches!(sent, Sent::Skipped) {
                 state.save(self.name)?;
             }
-        }
-        if show_progress {
-            eprintln!();
         }
         if !posts.is_empty() {
             state.save(self.name)?;
@@ -196,6 +189,7 @@ impl Sync<'_> {
     /// since the others may work; Loom not working is.
     fn send(&self, post: &Post) -> Result<Sent, Error> {
         if !post.is_wanted(self.account, self.config.replies) {
+            tracing::debug!(id = post.id, "Not a post to bring; left out");
             return Ok(Sent::Skipped);
         }
         let mut attachments = Vec::new();
@@ -225,8 +219,14 @@ impl Sync<'_> {
             source_url: post.url.as_deref(),
         };
         match self.loom.put(self.source, &post.id, &entry) {
-            Ok(true) => Ok(Sent::Created),
-            Ok(false) => Ok(Sent::Replaced),
+            Ok(true) => {
+                tracing::info!(id = post.id, "Sent a post");
+                Ok(Sent::Created)
+            }
+            Ok(false) => {
+                tracing::info!(id = post.id, "Sent a post again, replacing the one in Loom");
+                Ok(Sent::Replaced)
+            }
             Err(error @ loom_client::Error::Refused { status, .. })
                 if !status.is_server_error() =>
             {
