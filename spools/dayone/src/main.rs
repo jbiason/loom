@@ -34,7 +34,7 @@ const SOURCE: &str = "dayone";
 #[derive(Debug, Parser)]
 #[command(version, about)]
 struct Cli {
-    /// Loom's API address.
+    /// Loom's API address; `http://` is added if it has no scheme.
     #[arg(long, env = "LOOM_API_URL", default_value = "http://127.0.0.1:8081")]
     api: String,
 
@@ -180,6 +180,17 @@ impl Loom {
     }
 }
 
+/// The API's address as a base URL: with `http://` if it has no scheme
+/// (`127.0.0.1:8081`), and without a slash at the end.
+fn api_url(address: &str) -> String {
+    let address = address.trim().trim_end_matches('/');
+    if address.contains("://") {
+        address.to_owned()
+    } else {
+        format!("http://{address}")
+    }
+}
+
 /// An error answer's message, or its status if it has none.
 fn error_text(response: Response) -> String {
     let status = response.status();
@@ -237,7 +248,7 @@ fn main() {
 
     let loom = Loom {
         client: Client::new(),
-        api: cli.api.trim_end_matches('/').to_owned(),
+        api: api_url(&cli.api),
         user: cli.user,
         password,
     };
@@ -482,6 +493,14 @@ mod tests {
             file_name_for(&media("xyz", Some("notes"), None), "abc.xyz"),
             "notes"
         );
+    }
+
+    #[test]
+    fn api_urls() {
+        assert_eq!(api_url("127.0.0.1:8089"), "http://127.0.0.1:8089");
+        assert_eq!(api_url("localhost:8081/"), "http://localhost:8081");
+        assert_eq!(api_url("http://127.0.0.1:8081/"), "http://127.0.0.1:8081");
+        assert_eq!(api_url("https://loom.example"), "https://loom.example");
     }
 
     #[test]

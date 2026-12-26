@@ -2,13 +2,17 @@
 //! away from the web interface. This module maps to `/` of that listener;
 //! `v1` holds the first version of the API.
 //!
-//! For now only the account logs in, with HTTP Basic auth (the same username
-//! and password as the web interface), which is what spools use. Spinners
-//! will get their own tokens.
+//! Spools log in with the account, with HTTP Basic auth (the same username
+//! and password as the web interface). Each spinner has a token of its own,
+//! sent as `Authorization: Bearer`, and may only touch its own entries (see
+//! `v1::entries::source`).
 
 mod v1;
 
-use std::sync::{Mutex, PoisonError};
+use std::{
+    fmt,
+    sync::{Mutex, PoisonError},
+};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sea_orm::DatabaseConnection;
@@ -28,7 +32,13 @@ use topcoat::{
 };
 use tracing::{error, warn};
 
-use crate::{config::AccountConfig, storage::Storage, updates::Updates, upload::MAX_UPLOAD};
+use crate::{
+    config::AccountConfig,
+    db::{self, spinner},
+    storage::Storage,
+    updates::Updates,
+    upload::MAX_UPLOAD,
+};
 
 /// The API's routes, for the account `account`, on the same database,
 /// storage and update channel as the web interface.
@@ -127,36 +137,85 @@ impl Credentials {
     }
 }
 
-/// Lets through only requests with the account's credentials; the others
-/// get a `401` asking for them.
+/// Who a request comes from; `require_credentials` puts it in the context.
+#[derive(Clone)]
+pub(crate) enum Caller {
+    /// The account, as spools log in.
+    Account,
+    Spinner(spinner::Model),
+}
+
+impl Caller {
+    /// Whether it may create, replace and delete the entries of `source`:
+    /// the account any, a spinner only its own.
+    fn may_use(&self, source: &str) -> bool {
+        match self {
+            Self::Account => true,
+            Self::Spinner(spinner) => spinner.source == source,
+        }
+    }
+}
+
+/// For the logs, so without the token's hash.
+impl fmt::Display for Caller {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Account => write!(f, "the account"),
+            Self::Spinner(spinner) => write!(f, "spinner {:?}", spinner.source),
+        }
+    }
+}
+
+/// Who the `Authorization` header's value `authorization` belongs to, if
+/// anyone: a spinner, by its token, or the account. Tokens are looked up on
+/// every request, so a revoked one stops working right away.
+async fn caller(cx: &Cx, authorization: &[u8]) -> Result<Option<Caller>, CallerError> {
+    if let Some(token) = bearer_token(authorization) {
+        let spinner = spinner::find_by_token(context::<DatabaseConnection>(cx), token).await?;
+        return Ok(spinner.map(Caller::Spinner));
+    }
+    let account = context::<Credentials>(cx).check(authorization)?;
+    Ok(account.then_some(Caller::Account))
+}
+
+/// Why `caller` couldn't tell.
+#[derive(Debug, thiserror::Error)]
+enum CallerError {
+    #[error("failed to check the password")]
+    Password(#[from] crate::config::Error),
+    #[error("failed to check the token")]
+    Token(#[from] db::Error),
+}
+
+/// Lets through only requests with the account's credentials or a spinner's
+/// token, with their `Caller` in the context; the others get a `401` asking
+/// for them.
 #[layer]
 async fn require_credentials(cx: &Cx, body: Body, next: Next<'_>) -> Result<Response> {
     let authorization = headers(cx)
         .get("authorization")
         .map(HeaderValue::as_bytes)
         .unwrap_or_default();
-    match context::<Credentials>(cx).check(authorization) {
-        Ok(true) => next.run(cx, body).await,
-        Ok(false) => {
+    match caller(cx, authorization).await {
+        Ok(Some(caller)) => next.run(&cx.with(caller), body).await,
+        Ok(None) => {
             warn!("API request with missing or wrong credentials");
-            let mut response = error_response(
-                cx,
-                StatusCode::UNAUTHORIZED,
-                "missing or wrong username or password",
-            )?;
-            response.headers_mut().insert(
-                HeaderName::from_static("www-authenticate"),
-                HeaderValue::from_static("Basic realm=\"Loom API\", charset=\"UTF-8\""),
-            );
+            let mut response =
+                error_response(cx, StatusCode::UNAUTHORIZED, "missing or wrong credentials")?;
+            for scheme in [
+                "Basic realm=\"Loom API\", charset=\"UTF-8\"",
+                "Bearer realm=\"Loom API\"",
+            ] {
+                response.headers_mut().append(
+                    HeaderName::from_static("www-authenticate"),
+                    HeaderValue::from_static(scheme),
+                );
+            }
             Ok(response)
         }
         Err(error) => {
-            error!(%error, "Failed to check the password");
-            error_response(
-                cx,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "failed to check the password",
-            )
+            error!(?error, "Failed to check an API request's credentials");
+            error_response(cx, StatusCode::INTERNAL_SERVER_ERROR, &error.to_string())
         }
     }
 }
@@ -190,6 +249,15 @@ fn error_body(cx: &Cx, status: StatusCode, message: &str, field: Option<&str>) -
         .into_response(cx)
 }
 
+/// The token in a Bearer auth header value (`Bearer token`), if it is one.
+fn bearer_token(authorization: &[u8]) -> Option<&str> {
+    let authorization = std::str::from_utf8(authorization).ok()?;
+    let (scheme, token) = authorization.trim().split_once(' ')?;
+    scheme
+        .eq_ignore_ascii_case("bearer")
+        .then_some(token.trim())
+}
+
 /// The username and password in a Basic auth header value
 /// (`Basic base64(username:password)`), if it is one. The password may
 /// contain colons; the username can't.
@@ -207,6 +275,32 @@ fn basic_credentials(authorization: &[u8]) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_bearer_tokens() {
+        assert_eq!(bearer_token(b"Bearer loom_sp_1"), Some("loom_sp_1"));
+        assert_eq!(bearer_token(b"bearer  loom_sp_1 "), Some("loom_sp_1"));
+        for value in [&b"Basic bWU6aHVudGVyMg=="[..], b"Bearer", b"Bearer ", b""] {
+            assert_eq!(bearer_token(value), None);
+        }
+    }
+
+    #[test]
+    fn spinners_use_only_their_source() {
+        let spinner = Caller::Spinner(spinner::Model {
+            id: 1,
+            name: "Mastodon".to_owned(),
+            source: "mastodon".to_owned(),
+            token_hash: None,
+            last_seen: None,
+        });
+        assert!(spinner.may_use("mastodon"));
+        for source in ["pixelfed", "dayone", "Mastodon", "mastodon2", ""] {
+            assert!(!spinner.may_use(source), "{source}");
+        }
+        assert!(Caller::Account.may_use("dayone"));
+        assert!(Caller::Account.may_use("mastodon"));
+    }
 
     #[test]
     fn reads_basic_credentials() {

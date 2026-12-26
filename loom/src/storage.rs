@@ -187,7 +187,7 @@ fn temporary_path(dir: &Path, sha256: &str) -> PathBuf {
 }
 
 /// Bytes as lowercase hex.
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     let mut hex = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
         let _ = write!(hex, "{byte:02x}");

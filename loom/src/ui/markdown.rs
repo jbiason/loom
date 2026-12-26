@@ -19,6 +19,10 @@
 //! write them) become links too, which CommonMark only does for addresses
 //! in angle brackets (see `bare_links`).
 //!
+//! Every line break is kept: CommonMark joins the lines of a paragraph
+//! (a single break is a space), but in a journal a break is meant, as in
+//! a list typed line by line or a Wordle result.
+//!
 //! It also wraps each table in a `<div class="table-scroll">`, so a wide
 //! table scrolls sideways inside its card instead of widening the page.
 
@@ -102,6 +106,8 @@ pub(super) fn to_html(text: &str) -> String {
                 events.push(Event::End(TagEnd::Table));
                 events.push(Event::Html(CowStr::Borrowed("</div>")));
             }
+
+            Event::SoftBreak => events.push(Event::HardBreak),
 
             event => events.push(event),
         }
@@ -359,7 +365,18 @@ mod tests {
     }
 
     #[test]
-    fn single_line_breaks_join_lines() {
-        assert_eq!(to_html("one\ntwo"), "<p>one\ntwo</p>\n");
+    fn line_breaks_are_kept() {
+        assert_eq!(to_html("one\ntwo"), "<p>one<br />\ntwo</p>\n");
+        assert_eq!(
+            to_html("Wordle 1,234 3/6\n\n⬛🟨⬛⬛⬛\n🟩🟩⬛🟨⬛\n🟩🟩🟩🟩🟩"),
+            "<p>Wordle 1,234 3/6</p>\n<p>⬛🟨⬛⬛⬛<br />\n🟩🟩⬛🟨⬛<br />\n🟩🟩🟩🟩🟩</p>\n"
+        );
+        // Breaks that were already hard aren't doubled.
+        assert_eq!(to_html("one  \ntwo"), "<p>one<br />\ntwo</p>\n");
+        // Inside code they stay as they are.
+        assert_eq!(
+            to_html("```\none\ntwo\n```"),
+            "<pre><code>one\ntwo\n</code></pre>\n"
+        );
     }
 }

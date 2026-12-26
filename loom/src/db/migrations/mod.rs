@@ -8,6 +8,7 @@ use sea_orm_migration::prelude::*;
 
 mod m20261209_000001_create_entries;
 mod m20261215_000001_create_attachments;
+mod m20261226_000001_create_spinners;
 
 pub struct Migrator;
 
@@ -17,6 +18,7 @@ impl MigratorTrait for Migrator {
         vec![
             Box::new(m20261209_000001_create_entries::Migration),
             Box::new(m20261215_000001_create_attachments::Migration),
+            Box::new(m20261226_000001_create_spinners::Migration),
         ]
     }
 }

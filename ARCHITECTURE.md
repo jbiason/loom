@@ -107,8 +107,8 @@ they are printed as they are.
   [API](#api)). Its module tree follows the URLs, like `ui`'s:
   `api/v1/entries/source/external_id.rs` serves
   `/v1/entries/{source}/{external_id}`.
-  - `mod.rs`: the router, logging in (HTTP Basic), and turning errors into
-    JSON.
+  - `mod.rs`: the router, logging in (the account, or a spinner's token),
+    and turning errors into JSON.
   - `v1`: the first version: `health`, `attachments` and `entries`.
 - `cleanup`: the sweep that removes unused attachments and files.
 - `cli`: command line options.
@@ -125,6 +125,7 @@ they are printed as they are.
   - `attachment`: files attached to entries, or uploaded and waiting for
     their entry to be saved.
   - `file`: the stored files, one row per file on disk.
+  - `spinner`: the spinners, and finding one by its token.
   - `migrations`: the schema.
 - `kmz`: reading the KML file inside a KMZ archive.
 - `photo`: reading where and when a photo was taken, from its EXIF data.
@@ -163,7 +164,9 @@ they are printed as they are.
 A spool is its own binary in the workspace, which reads an archive and
 sends it through the API. It asks for the password in the terminal (shown
 as typed, like the first run: it runs once, or seldom), and takes the API's
-address from `LOOM_API_URL`, which all spools and spinners share.
+address from `LOOM_API_URL`, which all spools and spinners share, or from
+`--api`. An address without a scheme (`127.0.0.1:8081`, written the way
+Loom's `--api-addr` takes it) gets `http://`.
 
 ### Day One (`spool-dayone`)
 
@@ -378,20 +381,31 @@ during a big import misses some, and shows them after a reload.
   so there is no `/api` prefix.
 - **Spools log in with the account,** using HTTP Basic auth: a spool runs
   once, so a token made for one run would be more work than it saves.
-  Spinners will get their own tokens. Checking the password with Argon2 is
+  Checking the password with Argon2 is
   slow on purpose, and a spool sends thousands of requests, so once the
   credentials match, Loom only compares the header's SHA-256 with theirs.
+- **Each spinner has its own token** (`Authorization: Bearer ...`), so one
+  can be revoked without touching the others or the account. The `spinners`
+  table keeps its name, its `source`, and the token's SHA-256, never the
+  token: tokens are long and random, so they need no slow hash like the
+  password's. It's looked up on every request, so revoking works right away;
+  a revoked spinner keeps its row, without a hash, for its name. There is no
+  way to add spinners in the interface yet.
+- **A spinner may only touch its own `source`'s entries;** any other is a
+  `403`. A layer over `/v1/entries/{source}` checks it, so every route under
+  it is covered. The account may use any source, as spools have no row in
+  `spinners` (which is why `entries.source` isn't a foreign key to it).
 - **JSON in and out,** errors included (`{ "error": ... }`), even those
   TopCoat itself gives, like a `413`. A field that makes no sense is a
   `422`, naming it (`"field"`).
 - **Routes:**
 
-  | Route                                       | Does                                                                                      |
-  | ------------------------------------------- | ----------------------------------------------------------------------------------------- |
-  | `GET /v1/health`                            | Answers with Loom's version: a spool's first call, checking the address and the login     |
-  | `POST /v1/attachments?name=...`             | Stores the body as a file (its type from `Content-Type`), unattached; answers with its id |
-  | `PUT /v1/entries/{source}/{external_id}`    | Creates the entry (`201`), or replaces the one sent before with the same ids (`200`)      |
-  | `DELETE /v1/entries/{source}/{external_id}` | Deletes it                                                                                |
+  | Route                                       | Does                                                                                                      |
+  | ------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+  | `GET /v1/health`                            | Answers with Loom's version, and a spinner's `source`: the first call, checking the address and the login |
+  | `POST /v1/attachments?name=...`             | Stores the body as a file (its type from `Content-Type`), unattached; answers with its id                 |
+  | `PUT /v1/entries/{source}/{external_id}`    | Creates the entry (`201`), or replaces the one sent before with the same ids (`200`)                      |
+  | `DELETE /v1/entries/{source}/{external_id}` | Deletes it                                                                                                |
 
 - **An entry is known by its source and its id there,** both in the path,
   so `DELETE` needs no body, and a token can later be checked against the
@@ -411,7 +425,9 @@ during a big import misses some, and shows them after a reload.
 - **Entries are Markdown, rendered on the server** (`markdown`). Raw HTML in
   an entry is shown as text, links only keep `http:`, `https:` and `mailto:`
   addresses, and images become links. This is the only place where HTML that
-  TopCoat doesn't escape enters the page.
+  TopCoat doesn't escape enters the page. Every line break is kept (as
+  `<br>`), unlike CommonMark, which joins a paragraph's lines: in a journal
+  a break is meant, as in a list typed line by line or a Wordle result.
 - **Bare web addresses become links** (`https://example.com` in the text, as
   other journals write them, such as Day One). CommonMark only links them in
   angle brackets and pulldown-cmark has no option for it, so `markdown`

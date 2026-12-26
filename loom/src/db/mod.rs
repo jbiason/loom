@@ -5,6 +5,7 @@ pub mod attachment;
 pub mod entry;
 pub mod file;
 pub mod migrations;
+pub mod spinner;
 pub mod thread;
 
 use sea_orm::{Database, DatabaseConnection, DbErr};
@@ -63,6 +64,8 @@ pub enum Error {
     AttachmentNotFound,
     #[error("failed to delete unused attachments")]
     DeleteAttachments(#[source] DbErr),
+    #[error("failed to load the spinners")]
+    LoadSpinners(#[source] DbErr),
 }
 
 /// URL of the default database: a SQLite file in Loom's data directory.
