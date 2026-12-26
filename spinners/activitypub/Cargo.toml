@@ -6,7 +6,6 @@ license.workspace = true
 
 [dependencies]
 clap.workspace = true
-etcetera.workspace = true
 loom-client.workspace = true
 serde.workspace = true
 serde_json.workspace = true

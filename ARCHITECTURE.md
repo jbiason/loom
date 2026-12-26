@@ -53,7 +53,9 @@ The repository is a Cargo workspace:
   spinners use. It logs in with the account or a spinner's token, and its
   errors tell apart what a spinner does about them: try again later (Loom
   didn't answer), stop (the login is wrong), or leave that entry out (Loom
-  refused it).
+  refused it). It also has what the spinners share: where their files are,
+  writing them, and the lock (`spinner`), asking questions in the terminal
+  (`terminal`), and writing text as Markdown (`markdown`).
 - `spinners/activitypub`: the spinner for Mastodon and Pixelfed
   (`spinner-activitypub`).
 - `spools/dayone`: the Day One spool (`spool-dayone`).
@@ -240,7 +242,7 @@ their files. `--once` checks once and exits. Its modules:
   another post.
 - `config`: the configuration file: the thread, and the address and token
   of both Loom and the server.
-- `state`: how far the import got, and the lock.
+- `state`: how far the import got.
 - `server`: the server's API.
 - `sync`: sending posts to Loom, keeping the state up to date.
 - `post`: a post's fields, which posts to bring, and their text.

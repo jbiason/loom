@@ -6,6 +6,8 @@
 //! escaped, so it shows in Loom as it did on the server, whatever it has
 //! that Markdown would take as formatting.
 
+use loom_client::markdown::{collapse, escape, escape_start};
+pub use loom_client::markdown::{line, link};
 use serde::Deserialize;
 
 /// An account mentioned in a post.
@@ -53,26 +55,6 @@ pub fn from_html(html: &str, mentions: &[Mention], host: &str) -> String {
         }
     }
     writer.finish()
-}
-
-/// Plain text as one line of Markdown.
-pub fn line(text: &str) -> String {
-    escape_start(escape(&collapse(text), None).trim_matches(' '))
-}
-
-/// A link. What would end the address early is percent-encoded.
-pub fn link(text: &str, url: &str) -> String {
-    let url = url
-        .replace(' ', "%20")
-        .replace('(', "%28")
-        .replace(')', "%29")
-        .replace('<', "%3C")
-        .replace('>', "%3E")
-        .replace('\\', "%5C");
-    format!(
-        "[{}]({url})",
-        escape(collapse(text).trim_matches(' '), None)
-    )
 }
 
 /// The Markdown written so far.
@@ -291,84 +273,6 @@ fn decode(text: &str) -> String {
     decoded
 }
 
-/// Text with each run of spaces and line breaks as one space, as HTML shows
-/// them.
-fn collapse(text: &str) -> String {
-    let mut collapsed = String::with_capacity(text.len());
-    for c in text.chars() {
-        if !c.is_ascii_whitespace() {
-            collapsed.push(c);
-        } else if !collapsed.ends_with(' ') {
-            collapsed.push(' ');
-        }
-    }
-    collapsed
-}
-
-/// Escapes what Markdown would take as formatting anywhere in a line. Only
-/// what needs it, so the text stays readable in Loom's editor: `<3`, `R&B`
-/// and `snake_case` are fine as they are. `before` is what the line has right
-/// before the text.
-fn escape(text: &str, mut before: Option<char>) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for (at, c) in text.char_indices() {
-        let after = &text[at + c.len_utf8()..];
-        let next = after.chars().next();
-        let special = match c {
-            '\\' | '`' | '*' | '[' | ']' => true,
-            // Not inside a word.
-            '_' => {
-                !(before.is_some_and(char::is_alphanumeric)
-                    && next.is_some_and(char::is_alphanumeric))
-            }
-            // Only one after something can close a strikethrough.
-            '~' => next == Some('~') || before.is_some_and(|c| !c.is_whitespace()),
-            // A tag, or an email address, which would be a link.
-            '<' => {
-                next.is_some_and(|c| c.is_ascii_alphabetic() || "/!?".contains(c))
-                    || after
-                        .split([' ', '<', '>'])
-                        .next()
-                        .is_some_and(|word| word.contains('@'))
-            }
-            // The start of a character reference.
-            '&' => after.split_once(';').is_some_and(|(name, _)| {
-                !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '#')
-            }),
-            _ => false,
-        };
-        if special {
-            escaped.push('\\');
-        }
-        escaped.push(c);
-        before = Some(c);
-    }
-    escaped
-}
-
-/// Escapes what Markdown would take as formatting at the start of a line:
-/// headings, quotes, lists, and the lines under a heading or in a table.
-fn escape_start(line: &str) -> String {
-    // Whether what's after a marker makes it one.
-    let ends = |rest: &str| rest.is_empty() || rest.starts_with(' ');
-
-    let hashes = line.len() - line.trim_start_matches('#').len();
-    let digits = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    let rule = |marks: &str| !line.is_empty() && line.chars().all(|c| marks.contains(c));
-    let at_start = line.starts_with('>')
-        || ((1..=6).contains(&hashes) && ends(&line[hashes..]))
-        || line.strip_prefix(['-', '+']).is_some_and(ends)
-        || rule("= ")
-        || (rule("|-: ") && line.contains('-'));
-    if at_start {
-        return format!("\\{line}");
-    }
-    if (1..=9).contains(&digits) && line[digits..].strip_prefix(['.', ')']).is_some_and(ends) {
-        return format!("{}\\{}", &line[..digits], &line[digits..]);
-    }
-    line.to_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -446,43 +350,20 @@ mod tests {
     }
 
     #[test]
-    fn escapes_formatting() {
+    fn escapes_text() {
         for (html, markdown) in [
-            ("2 * 3 * 4 *x*", r"2 \* 3 \* 4 \*x\*"),
-            (
-                "snake_case _x_ ¯\\_(ツ)_/¯",
-                r"snake_case \_x\_ ¯\\\_(ツ)\_/¯",
-            ),
             ("I &lt;3 R&amp;B &lt;b&gt;", r"I <3 R&B \<b>"),
             ("&amp;copy; &amp;amp; a &amp; b;", r"\&copy; \&amp; a & b;"),
-            ("~5 min, ~~no~~ ~x~", r"~5 min, \~\~no\~\~ ~x\~"),
-            ("[x](y) `z`", r"\[x\](y) \`z\`"),
-            ("&lt;1@me&gt; &lt;1 @me", r"\<1@me> <1 @me"),
             (
                 r#"~<a href="https://x.example">x</a>~"#,
                 r"~[x](https://x.example)\~",
             ),
-        ] {
-            assert_eq!(convert(html), markdown, "{html}");
-        }
-    }
-
-    #[test]
-    fn escapes_line_starts() {
-        for (html, markdown) in [
             ("# a<br># <br>#a", "\\# a\n\\#\n#a"),
             ("&gt; a<br>&gt;b", "\\> a\n\\>b"),
-            ("- a<br>+ b<br>-c<br>-", "\\- a\n\\+ b\n-c\n\\-"),
-            (
-                "1. a<br>2) b<br>2019.<br>1.5",
-                "1\\. a\n2\\) b\n2019\\.\n1.5",
-            ),
             ("a<br>---<br>b<br>===", "a\n\\---\nb\n\\==="),
-            ("a | b<br>--- | ---", "a | b\n\\--- | ---"),
         ] {
             assert_eq!(convert(html), markdown, "{html}");
         }
-        assert_eq!(line("1. # a\nb"), "1\\. # a b");
     }
 
     #[test]
