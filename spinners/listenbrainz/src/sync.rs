@@ -117,11 +117,13 @@ impl Sync<'_> {
         Ok(())
     }
 
-    /// The songs played from the start of `first` to the end of `last`.
+    /// The songs played from the start of `first` to the end of `last`, each
+    /// play once.
     fn plays(&self, first: NaiveDate, last: NaiveDate) -> Result<Vec<Play>, Error> {
         let from = day::start(first, self.timezone);
         let until = day::end(last, self.timezone);
-        Ok(self.listenbrainz.plays(self.user, from, until)?)
+        let plays = self.listenbrainz.plays(self.user, from, until)?;
+        Ok(day::without_repeats(plays))
     }
 
     /// Sends the songs played on `day`, given from the oldest, and saves in

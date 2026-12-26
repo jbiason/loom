@@ -4,7 +4,10 @@
 //! Nothing here uses the network, the disk or the clock, or is specific to
 //! ListenBrainz.
 
-use std::{cmp::Reverse, collections::BTreeMap};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, HashMap},
+};
 
 use chrono::{DateTime, Days, NaiveDate, NaiveTime, TimeDelta, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -13,6 +16,12 @@ use loom_client::markdown;
 /// How long after a day is over it's sent, so that its last plays have time
 /// to arrive.
 const DELAY: TimeDelta = TimeDelta::hours(3);
+
+/// How far apart two plays of the same song can be and still be the same play,
+/// sent twice. That happens when the player and Last.fm both send it, some
+/// seconds apart, or when Last.fm's history is imported again. Last.fm doesn't
+/// count songs shorter than this, so two real plays are further apart.
+const REPEAT: TimeDelta = TimeDelta::seconds(30);
 
 /// A song played.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,6 +82,21 @@ pub fn start(day: NaiveDate, timezone: Tz) -> DateTime<Utc> {
 /// The end of `day`, which is when the next one starts.
 pub fn end(day: NaiveDate, timezone: Tz) -> DateTime<Utc> {
     start(day + Days::new(1), timezone)
+}
+
+/// The plays, given from the oldest, without the ones that were sent twice
+/// (see `REPEAT`). The first of each stays.
+pub fn without_repeats(mut plays: Vec<Play>) -> Vec<Play> {
+    let mut last = HashMap::new();
+    plays.retain(|play| {
+        let song = (key(&play.artist), key(&play.title));
+        let repeat = last.get(&song).is_some_and(|at| play.at - *at <= REPEAT);
+        if !repeat {
+            last.insert(song, play.at);
+        }
+        !repeat
+    });
+    plays
 }
 
 /// The songs of each day that has any, keeping their order.
@@ -145,8 +169,14 @@ fn count(number: usize, name: &str) -> String {
     }
 }
 
-/// Names and how many plays each has, with something else about each. Names
-/// that only differ in case or spaces are the same one.
+/// What tells whether two names are the same: they may differ in case or
+/// spaces.
+fn key(name: &str) -> String {
+    markdown::collapse(name.trim()).to_lowercase()
+}
+
+/// Names and how many plays each has, with something else about each. They're
+/// the same one if their `key` is.
 #[derive(Default)]
 struct Names<T>(BTreeMap<String, Name<T>>);
 
@@ -161,9 +191,8 @@ struct Name<T> {
 impl<T: Default> Names<T> {
     /// Counts a play for `name`.
     fn add(&mut self, name: &str) -> &mut T {
-        let name = markdown::collapse(name.trim());
-        let known = self.0.entry(name.to_lowercase()).or_insert_with(|| Name {
-            name,
+        let known = self.0.entry(key(name)).or_insert_with(|| Name {
+            name: markdown::collapse(name.trim()),
             ..Name::default()
         });
         known.plays += 1;
@@ -248,6 +277,21 @@ mod tests {
             plays_text(&plays[..1]),
             "1 song, 1 artist\n\nSia (1): Solsbury Hill"
         );
+    }
+
+    #[test]
+    fn drops_repeated_plays() {
+        let plays = vec![
+            play("2026-12-25T12:00:00Z", "Sia", "Alive"),
+            play("2026-12-25T12:00:00Z", "SIA", "Alive "),
+            // Another song in between.
+            play("2026-12-25T12:00:04Z", "Abba", "Alive"),
+            play("2026-12-25T12:00:30Z", "Sia", "Alive"),
+            // Counted from the one that stayed, not from the last repeat.
+            play("2026-12-25T12:00:31Z", "Sia", "Alive"),
+        ];
+        let expected = [&plays[0], &plays[2], &plays[4]].map(Clone::clone);
+        assert_eq!(without_repeats(plays), expected);
     }
 
     #[test]
