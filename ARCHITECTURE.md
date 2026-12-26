@@ -21,7 +21,8 @@ Entries can also come from other programs, through Loom's API (see
 - *Spools*: importers that load an existing archive into Loom once (like
   another journal app's export), instead of running all the time. A spool
   holds a lot of thread at once, while a spinner makes it a little at a
-  time. The Day One spool exists (see [Spools](#spools)).
+  time. There's one for Day One and one for ListenBrainz (see
+  [Spools](#spools)).
 - *Spinners*: small separate programs that keep pulling your content from
   other places and push it into Loom. The first one is for Mastodon and
   Pixelfed (see [Spinners](#spinners)).
@@ -59,8 +60,9 @@ The repository is a Cargo workspace:
 - `spinners/activitypub`: the spinner for Mastodon and Pixelfed
   (`spinner-activitypub`).
 - `spinners/listenbrainz`: the spinner for ListenBrainz
-  (`spinner-listenbrainz`).
+  (`spinner-listenbrainz`). It's also a library, with what its spool uses.
 - `spools/dayone`: the Day One spool (`spool-dayone`).
+- `spools/listenbrainz`: the ListenBrainz spool (`spool-listenbrainz`).
 
 Dependencies that several crates use (`clap`, `serde`, `tracing`,
 `loom-client` itself...) are declared once, in the workspace's `Cargo.toml`.
@@ -195,15 +197,21 @@ as typed, like the first run: it runs once, or seldom), and takes the API's
 address from `--api` or `LOOM_API_ADDR`. That's the variable Loom itself
 takes the address to listen on from, so setting it once is enough for Loom
 and all spools and spinners. Loom writes it without a scheme
-(`127.0.0.1:8081`), so one without it gets `http://`.
+(`127.0.0.1:8081`), so one without it gets `http://`. The thread to import
+into comes from `--thread`, or is asked for.
+
+A failed entry doesn't stop the import: the failures are listed at the end,
+and the spool exits with `2`. Running it again replaces the entries instead
+of adding them twice. Open tabs get every entry as an event (placing only
+those in the months they have loaded), so it's better to import with them
+closed.
 
 ### Day One (`spool-dayone`)
 
 `spool-dayone --user NAME path/to/Journal.json` imports one journal of an
 unzipped Day One JSON export: the export has one JSON file per journal, and
 the journals' files next to them (`photos/`, `videos/`, `pdfs/`, named by
-their MD5 and type). It asks which thread to import into, offering the
-file's name. Then, for each entry:
+their MD5 and type). The thread it offers is the file's name. For each entry:
 
 1. It uploads the entry's photos, videos and PDFs, in their order in the
    entry, with Day One's original names when it kept them (adding the
@@ -216,12 +224,34 @@ file's name. Then, for each entry:
    (`#Travels, #Movie night`), commas between them since tags can have
    spaces. Weather, music, activity, starred and pinned are left out.
 
-A failed entry doesn't stop the import: the failures are listed at the end,
-and the spool exits with `2`. Running it again replaces the entries instead
-of adding them twice. A journal of about 16,000 entries took 19 minutes
-with debug builds. Open tabs get every entry as an event (placing only
-those in the months they have loaded), so it's better to import with them
-closed.
+A journal of about 16,000 entries took 19 minutes with debug builds.
+
+### ListenBrainz (`spool-listenbrainz`)
+
+`spool-listenbrainz --user NAME path/to/export` imports the songs played in an
+unzipped ListenBrainz export: `user.json` has the username, and
+`listens/<year>/<month>.jsonl` the plays, one per line. It makes the entries
+[the spinner](#listenbrainz-spinner-listenbrainz) would, one per day, with the
+spinner's own code for their text, link and days. `--from` and `--until` import
+only some of the days.
+
+Some details:
+
+- **It sends the spinner's source and ids** (`listenbrainz`,
+  `plays-2026-12-25`), so a day that both send is one entry. That needs the
+  spinner to be named "ListenBrainz" in Loom, and added before the import,
+  since Loom refuses a new spinner whose source has entries.
+- **Days start and end by Loom's timezone,** which is also what the spinner
+  uses unless told otherwise.
+- **The export's last day is left out,** since it wasn't over when the export
+  was made. Sending it could also replace a complete one from the spinner.
+- **A line that can't be read stops it,** before anything is sent: it means a
+  file cut short, or a format it doesn't know, and days would be left
+  incomplete.
+- **Loved songs are left out.** The export has their ids, but not their names,
+  and only some can be found among the plays.
+- **It's fast:** 20 years of plays (313,000 records, 4,900 days) took 40
+  seconds with debug builds.
 
 ## Spinners
 
@@ -322,10 +352,14 @@ Some details:
 ### ListenBrainz (`spinner-listenbrainz`)
 
 `spinner-listenbrainz NAME` makes up to two entries for each day: the songs
-played (`plays-2026-12-25`), with a line per artist, and the songs loved
-(`loved-2026-12-25`). It works as the one above in what isn't said here: the
-first run, Loom's address, the lock, the files, and what stops it. Its
-modules:
+played (`plays-2026-12-25`), from the most played, and the songs loved
+(`loved-2026-12-25`), both as lists. It works as the one above in what isn't
+said here: the first run, Loom's address, the lock, the files, and what stops
+it.
+
+Its [spool](#listenbrainz-spool-listenbrainz) has to make the same entries, so
+`day`, `listenbrainz` and `timezone` are in a library (`lib`) that both use.
+They aren't in `loom-client`, since no other program needs them. The modules:
 
 - `main`: the steps, one after another, with the loop.
 - `setup`: the conversation in the terminal: the first run, and `--from`,
@@ -336,8 +370,8 @@ modules:
 - `timezone`: the timezone the user chose, and what it stands for now.
 - `listenbrainz`: ListenBrainz's API.
 - `sync`: bringing days to Loom, keeping the state up to date.
-- `day`: when days start and end, and their text. It has nothing specific to
-  ListenBrainz.
+- `day`: when days start and end, which plays are repeats, and the text. It has
+  nothing specific to ListenBrainz.
 
 Some details:
 
@@ -385,6 +419,11 @@ Some details:
 - **The API and the site have different addresses,** and someone's own
   ListenBrainz has others. `http://` is taken for those, with a warning in the
   first run, since the token isn't encrypted then.
+- **The same song within 30 seconds is one play,** the first one. ListenBrainz
+  can get a play twice, from the player and from Last.fm, with some seconds
+  between them, and keeps both; so does importing Last.fm's history again.
+  Last.fm doesn't count songs shorter than that, so two real plays are further
+  apart. If the two have different names, they still count as two.
 - **Songs played have the names the player sent,** not the ones ListenBrainz
   matched them with, which can be wrong. For loved songs, it gives the matched
   ones when it has them, or no name at all: those are left out.

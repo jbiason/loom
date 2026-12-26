@@ -29,7 +29,7 @@ journal stays on your computer, behind a login.
 - **Spinners** keep bringing your new posts from Mastodon and Pixelfed, and
   the songs you play and love, from ListenBrainz.
 - **Spools** import an archive from another application once. There is one for
-  Day One.
+  Day One, and one for the songs you played before, from ListenBrainz.
 
 A spinner for email is planned, and so is a way to show your tapestry to
 others.
@@ -42,9 +42,10 @@ You need Rust 1.99 or newer, and a C compiler, for a few of the libraries.
 cargo build --release
 ```
 
-This makes four programs in `target/release/`: `loom` itself,
-`spinner-activitypub`, `spinner-listenbrainz` and `spool-dayone`. The examples
-below use their names alone, as if they were in your `PATH`.
+This makes five programs in `target/release/`: `loom` itself,
+`spinner-activitypub`, `spinner-listenbrainz`, `spool-dayone` and
+`spool-listenbrainz`. The examples below use their names alone, as if they were
+in your `PATH`.
 
 ## Getting started
 
@@ -84,10 +85,11 @@ only with `replies = true` in the spinner's configuration.
 
 [ListenBrainz](https://listenbrainz.org) is a free service that keeps track of
 the music you listen to. Its spinner ties up to two knots a day: one with the
-songs you played, by artist, and one with the songs you loved.
+songs you played, from the most played, and one with the songs you loved.
 
-1. In Loom, go to **Settings**, add a spinner with a name such as
-   "ListenBrainz", and copy the token. It's shown only once.
+1. In Loom, go to **Settings**, add a spinner named "ListenBrainz", and copy
+   the token. It's shown only once. With another name, days that you also
+   [import](#importing-the-songs-you-played-before) would show twice.
 2. Copy your token from
    [ListenBrainz's settings](https://listenbrainz.org/settings/) too.
 3. Run the spinner, with a name for the account:
@@ -106,10 +108,14 @@ Plays and loved songs can reach ListenBrainz late. The spinner then sends that
 day again, which undoes the changes you made to its knot in Loom. For plays, it
 only looks at the last 14 days.
 
+The same song played twice within 30 seconds counts once, since it's usually
+one play that reached ListenBrainz by two ways, such as your browser and
+Last.fm.
+
 To bring days from before the first run, use `--from` with the first one:
 `spinner-listenbrainz listenbrainz --from 2026-12-01`. It's meant for some
 weeks, not years: ListenBrainz asks programs not to read long histories this
-way.
+way. For those, import its export, as below.
 
 **What you send to ListenBrainz is public,** with your username. The knots in
 Loom stay private. ListenBrainz is open source, so you can also run your own:
@@ -121,6 +127,31 @@ arrive by themselves, though a few that your phone sends late may be missed.
 Loved songs don't: import them again in the same settings, from time to time.
 On a ListenBrainz of your own, this needs a Last.fm API key.
 
+### Importing the songs you played before
+
+1. If you want the spinner too, add it in Loom's settings first, named
+   "ListenBrainz". A day that both of them bring is then one knot, not two.
+   After the import, Loom doesn't take that name for a new spinner anymore.
+2. In ListenBrainz's settings, export your data, and unzip the file into a
+   folder of its own.
+3. With Loom running, import the folder:
+
+   ```sh
+   spool-listenbrainz --user YOUR_USERNAME path/to/folder
+   ```
+
+   It asks for your Loom password, and for the thread to put the songs in,
+   unless you give it with `--thread Music`.
+
+The knots are the same ones the spinner ties, one per day. To try a few days
+first, use `--from 2013-09-01 --until 2013-09-30`. Importing a day again
+replaces its knot, which also undoes the changes you made to it in Loom.
+
+The last day in the export is left out, since it may not have been over. Make
+the export right before you start the spinner, or start it with `--from` and
+that day, so that none is missing. Loved songs aren't imported: the export
+doesn't have their names.
+
 ## Importing from Day One
 
 1. In Day One, export the journal as JSON, and unzip the file.
@@ -131,7 +162,8 @@ On a ListenBrainz of your own, this needs a Last.fm API key.
    spool-dayone --user YOUR_USERNAME path/to/Journal.json
    ```
 
-   It asks for your Loom password, and for the thread to put the entries in.
+   It asks for your Loom password, and for the thread to put the entries in,
+   unless you give it with `--thread Travels`.
 
 Importing it again replaces the entries, instead of adding them twice. That
 also undoes the changes you made to them in Loom.
