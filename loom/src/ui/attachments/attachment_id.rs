@@ -1,22 +1,31 @@
 //! A single attachment. This module maps to `/attachments/{attachment_id}`.
 
-use std::{fmt::Write as _, io};
+use std::{
+    fmt::Write as _,
+    io::{self, Read, Seek, SeekFrom},
+    path::Path,
+};
 
 use tokio::fs;
 use topcoat::{
     Error, Result,
     context::{Cx, context},
     router::{
-        HeaderMap, HeaderName, HeaderValue,
+        HeaderMap, HeaderName, HeaderValue, StatusCode,
         error::{internal_server_error, not_found},
         module_param,
+        request::headers,
         response::{IntoResponse, Response},
         route,
     },
 };
 
 use super::IMAGE_TYPES;
-use crate::{db, storage::Storage, ui::database};
+use crate::{
+    db,
+    storage::Storage,
+    ui::{database, range::Range},
+};
 
 pub(in crate::ui) mod kml;
 pub(in crate::ui) mod thumbnail;
@@ -33,12 +42,41 @@ module_param!(pub attachment_id: i32 else bad_request);
 /// is downloaded.
 ///
 /// An attachment never changes, so the browser may keep it.
+///
+/// The request may ask for only a part of the file (see `Range`), which is
+/// sent as a `206`; one past its end is a `416`.
 #[route(GET)]
 pub(in crate::ui) async fn download_attachment(cx: &Cx) -> Result<Response> {
-    let (attachment, file, content) = load(cx).await?;
+    let (attachment, file) = find(cx).await?;
     let shown = IMAGE_TYPES.contains(&file.content_type.as_str());
-    let headers = file_headers(&file.content_type, shown, &attachment.name);
-    (headers, content).into_response(cx)
+    let mut sent = file_headers(&file.content_type, shown, &attachment.name);
+    sent.insert(
+        HeaderName::from_static("accept-ranges"),
+        HeaderValue::from_static("bytes"),
+    );
+
+    let size = u64::try_from(file.size).unwrap_or_default();
+    let (status, part, content) = match Range::asked(headers(cx), size) {
+        Range::Whole => {
+            let content = read(cx, &file.sha256).await?;
+            return (sent, content).into_response(cx);
+        }
+        Range::Part { first, last } => (
+            StatusCode::PARTIAL_CONTENT,
+            format!("bytes {first}-{last}/{size}"),
+            read_part(cx, &file.sha256, first, last).await?,
+        ),
+        Range::Outside => (
+            StatusCode::RANGE_NOT_SATISFIABLE,
+            format!("bytes */{size}"),
+            Vec::new(),
+        ),
+    };
+    sent.insert(
+        HeaderName::from_static("content-range"),
+        HeaderValue::from_str(&part).expect("it's only digits and symbols"),
+    );
+    (status, sent, content).into_response(cx)
 }
 
 /// The attachment in the address, with its file and the file's content.
@@ -63,17 +101,42 @@ async fn find(cx: &Cx) -> Result<(db::attachment::Model, db::file::Model)> {
 
 /// The content of the stored file at `path`, the file with this hash or one
 /// of its thumbnails.
-async fn read_path(path: &std::path::Path, sha256: &str) -> Result<Vec<u8>> {
-    match fs::read(path).await {
-        Ok(content) => Ok(content),
-        Err(error) => {
-            tracing::error!(?error, sha256 = %sha256, "Failed to read the file");
-            if error.kind() == io::ErrorKind::NotFound {
-                return Err(not_found().into());
-            }
-            Err(internal_server_error(Error::msg("failed to read the file")).into())
+async fn read_path(path: &Path, sha256: &str) -> Result<Vec<u8>> {
+    fs::read(path)
+        .await
+        .map_err(|error| read_failed(&error, sha256))
+}
+
+/// The bytes from `first` to `last` (included) of the file with this hash,
+/// reading only those from the disk.
+async fn read_part(cx: &Cx, sha256: &str, first: u64, last: u64) -> Result<Vec<u8>> {
+    let path = context::<Storage>(cx).path(sha256);
+    let read = move || -> io::Result<Vec<u8>> {
+        let mut file = std::fs::File::open(path)?;
+        file.seek(SeekFrom::Start(first))?;
+        let length = last - first + 1;
+        let mut content = Vec::new();
+        file.take(length).read_to_end(&mut content)?;
+        // The answer already says how much it has.
+        if content.len() as u64 != length {
+            return Err(io::ErrorKind::UnexpectedEof.into());
         }
+        Ok(content)
+    };
+    tokio::task::spawn_blocking(read)
+        .await
+        .unwrap_or_else(|error| Err(io::Error::other(error)))
+        .map_err(|error| read_failed(&error, sha256))
+}
+
+/// The answer for a stored file that couldn't be read, logged: "not found"
+/// if it's missing, or else a `500`.
+fn read_failed(error: &io::Error, sha256: &str) -> Error {
+    tracing::error!(?error, sha256 = %sha256, "Failed to read the file");
+    if error.kind() == io::ErrorKind::NotFound {
+        return not_found().into();
     }
+    internal_server_error(Error::msg("failed to read the file")).into()
 }
 
 /// The content of the file with this hash.

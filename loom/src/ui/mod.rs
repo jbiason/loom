@@ -12,6 +12,7 @@ mod logout;
 mod markdown;
 mod older;
 mod on_this_day;
+mod range;
 mod session_cookie;
 mod sessions;
 mod settings;

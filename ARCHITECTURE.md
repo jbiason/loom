@@ -174,6 +174,7 @@ they are printed as they are.
   - `events`: the live updates' stream (see below).
   - `dates`: showing dates in the configured timezone and formats, and reading
     them back from forms.
+  - `range`: reading which part of a file a request asks for.
   - `markdown`: rendering entries (see [Security](#security)).
   - `static_files`: the CSS and JavaScript files: the vendored libraries
     (Pico CSS, htmx and its SSE extension, Leaflet), and Loom's own
@@ -590,7 +591,17 @@ during a big import misses some, and shows them after a reload.
   in a new tab instead. Map files (GPX, KML and KMZ) come first, as rows
   with a globe before their names, and open the map viewer the same way (see
   [Maps](#maps)).
+  Videos and audio get the browser's own player, above the row with their
+  name, and only their start is loaded until they're played. The browser
+  may not know a format (such as an iPhone's), so the row stays, to download
+  the file.
   Other files open in a new tab, which downloads them.
+- **A part of a file can be asked for** (HTTP's `Range`), as browsers do to
+  play video and audio: to skip ahead, and Safari to play them at all. Only
+  that part is read from the disk. Only one part at a time: asking for
+  several, which browsers don't, gets the whole file. There's no tag to
+  check that the file is still the same (`If-Range`), since an attachment
+  never changes.
 - **Images get thumbnails** (`thumbnail`, with the `image` crate), so a page
   doesn't load every photo in full. JPEG, PNG and WebP images are read:
   - turned upright first, since phones often store a photo's rotation apart,

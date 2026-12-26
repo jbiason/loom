@@ -362,16 +362,17 @@ const GLOBE_ICON: &str = r#"<svg viewBox="0 0 24 24" fill="none" stroke="current
 /// A single journal entry: on the left, its day of the month and weekday; on
 /// the right, its text, then its attachments (map files as rows with a globe
 /// before their names, opening a map; images as thumbnails; other files as
-/// rows with their names; each linking to the file), then a line with its
-/// time on the left and its thread, as a label in the thread's color, on the
-/// right, followed by a globe opening its location on a map, if it has one.
+/// rows with their names, after a player for videos and audio; each linking
+/// to the file), then a line with its time on the left and its thread, as a
+/// label in the thread's color, on the right, followed by a globe opening its
+/// location on a map, if it has one.
 /// After the time of an entry sent through the API comes the name of its
 /// `source` (see `Sources`), linking to the original if it has an address:
 /// "14:30, via Mastodon".
 ///
-/// Clicking it (unless text is being selected, or on a link), or pressing
-/// Enter on it (not on a link), loads its edit form into the `#edit-entry`
-/// panel and opens the panel.
+/// Clicking it (unless text is being selected, or on a link or a player), or
+/// pressing Enter on it (not on a link or a player), loads its edit form into
+/// the `#edit-entry` panel and opens the panel.
 #[component]
 pub async fn entry(
     cx: &Cx,
@@ -391,7 +392,8 @@ pub async fn entry(
     // Map files (GPX, KML and KMZ) come first, then images, then other
     // files, each in the order they were attached. Each as its address and
     // name; map files also with what the map loads (the file itself, or the
-    // KML extracted from a KMZ), and images with their thumbnail's address.
+    // KML extracted from a KMZ), images with their thumbnail's address, and
+    // other files with whether they're a video or audio.
     let mut tracks = Vec::new();
     let mut images = Vec::new();
     let mut files = Vec::new();
@@ -410,7 +412,8 @@ pub async fn entry(
             let kml = href!(attachment_id::kml::kmz_kml, attachment_id: attachment.id).resolve(cx);
             tracks.push((url, kml, name));
         } else {
-            files.push((url, name));
+            let is = |kind| file.content_type.starts_with(kind);
+            files.push((url, name, is("video/"), is("audio/")));
         }
     }
     // Only a web address: it comes from outside, and anything else (such as
@@ -425,8 +428,8 @@ pub async fn entry(
             tabindex="0"
             hx-get=(href!(entry_id::edit::edit_entry, entry_id: id))
             hx-trigger="
-                click[!window.getSelection().toString() && !target.closest('a')],
-                keyup[key=='Enter' && !target.closest('a')]
+                click[!window.getSelection().toString() && !target.closest('a, video, audio')],
+                keyup[key=='Enter' && !target.closest('a, video, audio')]
             "
             hx-target="#edit-entry"
             // Replaces the panel's content. Without it, the card would inherit
@@ -515,8 +518,29 @@ pub async fn entry(
                 }
                 if !files.is_empty() {
                     <ul class="entry-attachments">
-                        for (url, name) in &files {
+                        for (url, name, is_video, is_audio) in &files {
                             <li>
+                                // The browser's own player, which gets only the
+                                // start of the file until it's played. The link
+                                // stays, to download it: the browser may not
+                                // know the format.
+                                if *is_video {
+                                    <video
+                                        src=(url)
+                                        controls=""
+                                        playsinline=""
+                                        preload="metadata"
+                                        aria-label=(name)
+                                    ></video>
+                                }
+                                if *is_audio {
+                                    <audio
+                                        src=(url)
+                                        controls=""
+                                        preload="metadata"
+                                        aria-label=(name)
+                                    ></audio>
+                                }
                                 <a href=(url) target="_blank" rel="noopener">(name)</a>
                             </li>
                         }

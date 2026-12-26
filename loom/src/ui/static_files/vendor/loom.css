@@ -470,6 +470,24 @@ body > header .thread-filter select {
   background: var(--loom-band-background-hover);
 }
 
+/* The players of videos and audio, above their file's name. A tall video
+   (from a phone) is kept from filling the window. */
+.entry-attachments :is(video, audio) {
+  display: block;
+  max-width: 100%;
+  margin-bottom: 0.25rem;
+  cursor: auto;
+}
+
+.entry-attachments video {
+  max-height: 24rem;
+  border-radius: var(--pico-border-radius);
+}
+
+.entry-attachments audio {
+  width: 100%;
+}
+
 /* The globe before a GPX file's name: the text's size, on its baseline. */
 .entry-attachments svg {
   width: 1em;
