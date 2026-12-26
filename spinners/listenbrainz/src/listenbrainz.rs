@@ -17,7 +17,7 @@ use loom_client::reqwest::{
 };
 use serde::{Deserialize, de::DeserializeOwned};
 
-use crate::day::Play;
+use crate::day::{Love, Play};
 
 /// The API's and the site's addresses, unless the user has another
 /// ListenBrainz. The site doesn't answer the API's requests.
@@ -43,7 +43,7 @@ const MAX_WAITS: u32 = 5;
 const WAIT: u64 = 10;
 const MAX_WAIT: u64 = 10 * 60;
 
-/// How many plays to ask for at a time, the most it gives.
+/// How many songs to ask for at a time, the most it gives.
 const PAGE: usize = 1000;
 
 /// What the page of its bot check has.
@@ -89,6 +89,20 @@ struct Listen {
 struct Track {
     artist_name: String,
     track_name: String,
+}
+
+/// What the user thinks of a song, as ListenBrainz has it. Only the loved ones
+/// are asked for.
+#[derive(Clone, Debug, Deserialize)]
+struct Feedback {
+    /// When, in seconds since 1970.
+    created: i64,
+    /// The song's id: the first one as the player sent it, the second one in
+    /// MusicBrainz. It has at least one of them.
+    recording_msid: Option<String>,
+    recording_mbid: Option<String>,
+    /// Missing if ListenBrainz doesn't know the song.
+    track_metadata: Option<Track>,
 }
 
 /// ListenBrainz's API, logged in with every request.
@@ -160,6 +174,40 @@ impl ListenBrainz {
             })
         });
         Ok(plays.collect())
+    }
+
+    /// The songs `user` loved since `from`, from the oldest, with links to
+    /// their pages on the site at `site`.
+    pub fn loved(&self, user: &str, from: DateTime<Utc>, site: &str) -> Result<Vec<Love>, Error> {
+        #[derive(Deserialize)]
+        struct Answer {
+            feedback: Vec<Feedback>,
+        }
+        let loved = read_loved(from.timestamp(), |offset| {
+            let mut url = self.at(&["feedback", "user", user, "get-feedback"]);
+            url.query_pairs_mut()
+                .append_pair("score", "1")
+                .append_pair("metadata", "true")
+                .append_pair("count", &PAGE.to_string())
+                .append_pair("offset", &offset.to_string());
+            self.get(url).map(|answer: Answer| answer.feedback)
+        })?;
+        let loved = loved.into_iter().filter_map(|feedback| {
+            let at = DateTime::from_timestamp(feedback.created, 0)?;
+            let id = feedback.recording_mbid.filter(|id| !id.is_empty());
+            let Some(track) = feedback.track_metadata else {
+                let msid = feedback.recording_msid;
+                tracing::warn!(%at, msid, mbid = id, "A loved song has no name; left out");
+                return None;
+            };
+            Some(Love {
+                at,
+                artist: track.artist_name,
+                title: track.track_name,
+                url: id.map(|id| page(site, &["track", &id]).into()),
+            })
+        });
+        Ok(loved.collect())
     }
 
     /// The API's address for `path`, whose parts are encoded.
@@ -281,6 +329,37 @@ fn read_pages(
     Ok(listens)
 }
 
+/// Reads the songs loved since `from`, and returns them from the oldest.
+/// `page` gives up to `PAGE`, from the newest, after leaving out as many as
+/// asked.
+fn read_loved(
+    from: i64,
+    mut page: impl FnMut(usize) -> Result<Vec<Feedback>, Error>,
+) -> Result<Vec<Feedback>, Error> {
+    let mut loved = Vec::new();
+    loop {
+        let next = page(loved.len())?;
+        let more = next.len() >= PAGE && next.iter().all(|feedback| feedback.created >= from);
+        loved.extend(next);
+        if !more {
+            break;
+        }
+    }
+    loved.retain(|feedback| feedback.created >= from);
+    // One loved in the meantime moves the others to the next page, so the last
+    // of a page comes again.
+    let key = |feedback: &Feedback| {
+        (
+            feedback.created,
+            feedback.recording_msid.clone(),
+            feedback.recording_mbid.clone(),
+        )
+    };
+    loved.sort_by_key(key);
+    loved.dedup_by_key(|feedback| key(feedback));
+    Ok(loved)
+}
+
 /// How long ListenBrainz asks to wait, in seconds.
 fn wait_time(headers: &HeaderMap) -> u64 {
     headers
@@ -292,14 +371,26 @@ fn wait_time(headers: &HeaderMap) -> u64 {
 /// The page on the site with the user's plays from right before `until`
 /// back.
 pub fn plays_page(site: &str, user: &str, until: DateTime<Utc>) -> String {
+    let mut url = page(site, &["user", user]);
+    url.query_pairs_mut()
+        .append_pair("max_ts", &until.timestamp().to_string());
+    url.into()
+}
+
+/// The page on the site with the songs the user loves.
+pub fn loved_page(site: &str, user: &str) -> String {
+    page(site, &["user", user, "taste"]).into()
+}
+
+/// The site's address for `path`, whose parts are encoded.
+fn page(site: &str, path: &[&str]) -> Url {
     let mut url = Url::parse(site).expect("the address was checked by `parse_url`");
     url.path_segments_mut()
         .expect("`http` addresses have a path")
         .pop_if_empty()
-        .extend(["user", user, ""]);
-    url.query_pairs_mut()
-        .append_pair("max_ts", &until.timestamp().to_string());
-    url.into()
+        .extend(path)
+        .push("");
+    url
 }
 
 /// Why a request failed. `reqwest`'s message only says that it did; what
@@ -383,11 +474,45 @@ mod tests {
     }
 
     #[test]
-    fn links_to_the_plays() {
+    fn reads_the_loved_songs() {
+        let mut all: Vec<_> = (0..2500)
+            .map(|number| Feedback {
+                created: 100 + number,
+                recording_msid: Some(format!("{number:04}")),
+                recording_mbid: None,
+                track_metadata: None,
+            })
+            .collect();
+        let mut pages = 0;
+        let mut read = |from| {
+            pages = 0;
+            let loved = read_loved(from, |offset| {
+                pages += 1;
+                // One more is loved between two pages.
+                all.push(Feedback {
+                    created: 9000,
+                    ..all[0].clone()
+                });
+                Ok(all.iter().rev().skip(offset).take(PAGE).cloned().collect())
+            });
+            let times = loved.unwrap().into_iter().map(|loved| loved.created);
+            let times: Vec<_> = times.filter(|time| *time < 9000).collect();
+            (times, pages)
+        };
+        assert_eq!(read(0), ((100..2600).collect(), 3));
+        assert_eq!(read(2000), ((2000..2600).collect(), 1));
+    }
+
+    #[test]
+    fn links_to_the_site() {
         let until = DateTime::from_timestamp(1_798_254_000, 0).unwrap();
         assert_eq!(
             plays_page(DEFAULT_SITE, "a b", until),
             "https://listenbrainz.org/user/a%20b/?max_ts=1798254000"
+        );
+        assert_eq!(
+            loved_page("https://a.example/music", "me"),
+            "https://a.example/music/user/me/taste/"
         );
     }
 

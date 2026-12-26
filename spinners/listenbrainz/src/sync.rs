@@ -7,7 +7,7 @@ use loom_client::Loom;
 
 use crate::{
     config::Config,
-    day::{self, Play},
+    day::{self, Love, Play},
     listenbrainz,
     state::State,
 };
@@ -37,13 +37,10 @@ pub struct Sync<'a> {
 }
 
 impl Sync<'_> {
-    /// Sends the plays of `day`, given from the oldest, and saves in the state
-    /// that it was handled. A day without plays has no entry. `end` is when
-    /// the next day starts.
-    ///
-    /// Loom refusing it isn't an error, since other days may work; Loom not
-    /// working is.
-    pub fn send(
+    /// Sends the songs played on `day`, given from the oldest, and saves in
+    /// the state that it was handled. A day without any has no entry. `end` is
+    /// when the next day starts.
+    pub fn send_plays(
         &self,
         day: NaiveDate,
         plays: &[Play],
@@ -52,27 +49,14 @@ impl Sync<'_> {
     ) -> Result<(), Error> {
         if let Some(newest) = plays.last() {
             let site = &self.config.listenbrainz.site;
-            let entry = loom_client::Entry {
-                occurred_at: &newest.at.to_rfc3339_opts(SecondsFormat::Secs, true),
-                thread: &self.config.thread,
-                content: &day::text(plays),
-                attachments: &[],
-                location: None,
-                source_url: Some(&listenbrainz::plays_page(site, self.user, end)),
-            };
-            let plays = plays.len();
-            match self.loom.put(self.source, &format!("plays-{day}"), &entry) {
-                Ok(true) => tracing::info!(%day, plays, "Sent a day"),
-                Ok(false) => {
-                    tracing::info!(%day, plays, "Sent a day again, replacing the one in Loom");
-                }
-                Err(error @ loom_client::Error::Refused { status, .. })
-                    if !status.is_server_error() =>
-                {
-                    tracing::warn!(%day, plays, %error, "Loom refused a day");
-                    state.refused.insert(day);
-                }
-                Err(error) => return Err(error.into()),
+            let sent = self.send(
+                &format!("plays-{day}"),
+                newest.at,
+                &day::plays_text(plays),
+                &listenbrainz::plays_page(site, self.user, end),
+            )?;
+            if !sent {
+                state.refused.insert(day);
             }
         } else {
             tracing::info!(%day, "No songs played");
@@ -80,5 +64,64 @@ impl Sync<'_> {
         state.handled(day, plays.len());
         state.save(self.name)?;
         Ok(())
+    }
+
+    /// Sends the songs loved on `day`, given from the oldest, if there are
+    /// more than were sent before, and saves in the state how many there are.
+    pub fn send_loved(
+        &self,
+        day: NaiveDate,
+        loved: &[Love],
+        state: &mut State,
+    ) -> Result<(), Error> {
+        let known = state.loved.get(&day).copied().unwrap_or_default();
+        let Some(newest) = loved.last().filter(|_| loved.len() > known) else {
+            return Ok(());
+        };
+        let site = &self.config.listenbrainz.site;
+        let sent = self.send(
+            &format!("loved-{day}"),
+            newest.at,
+            &day::loved_text(loved),
+            &listenbrainz::loved_page(site, self.user),
+        )?;
+        // One that was refused still has more than what's in the state, so it
+        // goes again next time.
+        if sent {
+            state.loved.insert(day, loved.len());
+            state.save(self.name)?;
+        }
+        Ok(())
+    }
+
+    /// Sends an entry, known by `id`. Returns whether Loom took it: refusing
+    /// it isn't an error, since others may work; Loom not working is.
+    fn send(
+        &self,
+        id: &str,
+        at: DateTime<Utc>,
+        content: &str,
+        source_url: &str,
+    ) -> Result<bool, Error> {
+        let entry = loom_client::Entry {
+            occurred_at: &at.to_rfc3339_opts(SecondsFormat::Secs, true),
+            thread: &self.config.thread,
+            content,
+            attachments: &[],
+            location: None,
+            source_url: Some(source_url),
+        };
+        match self.loom.put(self.source, id, &entry) {
+            Ok(true) => tracing::info!(id, "Sent a day"),
+            Ok(false) => tracing::info!(id, "Sent a day again, replacing the one in Loom"),
+            Err(error @ loom_client::Error::Refused { status, .. })
+                if !status.is_server_error() =>
+            {
+                tracing::warn!(id, %error, "Loom refused a day");
+                return Ok(false);
+            }
+            Err(error) => return Err(error.into()),
+        }
+        Ok(true)
     }
 }

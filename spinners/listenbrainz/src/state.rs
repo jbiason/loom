@@ -20,27 +20,23 @@ const COUNTED_DAYS: usize = 14;
 #[derive(Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct State {
-    /// The first day handled; the ones before it aren't brought.
+    /// The first day to bring: the last one that was ready in the first run.
     pub start: Option<NaiveDate>,
     /// The last day whose plays were handled: sent, refused by Loom, or
     /// without any.
     pub last: Option<NaiveDate>,
-    /// The days Loom refused, to try again.
+    /// The days whose plays Loom refused, to try again.
     pub refused: BTreeSet<NaiveDate>,
     /// How many plays each of the last days had when it was handled.
     pub plays: BTreeMap<NaiveDate, usize>,
+    /// How many loved songs were sent for each day that has any.
+    pub loved: BTreeMap<NaiveDate, usize>,
 }
 
 impl State {
-    /// The first day not handled yet; `None` if none was.
-    pub fn next(&self) -> Option<NaiveDate> {
-        self.last?.succ_opt()
-    }
-
-    /// Notes (without saving it) that `day` was handled, with this many
-    /// plays.
+    /// Notes (without saving it) that the plays of `day` were handled, and
+    /// how many it had.
     pub fn handled(&mut self, day: NaiveDate, plays: usize) {
-        self.start.get_or_insert(day);
         self.last = Some(day);
         self.plays.insert(day, plays);
         while self.plays.len() > COUNTED_DAYS {
@@ -85,15 +81,13 @@ mod tests {
     }
 
     #[test]
-    fn goes_on_from_the_last_day() {
+    fn counts_the_last_days() {
         let day = |day| NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
         let mut state = State::default();
-        assert_eq!(state.next(), None);
         for handled in 1..=20 {
             state.handled(day(handled), 0);
         }
-        assert_eq!(state.next(), Some(day(21)));
-        assert_eq!(state.start, Some(day(1)));
+        assert_eq!(state.last, Some(day(20)));
         assert_eq!(state.plays.len(), COUNTED_DAYS);
         assert_eq!(state.plays.first_key_value(), Some((&day(7), &0)));
     }

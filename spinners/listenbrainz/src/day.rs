@@ -1,4 +1,5 @@
-//! When days start and end, and writing a day's plays as an entry.
+//! When days start and end, and writing a day's songs as an
+//! entry.
 //!
 //! Nothing here uses the network, the disk or the clock, or is specific to
 //! ListenBrainz.
@@ -19,6 +20,16 @@ pub struct Play {
     pub at: DateTime<Utc>,
     pub artist: String,
     pub title: String,
+}
+
+/// A song loved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Love {
+    pub at: DateTime<Utc>,
+    pub artist: String,
+    pub title: String,
+    /// The song's page, if it has one.
+    pub url: Option<String>,
 }
 
 /// The newest day that can be sent at `now`.
@@ -42,9 +53,19 @@ pub fn start(day: NaiveDate, timezone: Tz) -> DateTime<Utc> {
         .with_timezone(&Utc)
 }
 
-/// The songs of a day as Markdown: the totals, then a line per artist, from
+/// The songs loved on each day that has any, keeping their order.
+pub fn split(loved: Vec<Love>, timezone: Tz) -> BTreeMap<NaiveDate, Vec<Love>> {
+    let mut days: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for love in loved {
+        let day = love.at.with_timezone(&timezone).date_naive();
+        days.entry(day).or_default().push(love);
+    }
+    days
+}
+
+/// The songs played on a day as Markdown: the totals, then a line per artist, from
 /// the most played, with their songs in the same order.
-pub fn text(plays: &[Play]) -> String {
+pub fn plays_text(plays: &[Play]) -> String {
     let mut artists: Names<Names<()>> = Names::default();
     for play in plays {
         artists.add(&play.artist).add(&play.title);
@@ -74,6 +95,22 @@ pub fn text(plays: &[Play]) -> String {
             artist.plays,
             songs.join(", ")
         ));
+    }
+    text
+}
+
+/// The songs loved on a day as Markdown, with a line for each, in the order
+/// given.
+pub fn loved_text(loved: &[Love]) -> String {
+    let mut text = format!("Loved {}\n", count(loved.len(), "song"));
+    for love in loved {
+        let title = match &love.url {
+            Some(url) => markdown::link(&love.title, url),
+            None => markdown::line(&love.title),
+        };
+        let artist = markdown::collapse(love.artist.trim());
+        let artist = markdown::escape(&artist, Some(' '));
+        text.push_str(&format!("\n{title}, by {artist}"));
     }
     text
 }
@@ -179,14 +216,14 @@ mod tests {
             play(at, "Abba", "SOS"),
         ];
         assert_eq!(
-            text(&plays),
+            plays_text(&plays),
             "5 songs, 3 artists\n\n\
              Röyksopp (3): Some Resolve ×2, Tell Him\n\
              Abba (1): SOS\n\
              Sia (1): Solsbury Hill"
         );
         assert_eq!(
-            text(&plays[..1]),
+            plays_text(&plays[..1]),
             "1 song, 1 artist\n\nSia (1): Solsbury Hill"
         );
     }
@@ -196,8 +233,47 @@ mod tests {
         let at = "2026-12-25T12:00:00Z";
         let plays = [play(at, "#", "*Asterisk*"), play(at, "1. FC", "_[x](y)_")];
         assert_eq!(
-            text(&plays),
+            plays_text(&plays),
             "2 songs, 2 artists\n\n\\# (1): \\*Asterisk\\*\n1\\. FC (1): \\_\\[x\\](y)\\_"
         );
+    }
+
+    fn love(at: &str, title: &str, url: Option<&str>) -> Love {
+        Love {
+            at: time(at),
+            artist: "A*B".to_owned(),
+            title: title.to_owned(),
+            url: url.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn splits_days_where_they_start() {
+        let loved = vec![
+            love("2026-12-25T02:59:59Z", "1", None),
+            love("2026-12-25T03:00:00Z", "2", None),
+            love("2026-12-26T02:59:59Z", "3", None),
+        ];
+        let days: Vec<_> = split(loved, Tz::America__Sao_Paulo)
+            .into_iter()
+            .map(|(day, loved)| (day, loved.len()))
+            .collect();
+        assert_eq!(days, [(date("2026-12-24"), 1), (date("2026-12-25"), 2)]);
+    }
+
+    #[test]
+    fn writes_the_loved_songs() {
+        let at = "2026-12-25T12:00:00Z";
+        let loved = [
+            love(at, "[One]", Some("https://a.example/1/")),
+            love(at, "2. Two", None),
+        ];
+        assert_eq!(
+            loved_text(&loved),
+            "Loved 2 songs\n\n\
+             [\\[One\\]](https://a.example/1/), by A\\*B\n\
+             2\\. Two, by A\\*B"
+        );
+        assert!(loved_text(&loved[..1]).starts_with("Loved 1 song\n"));
     }
 }

@@ -6,7 +6,7 @@
 //! first run with a new name asks for what it needs in the terminal
 //! (`setup`).
 //!
-//! For now, it only brings the songs played, and only with `--once`.
+//! For now, it only works with `--once`.
 
 mod config;
 mod day;
@@ -124,23 +124,14 @@ fn main() {
         timezone = timezone.name(),
         "Started"
     );
-    if config.loved {
-        tracing::warn!("Bringing loved songs isn't implemented yet");
-    }
-    if !config.plays {
-        return;
-    }
 
-    // Find the days to bring: the ones that are over since the last one
-    // handled, or only the last one, the first time.
+    // Find the days to bring: from the last one that is over, the first time,
+    // or from where it started then.
     let last = day::last_ready(Utc::now(), timezone);
-    let first = state.next().unwrap_or(last);
-    if first > last {
-        tracing::info!(%last, "No new day yet");
+    let start = *state.start.get_or_insert(last);
+    if let Err(error) = state.save(&cli.name) {
+        fail(&message(&error.into(), &cli.name));
     }
-
-    // Send them to Loom, one by one from the oldest: whenever this stops, the
-    // next run goes on from there.
     let sync = Sync {
         name: &cli.name,
         config: &config,
@@ -148,15 +139,38 @@ fn main() {
         source: &source,
         user: &user,
     };
-    for day in first.iter_days().take_while(|day| *day <= last) {
-        let from = day::start(day, timezone);
-        let until = day::start(day + Days::new(1), timezone);
-        let sent = listenbrainz
-            .plays(&user, from, until)
-            .map_err(sync::Error::from)
-            .and_then(|plays| sync.send(day, &plays, until, &mut state));
-        if let Err(error) = sent {
-            fail(&message(&error, &cli.name));
+
+    // Send the songs played on the days not handled yet, one by one from the
+    // oldest: whenever this stops, the next run goes on from there.
+    if config.plays {
+        let first = state.last.map_or(start, |last| last + Days::new(1));
+        if first > last {
+            tracing::info!(%last, "No new day yet");
+        }
+        for day in first.iter_days().take_while(|day| *day <= last) {
+            let from = day::start(day, timezone);
+            let until = day::start(day + Days::new(1), timezone);
+            let sent = listenbrainz
+                .plays(&user, from, until)
+                .map_err(sync::Error::from)
+                .and_then(|plays| sync.send_plays(day, &plays, until, &mut state));
+            if let Err(error) = sent {
+                fail(&message(&error, &cli.name));
+            }
+        }
+    }
+
+    // Send the days with songs loved since the last time. That's any day,
+    // since they can arrive much later.
+    if config.loved {
+        let from = day::start(start, timezone);
+        let loved = listenbrainz
+            .loved(&user, from, &config.listenbrainz.site)
+            .unwrap_or_else(|error| fail(&message(&error.into(), &cli.name)));
+        for (day, loved) in day::split(loved, timezone).range(..=last) {
+            if let Err(error) = sync.send_loved(*day, loved, &mut state) {
+                fail(&message(&error, &cli.name));
+            }
         }
     }
 }
