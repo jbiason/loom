@@ -148,8 +148,8 @@ they are printed as they are.
     and its parts, a month, a day, an entry's card, a thread's label, an entry's location
     link, the "New entry" thread select).
   - `entries`, `threads`: the routes that edit entries and threads.
-  - `settings`: the settings page, with a module for each section's routes
-    (`spinners`).
+  - `settings`: the settings page: the threads (whose routes are in
+    `threads`) and the spinners (`settings/spinners`).
   - `attachments`: the upload route (see `upload`), serving attached files
     (and the thumbnails of images, and the KML inside a KMZ), and the
     panels' attachment list.
@@ -235,8 +235,8 @@ closed.
 - **A single binary.** The CSS and JavaScript files are compiled into it, so
   there is nothing to install next to it. They are served with
   `Cache-Control: no-cache`, so a new build's files show on a normal reload.
-- **Panels are popovers.** "New entry", the entry editor and the threads list
-  are `popover` elements shown as side panels, so they open and close without
+- **Panels are popovers.** "New entry" and the entry editor are `popover`
+  elements shown as side panels, so they open and close without
   scripts. The image and map viewers are popovers too, in the middle of the
   window.
 - **One message can update several places.** When a change affects more than
@@ -311,8 +311,9 @@ The removals and the thread events' content are marked for out-of-band swaps (se
 that made the change. Some details:
 
 - **The thread selects** are the "New entry" panel's, the entry editor's,
-  the threads panel's "move the entries to", and the thread filter. A renamed option stays the same
-  element, so a select keeps its choice. A new option is sent inside a
+  and the thread filter. The settings page has no stream, so its lists only
+  show changes made in other tabs after a reload. A renamed option stays the
+  same element, so a select keeps its choice. A new option is sent inside a
   `<datalist>`, since inside a `<select>` it would arrive selected.
 - **Removed cards** are found by their id (`entry-42`), or, when a thread
   is deleted, by their thread's label. Days and months left without cards

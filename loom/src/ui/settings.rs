@@ -1,5 +1,5 @@
 //! The settings page. This module maps to `/settings`; each section's
-//! requests are in a module of their own (`spinners`).
+//! requests are in a module of their own (`ui::threads`, `spinners`).
 
 mod spinners;
 
@@ -11,13 +11,20 @@ use topcoat::{
 };
 
 use self::spinners::spinner_row;
-use super::{Title, database};
+use super::{
+    Title, database, load_threads,
+    threads::{self, thread_list},
+};
 use crate::db;
 
-/// The settings, one section each. Only the spinners, for now: the list,
-/// and the form that adds one to it.
+/// The settings, in sections: the threads and the spinners, each with its
+/// list and the form that adds one to it.
+///
+/// It doesn't listen for updates, unlike the timeline: changes made in
+/// another tab show after a reload.
 #[page(with(Title("Loom: Settings")))]
 pub(super) async fn settings(cx: &Cx) -> Result<impl View> {
+    let threads = load_threads(cx).await?;
     let spinners = match db::spinner::list(database(cx)).await {
         Ok(spinners) => spinners,
         Err(error) => {
@@ -29,6 +36,35 @@ pub(super) async fn settings(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <main class="settings">
             <h1>"Settings"</h1>
+            <section>
+                <h2>"Threads"</h2>
+                <p>"What your knots are grouped in. Each knot is on one thread."</p>
+                thread_list(threads: &threads)
+                // The list above is replaced with the updated one when the
+                // thread is saved.
+                <form
+                    method="post"
+                    hx-post=(href!(threads::add_thread))
+                    hx-target="#thread-list"
+                    hx-swap="outerHTML"
+                    hx-on:htmx:after-request="if (event.detail.successful) this.reset()"
+                >
+                    <input
+                        type="color"
+                        name="color"
+                        value=(db::thread::NEW_THREAD_COLOR)
+                        aria-label="Color"
+                    />
+                    <input
+                        name="name"
+                        placeholder="New thread"
+                        aria-label="Name"
+                        autocomplete="off"
+                        required=""
+                    />
+                    <button type="submit">"Add thread"</button>
+                </form>
+            </section>
             <section>
                 <h2>"Spinners"</h2>
                 <p>

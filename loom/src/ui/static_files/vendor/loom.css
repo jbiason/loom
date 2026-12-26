@@ -4,7 +4,7 @@
   /* The top bar's height, set here so the month bands can pin right below
      it (CSS can't measure it). */
   --loom-top-bar-height: 4rem;
-  /* The month bands' background (and the edge tabs'): the page's background
+  /* The month bands' background (and the edge tab's): the page's background
      tinted with the muted color. Computed here, where Pico's variables still
      hold the page's colors (inside a button, they hold the button's). */
   --loom-band-background: color-mix(
@@ -529,135 +529,13 @@ body > header .thread-filter select {
   font-weight: 600;
 }
 
-/* Threads panel: one row per thread (swatch, name, buttons), and the form
-   for a new one below. The rows' edit and delete forms, and the new thread
-   form, are laid out as lines too. */
-#thread-list {
-  margin: 0 0 1rem;
-  padding: 0;
+/* Settings page: a section's list has one row per item (its name, maybe with
+   details below, then its buttons), and the form for a new one below. The
+   rows' edit and delete forms are laid out as lines too. */
+.settings section {
+  margin-bottom: 3rem;
 }
 
-#thread-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0.5rem 0;
-  list-style: none;
-  border-bottom: 1px solid var(--pico-muted-border-color);
-}
-
-#thread-list li .name {
-  flex: 1;
-}
-
-/* The thread's color. The color input in the forms looks the same (see
-   below), so it doesn't change size when a row is edited. */
-.swatch {
-  flex-shrink: 0;
-  width: 1.25rem;
-  height: 1.25rem;
-  border-radius: calc(var(--pico-border-radius) * 0.5);
-}
-
-/* A form on one line: the edit form in a row, the new thread form, and the
-   delete form's choices. */
-#threads form {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0;
-}
-
-/* The new thread form sits in the panel's column, below the list: it keeps
-   its own height instead of filling the panel. */
-#threads > form {
-  flex: none;
-}
-
-#threads form :is(input, select, button) {
-  margin: 0;
-}
-
-#threads form input:not([type="color"]),
-#threads form select {
-  flex: 1;
-  min-width: 0;
-}
-
-/* Inputs and selects as compact as the popover's buttons, so a line's items
-   are all the same height, and an edit form is no taller than the row it
-   replaces. Only the vertical padding changes; Pico's horizontal one leaves
-   room for the select's arrow. */
-#threads form :is(input, select) {
-  height: auto;
-  padding-block: 0.25rem;
-  font-size: 0.875rem;
-}
-
-/* The color input: just the color, the size of a row's swatch (Pico draws
-   it as a box with the color inside). Its inner swatch keeps Pico's rounded
-   corners. */
-#threads input[type="color"] {
-  flex-shrink: 0;
-  width: 1.25rem;
-  height: 1.25rem;
-  padding: 0;
-  border: none;
-  background: none;
-}
-
-/* The delete form: the question on its own line, the choices below. */
-#thread-list li.deleting p {
-  flex-basis: 100%;
-  margin: 0;
-}
-
-#thread-list li.deleting form {
-  flex: none;
-}
-
-/* A callout in a row (e.g. a duplicate name while editing) takes a line of
-   its own, above the form. */
-#thread-list li .callout {
-  flex-basis: 100%;
-  margin: 0;
-}
-
-/* The popover's buttons, smaller than Pico's, like the top bar's. They are
-   picked by where they are (in a row or a form), so the callouts' close
-   button keeps its own look. */
-#thread-list li > button,
-#threads form button {
-  font-size: 0.875rem;
-  padding: 0.25rem 0.75rem;
-  margin: 0;
-  /* Their own width: Pico makes submit buttons `width: 100%`, which in a
-     line would take the whole space and squeeze the name input. */
-  flex: none;
-  width: auto;
-}
-
-/* The secondary actions (Edit, Delete, Cancel) as outlines, like "Log out";
-   Add, Save and the delete choices stay filled. */
-#thread-list li > button[type="button"],
-#threads form button[type="button"] {
-  --pico-background-color: transparent;
-  --pico-border-color: var(--pico-secondary);
-  --pico-color: var(--pico-secondary);
-}
-
-#thread-list li > button[type="button"]:is(:hover, :active, :focus),
-#threads form button[type="button"]:is(:hover, :active, :focus) {
-  --pico-background-color: transparent;
-  --pico-border-color: var(--pico-secondary-hover);
-  --pico-color: var(--pico-secondary-hover);
-}
-
-/* Settings page: a section's list has one row per item (its name with
-   details below, then its buttons), and the form for a new one below. */
 .settings ul {
   margin: 0 0 1rem;
   padding: 0;
@@ -688,39 +566,98 @@ body > header .thread-filter select {
   display: none;
 }
 
-.settings section > form {
+/* A thread's color. The color input in the forms looks the same (see
+   below), so it doesn't change size when a row is edited. */
+.swatch {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: calc(var(--pico-border-radius) * 0.5);
+}
+
+/* A form on one line: the ones for new items, the edit form in a row, and
+   the delete form's choices. */
+.settings form {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 0.5rem;
   margin: 0;
 }
 
-.settings section > form input {
-  flex: 1;
-  min-width: 0;
-  height: auto;
+.settings form :is(input, select, button) {
   margin: 0;
-  padding-block: 0.25rem;
 }
 
-/* Smaller buttons, as in the threads panel. */
-.settings li > button[type="button"],
-.settings section > form button[type="submit"] {
-  flex: none;
-  width: auto;
-  margin: 0;
-  padding: 0.25rem 0.75rem;
+.settings form input:not([type="color"]),
+.settings form select {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Inputs and selects as compact as the buttons, so a line's items are all
+   the same height, and an edit form is no taller than the row it replaces.
+   Only the vertical padding changes; Pico's horizontal one leaves room for
+   the select's arrow. */
+.settings form :is(input, select) {
+  height: auto;
+  padding-block: 0.25rem;
   font-size: 0.875rem;
 }
 
-/* A row's buttons as outlines, like "Log out". */
-.settings li > button[type="button"] {
+/* The color input: just the color, the size of a row's swatch (Pico draws
+   it as a box with the color inside). Its inner swatch keeps Pico's rounded
+   corners. */
+.settings form input[type="color"] {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+/* A thread's delete form: the question on its own line, the choices
+   below. */
+.settings li.deleting p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.settings li.deleting form {
+  flex: none;
+}
+
+/* A callout in a row (e.g. a duplicate name while editing) takes a line of
+   its own, above the form. */
+.settings li .callout {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* The buttons, smaller than Pico's, like the top bar's. They are picked by
+   where they are (in a row or a form), so the callouts' close button keeps
+   its own look. */
+.settings li > button[type="button"],
+.settings form button:is([type="submit"], [type="button"]) {
+  font-size: 0.875rem;
+  padding: 0.25rem 0.75rem;
+  margin: 0;
+  /* Their own width: Pico makes submit buttons `width: 100%`, which in a
+     line would take the whole space and squeeze the name input. */
+  flex: none;
+  width: auto;
+}
+
+/* The secondary actions (Edit, Delete, Cancel, Revoke) as outlines, like
+   "Log out"; Add, Save and the delete choices stay filled. */
+.settings :is(li, form) > button[type="button"] {
   --pico-background-color: transparent;
   --pico-border-color: var(--pico-secondary);
   --pico-color: var(--pico-secondary);
 }
 
-.settings li > button[type="button"]:is(:hover, :active, :focus) {
+.settings :is(li, form) > button[type="button"]:is(:hover, :active, :focus) {
   --pico-background-color: transparent;
   --pico-border-color: var(--pico-secondary-hover);
   --pico-color: var(--pico-secondary-hover);
@@ -738,8 +675,8 @@ body > header .thread-filter select {
   font-size: 0.875rem;
 }
 
-/* Tabs on the window's edges that open the side panels: half-circles, flat
-   against the edge, halfway down. */
+/* The tab on the window's left edge that opens the "New knot" panel: a
+   half-circle, flat against the edge, halfway down. */
 .edge-tab {
   position: fixed;
   top: 50%;
@@ -779,21 +716,14 @@ body > header .thread-filter select {
   border-radius: 0 3.5rem 3.5rem 0;
 }
 
-.edge-tab.right {
-  right: 0;
-  justify-content: flex-end;
-  padding-right: 0.5rem;
-  border-radius: 3.5rem 0 0 3.5rem;
-}
-
 .edge-tab svg {
   width: 2.25rem;
   height: 2.25rem;
 }
 
-/* The side panels (popovers): cards anchored to the left or right edge at
-   full height, instead of the middle of the window, sliding in from their
-   edge when opened. */
+/* The side panels (popovers): cards anchored to the left edge at full
+   height, instead of the middle of the window, sliding in from it when
+   opened. */
 .side-panel {
   width: min(27rem, 90vw);
   height: 100%;
@@ -813,15 +743,10 @@ body > header .thread-filter select {
     overlay 0.25s allow-discrete;
 }
 
-/* Closed, each waits just outside its edge. */
+/* Closed, each waits just outside the edge. */
 .side-panel.left {
   inset: 0 auto 0 0;
   translate: -100% 0;
-}
-
-.side-panel.right {
-  inset: 0 0 0 auto;
-  translate: 100% 0;
 }
 
 .side-panel:popover-open {
@@ -1046,10 +971,6 @@ body > header .thread-filter select {
 @starting-style {
   .side-panel.left:popover-open {
     translate: -100% 0;
-  }
-
-  .side-panel.right:popover-open {
-    translate: 100% 0;
   }
 }
 

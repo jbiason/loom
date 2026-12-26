@@ -44,7 +44,6 @@ use self::{
     events::{Update, Updates},
     session_cookie::CookieTokenStore,
     sessions::Sessions,
-    threads::thread_list,
 };
 use crate::{config::AccountConfig, db, storage::Storage};
 
@@ -378,7 +377,7 @@ async fn thread_filter(
     })
 }
 
-/// The threads, for the panels' selects and list.
+/// The threads, for the panels' selects and the settings' list.
 async fn load_threads(cx: &Cx) -> Result<Vec<db::thread::Model>> {
     match db::thread::list(database(cx)).await {
         Ok(threads) => Ok(threads),
@@ -390,9 +389,9 @@ async fn load_threads(cx: &Cx) -> Result<Vec<db::thread::Model>> {
 }
 
 /// The journal's pages ("Current" and "On this day"): their content, with
-/// the panels and viewers around it (the edge tabs, "New knot", the entry
-/// editor, the image and map viewers, and the threads panel), so cards work
-/// the same on every tab. `shown` is the thread the page shows, if only one,
+/// the panels and viewers around it ("New knot" and its edge tab, the entry
+/// editor, and the image and map viewers), so cards work the same on every
+/// tab. `shown` is the thread the page shows, if only one,
 /// which "New knot" starts with.
 #[component]
 async fn journal(
@@ -477,7 +476,6 @@ async fn journal(
                     <button type="submit">"Add"</button>
                 </form>
             </div>
-            // Opened by the "Threads" button in the top bar.
             // Filled by the server with an entry's edit form when its card is
             // clicked (see `components::entry`).
             <div id="edit-entry" class="side-panel left" popover=""></div>
@@ -512,56 +510,6 @@ async fn journal(
                         "×"
                     </button>
                 </div>
-            </div>
-            // A tab on the window's right edge that opens the threads panel.
-            <button
-                type="button"
-                class="edge-tab right"
-                popovertarget="threads"
-                aria-label="Threads"
-            >
-                // Three threads, each with a knot.
-                <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    aria-hidden="true"
-                >
-                    <path d="M2 14L14 2M5 19L19 5M10 22L22 10"></path>
-                    <circle cx="5" cy="11" r="2" fill="currentColor"></circle>
-                    <circle cx="13" cy="11" r="2" fill="currentColor"></circle>
-                    <circle cx="17" cy="15" r="2" fill="currentColor"></circle>
-                </svg>
-            </button>
-            <div id="threads" class="side-panel right" popover="">
-                <div class="panel-header">
-                    <h3>"Threads"</h3>
-                    <button
-                        type="button"
-                        class="panel-close"
-                        popovertarget="threads"
-                        popovertargetaction="hide"
-                        aria-label="Close"
-                    >
-                        "×"
-                    </button>
-                </div>
-                thread_list(threads: &threads)
-                // A new thread; the list above is replaced with the updated
-                // one when it's saved.
-                <form
-                    method="post"
-                    hx-post=(href!(threads::add_thread))
-                    hx-target="#thread-list"
-                    hx-swap="outerHTML"
-                    hx-on:htmx:after-request="if (event.detail.successful) this.reset()"
-                >
-                    <input type="color" name="color" value=(db::thread::NEW_THREAD_COLOR) aria-label="Color"/>
-                    <input name="name" placeholder="New thread" aria-label="Name" required=""/>
-                    <button type="submit">"Add"</button>
-                </form>
             </div>
             (child)
         </main>

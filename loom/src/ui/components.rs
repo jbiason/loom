@@ -42,10 +42,9 @@ pub async fn entry_thread_select(
     })
 }
 
-/// The thread selects on the page that list every thread (or every other
-/// thread): the "New knot" panel's, the edit panel's, and the threads
-/// panel's "move the knots to".
-const THREAD_SELECTS: &str = "select:is([name='thread'], [name='move_to'])";
+/// The thread selects on the page, which list every thread: the "New knot"
+/// panel's, the edit panel's, and the top bar's thread filter.
+const THREAD_SELECTS: &str = "select[name='thread']";
 
 /// A new thread's option, added at the end of every thread select on the
 /// page (threads are listed in the order they were added). Marked for an

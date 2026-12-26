@@ -1,6 +1,6 @@
-//! Managing threads: the list in the threads popover, and the requests that
-//! change it. This module maps to `/threads`; `thread_id` handles a single
-//! thread.
+//! Managing threads: the list in the settings page (see `settings`), and the
+//! requests that change it. This module maps to `/threads`; `thread_id`
+//! handles a single thread.
 
 mod thread_id;
 
@@ -69,7 +69,7 @@ pub async fn thread_row(cx: &Cx, thread: &db::thread::Model) -> Result<impl View
     })
 }
 
-/// Creates a thread from the popover's form, and answers with the updated
+/// Creates a thread from the settings' form, and answers with the updated
 /// list. Every open page, this one included, adds the thread to its thread
 /// selects from the event (see `events`).
 #[route(POST)]
