@@ -22,8 +22,9 @@ Entries can also come from other programs, through Loom's API (see
   another journal app's export), instead of running all the time. A spool
   holds a lot of thread at once, while a spinner makes it a little at a
   time. The Day One spool exists (see [Spools](#spools)).
-- *Spinners* (planned): small separate programs that keep pulling your
-  content from other places and push it into Loom.
+- *Spinners*: small separate programs that keep pulling your content from
+  other places and push it into Loom. The first one, for Mastodon and
+  Pixelfed, is being written (see [Spinners](#spinners)).
 - *Gallery* (planned): an API for other services to show Loom's content,
   the opposite direction of the spinners' API. A tapestry is made to be
   shown, and the gallery is where others see it.
@@ -53,12 +54,21 @@ The repository is a Cargo workspace:
   errors tell apart what a spinner does about them: try again later (Loom
   didn't answer), stop (the login is wrong), or leave that entry out (Loom
   refused it).
+- `spinners/activitypub`: the spinner for Mastodon and Pixelfed
+  (`spinner-activitypub`).
 - `spools/dayone`: the Day One spool (`spool-dayone`).
 
-The spinners will be added as their own crates too. Dependencies that
-several crates use (`clap`, `serde`, `thiserror`, `tracing`,
-`tracing-subscriber`, and `loom-client` itself) are declared once, in the
-workspace's `Cargo.toml`.
+Dependencies that several crates use (`clap`, `serde`, `tracing`,
+`loom-client` itself...) are declared once, in the workspace's `Cargo.toml`.
+
+`loom-client` also makes the HTTP clients for other servers
+(`http_client`), with `https://`: `rustls`, with `ring` for the
+cryptography and the system's certificates. `ring` has to be chosen before
+the first client is made, or `reqwest` panics, so it's done in that one
+place, for every program. `rustls` marks `ring` as deprecated since it has
+no post-quantum key exchange; `aws-lc-rs`, which does, would be a second
+cryptography library in the tree (SeaORM uses `ring` too), with C code to
+compile.
 
 ## The `loom` binary
 
@@ -202,6 +212,50 @@ of adding them twice. A journal of about 16,000 entries took 19 minutes
 with debug builds. Open tabs get every entry as an event (placing only
 those in the months they have loaded), so it's better to import with them
 closed.
+
+## Spinners
+
+A spinner is its own binary in the workspace, which runs all the time. One
+process runs for each account, with a name given in the command line; the
+name has its own configuration, state, and token in Loom, so one account
+can fail or be revoked without the others.
+
+### Mastodon and Pixelfed (`spinner-activitypub`)
+
+`spinner-activitypub NAME` asks in the terminal for what it needs the first
+time it runs with a new name, and starts right away after that. For now it
+only checks both logins; importing the posts comes next. Its modules:
+
+- `main`: the command line, and checking the logins.
+- `setup`: the conversation in the terminal: the first run, and `--login`,
+  which only gets a new login from the server.
+- `config`: the configuration file: the thread, and the address and token
+  of both Loom and the server.
+- `state`: how far the import got, and the lock.
+- `server`: the server's API.
+
+Some details:
+
+- **It uses the Mastodon client API,** which Pixelfed has too, not
+  ActivityPub itself: that only gives an account's public posts.
+- **Logging in to the server** is OAuth, without a page of the spinner's own
+  to come back to: the server shows a code, and the user pastes it. Mastodon
+  shows the code alone and Pixelfed a JSON with it, so both are taken. Only
+  the `read` permission is asked for, and always named, since Pixelfed's
+  default includes writing.
+- **Only `https://` servers,** except on the same computer (for testing).
+  Redirects aren't followed, but told to the user.
+- **The first run saves nothing until every answer works,** the
+  configuration last: that it exists means the first run is over. Without a
+  terminal (as a service), a missing configuration is an error.
+- **The account is kept by its id,** and `--login` refuses another one, so
+  two accounts never mix under one name.
+- **The state is the last post handled** (`last`), and those up to it still
+  to be sent (`pending`). Starting from a given post puts it in both, so
+  it's included. Both files are written apart and renamed, so a crash can't
+  leave half of one.
+- **Only one process per name,** by a lock on a file next to the state,
+  which the system lets go of when the process ends.
 
 ## Decisions
 
@@ -599,3 +653,10 @@ Loom follows the XDG Base Directory specification:
 - Data, including the SQLite database, the attached files (`attachments/`)
   and their thumbnails (`thumbnails/`): `$XDG_DATA_HOME/loom/`
   (`~/.local/share/loom/`).
+
+Spinners have their own, by name:
+
+- Configuration: `$XDG_CONFIG_HOME/loom/spinners/<name>.toml`, readable only
+  by the user, since it holds both tokens.
+- State: `$XDG_STATE_HOME/loom/spinners/<name>/`
+  (`~/.local/state/loom/spinners/<name>/`), with `state.json` and the lock.

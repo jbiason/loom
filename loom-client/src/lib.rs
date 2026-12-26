@@ -2,12 +2,30 @@
 //!
 //! It's blocking: both do one thing after another, so there's nothing to
 //! gain from async.
+//!
+//! `http_client` also makes clients for other servers, with `reqwest` as
+//! re-exported here.
 
+pub use reqwest;
 use reqwest::{
     StatusCode,
-    blocking::{Client, RequestBuilder, Response},
+    blocking::{Client, ClientBuilder, RequestBuilder, Response},
 };
 use serde::{Deserialize, Serialize};
+
+/// The settings of an HTTP client that can use `https://`. Every client has
+/// to come from here: `reqwest` panics making one until the process has a
+/// cryptography library, which is `ring`, as Loom's database libraries use.
+pub fn http_client() -> ClientBuilder {
+    // Deprecated for lacking post-quantum key exchange, not for being unsafe
+    // today. The alternative, `aws-lc-rs`, would be a second cryptography
+    // library in the tree, with C code to compile.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    // Fails if there's one already, from an earlier call.
+    let _ = provider.install_default();
+    Client::builder().user_agent(concat!("Loom/", env!("CARGO_PKG_VERSION")))
+}
 
 /// How to log in to Loom's API.
 pub enum Login {
@@ -84,7 +102,9 @@ impl Loom {
     /// Nothing is sent yet: `health` checks the address and the login.
     pub fn new(address: &str, login: Login) -> Self {
         Self {
-            client: Client::new(),
+            client: http_client()
+                .build()
+                .expect("the client's settings are valid"),
             api: api_url(address),
             login,
         }

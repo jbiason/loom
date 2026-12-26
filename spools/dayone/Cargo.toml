@@ -8,6 +8,6 @@ license.workspace = true
 clap.workspace = true
 loom-client.workspace = true
 serde.workspace = true
-serde_json = "1.0.157"
+serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
