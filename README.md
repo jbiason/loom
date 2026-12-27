@@ -30,7 +30,8 @@ journal stays on your computer, behind a login.
   it.
 - **Spinners** keep bringing your new posts from Mastodon and Pixelfed, the
   emails you send to yourself, the songs you play and love, from
-  ListenBrainz, and the movies and episodes you watch in Stremio.
+  ListenBrainz, the movies and episodes you watch in Stremio, and the games
+  you play on Steam.
 - **Spools** import an archive from another application once. There is one for
   Day One, and one for the songs you played before, from ListenBrainz.
 - **An API** lets you [write your own spinners](#writing-your-own-spinner), in
@@ -46,10 +47,10 @@ You need Rust 1.99 or newer, and a C compiler, for a few of the libraries.
 cargo build --release
 ```
 
-This makes seven programs in `target/release/`: `loom` itself,
+This makes eight programs in `target/release/`: `loom` itself,
 `spinner-activitypub`, `spinner-email`, `spinner-listenbrainz`,
-`spinner-stremio`, `spool-dayone` and `spool-listenbrainz`. The examples below
-use their names alone, as if they were in your `PATH`.
+`spinner-steam`, `spinner-stremio`, `spool-dayone` and `spool-listenbrainz`.
+The examples below use their names alone, as if they were in your `PATH`.
 
 ## Getting started
 
@@ -285,6 +286,63 @@ be missed.
 The login in the spinner's configuration opens your whole Stremio account, so
 keep that file to yourself. The spinner only reads from it. If Stremio stops
 taking the login, use `spinner-stremio stremio --login` to get another one.
+
+## Bringing the games you play on Steam
+
+Each day you play something on [Steam](https://store.steampowered.com) becomes
+a knot, with the games, how long you played each one, and the achievements you
+unlocked, in English.
+
+You need:
+
+- **The Steam mobile app,** with Steam Guard on. Steam asks for it to create an
+  API key.
+- **An API key of your own,** from [Steam's page for
+  them](https://steamcommunity.com/dev/apikey). It asks for a domain, which can
+  be `localhost`. Steam may refuse to give a key to an account that never
+  bought anything.
+
+Then:
+
+1. In Loom, go to **Settings**, add a spinner named "Steam", and copy the
+   token. It's shown only once.
+2. Run the spinner, with a name for the account:
+
+   ```sh
+   spinner-steam steam
+   ```
+
+   The first time, it asks for the token, your API key, your Steam profile, the
+   timezone that tells when a day ends, and the thread to put the knots in. It
+   also shows the games you played in the last two weeks, and asks which ones
+   to leave out.
+3. Leave it running. It counts what you play from then on, and brings each day
+   3 hours after it's over. It checks every 15 minutes. To change that, set
+   `interval`, in minutes, in its configuration, or use `--interval 30`.
+
+**Leave the spinner running if you can.** Steam only tells how long you played
+each game in total, and when you last closed it, so the spinner finds the rest
+by checking often. What you play while it's off, or offline, still counts, but
+may end up in the wrong day.
+
+**To leave a game out later,** add its number to `ignore` in the configuration,
+such as `ignore = [1145360]`, and start the spinner again. The number is in the
+address of the game's page in the store. Knots already in Loom stay as they
+are.
+
+**A day can change after it's sent,** such as when you close a game at 4 in the
+morning. The spinner then sends that day again, which undoes the changes you
+made to its knot in Loom. It only does that for the last 14 days.
+
+A game without achievements in its knot may not have any on Steam, or may be
+marked as private in your library: Steam then only tells how long you played
+it. To keep it out of Loom, use `ignore`. Games that you added to Steam from
+elsewhere aren't brought.
+
+The API key is in the spinner's configuration, so keep that file to yourself.
+If Steam stops taking it, put a new one there.
+
+Loom isn't affiliated with Valve or Steam.
 
 ## Importing from Day One
 

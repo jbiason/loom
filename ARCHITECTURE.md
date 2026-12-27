@@ -25,8 +25,8 @@ Entries can also come from other programs, through Loom's API (see
   [Spools](#spools)).
 - *Spinners*: small separate programs that keep pulling your content from
   other places and push it into Loom. There's one for Mastodon and Pixelfed,
-  one for email, one for ListenBrainz and one for Stremio (see
-  [Spinners](#spinners)).
+  one for email, one for ListenBrainz, one for Steam and one for Stremio
+  (see [Spinners](#spinners)).
 - *Gallery* (planned): an API for other services to show Loom's content,
   the opposite direction of the spinners' API. A tapestry is made to be
   shown, and the gallery is where others see it.
@@ -67,6 +67,7 @@ The repository is a Cargo workspace:
 - `spinners/email`: the spinner for email (`spinner-email`).
 - `spinners/listenbrainz`: the spinner for ListenBrainz
   (`spinner-listenbrainz`). It's also a library, with what its spool uses.
+- `spinners/steam`: the spinner for Steam (`spinner-steam`).
 - `spinners/stremio`: the spinner for Stremio (`spinner-stremio`).
 - `spools/dayone`: the Day One spool (`spool-dayone`).
 - `spools/listenbrainz`: the ListenBrainz spool (`spool-listenbrainz`).
@@ -638,6 +639,84 @@ Sending:
   the next check finds the same. A title that Cinemeta doesn't know is sent
   without a summary, with the name that Stremio has.
 - **An entry is never updated,** so the changes made in Loom are safe.
+
+### Steam (`spinner-steam`)
+
+`spinner-steam NAME` makes an entry for each day the user played something on
+Steam (`played-2026-12-25`), with the time and the achievements of each game.
+It works as the [first one](#mastodon-and-pixelfed-spinner-activitypub) in what
+isn't said here: the first run, Loom's address, the lock, the files,
+`--interval`, `--once`, and what stops it. Its days are the same as the ones of
+[ListenBrainz's](#listenbrainz-spinner-listenbrainz): sent 3 hours after
+they're over, by a timezone the user chose. The modules:
+
+- `main`: the steps, one after another, with the loop.
+- `setup`: the conversation in the terminal, in the first run.
+- `config`: the configuration file: the thread, the timezone, the games to
+  leave out, Loom's address and token, and Steam's key and profile.
+- `state`: how long each game had been played at the last check, what was
+  played in each of the last days, and which days are left to send.
+- `steam`: Steam's API.
+- `playtime`: finding in which days a game was played.
+- `knot`: an entry's text, id and link.
+- `sync`: sending days to Loom, keeping the state up to date.
+
+`playtime` and `knot` use neither the network nor the disk, so they're tested
+with sample games.
+
+Getting the data:
+
+- **Each user has their own API key,** as Steam's terms don't let one be
+  shared. The key doesn't tell whose it is, so the profile is asked for too.
+- **The key goes in the address of each request,** so errors have the address
+  removed, and redirects aren't followed.
+- **The total time comes from a method without documentation**
+  (`ClientGetLastPlayedTimes`), which Steam's own programs use. It has the
+  games in one answer, with when each was last closed. It may change without
+  notice.
+- **An answer without any games is an error,** tried again later. That method
+  gives one for a wrong key too, and noting it in the first check would make
+  every game look new later.
+- **A `403` only stops the spinner if its page mentions the key.** Any other
+  may be only for now.
+- **Achievements are asked for when a day is sent,** only for its games, and
+  only the ones unlocked in it are used. So they aren't in the state.
+- **Steam refuses to tell the achievements of some games:** the ones without
+  any (`400`), and others with a `403`, probably for being marked as private.
+  Those are sent with only their time. If it fails in another way, the day
+  waits, and goes without them after 24 hours.
+- **Names are asked for when a day is sent too.** The games played recently
+  come first, since they include some that the user doesn't own. A game without
+  a name shows its number.
+
+Finding what was played, and when:
+
+- **Steam only has totals,** which grow every 30 minutes while a game is open,
+  and when it's closed. So the spinner compares them with the ones of the last
+  check.
+- **The first check only notes the totals.** A game that shows up later counts
+  as new if all of its time fits after that check. Otherwise it's an old one
+  that Steam didn't tell about before, and it's only noted.
+- **The time is counted back from when the game was closed,** or from the check
+  if it's still open, and cut where days end.
+- **Time when the game wasn't seen open is skipped.** Steam doesn't count the
+  time a computer is suspended, so a game left open overnight would have all of
+  its time in the morning. Each check notes which game is open (`seen`), and
+  two that see the same one, up to twice the interval apart, mean that it was
+  open in between. What doesn't fit there was before the first of them.
+- **Without having seen it, it's only counted back.** That's what happens with
+  games played offline, or while the spinner is off.
+
+Sending:
+
+- **What was found is saved in the state before being sent,** with the days
+  that have something new (`unsent`).
+- **A day that gains time is sent again,** replacing the whole entry, as with
+  ListenBrainz's late plays. The last 14 days are kept for that. Time for an
+  older one is left out, as an entry with only that would replace what it had.
+- **The games in `ignore` are left out when a day is sent,** not when they're
+  found, so taking one out of the list works for the days still to be sent.
+  They don't count for the entry's time either.
 
 ## Decisions
 
