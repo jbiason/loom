@@ -69,7 +69,8 @@ pub fn filter_add(name: &str, new: &NewFilter) -> Result<(), String> {
         let folder = mailbox::find_folder(&mailbox.folders().map_err(error)?, folder)?;
         filter.folder = Some(folder.clone());
         if filter.since != Some(Since::Now) {
-            let emails = mailbox.headers(&folder, None).map_err(error)?;
+            let (_, uids) = mailbox.open_folder(&folder, 0).map_err(error)?;
+            let emails = mailbox.headers(&uids).map_err(error)?;
             let brought = emails.iter().filter(|email| {
                 matches!(filter::route(&config, &folder, email), Route::Thread(to, _) if *to == filter)
             });
@@ -168,7 +169,10 @@ pub fn filter_test(name: &str) -> Result<(), String> {
         .filter(|folder| *folder != INBOX);
     let mut emails = Vec::new();
     for folder in std::iter::once(INBOX).chain(folders) {
-        match mailbox.headers(folder, Some(TESTED)) {
+        let latest = mailbox
+            .open_folder(folder, 0)
+            .and_then(|(_, uids)| mailbox.headers(&uids[uids.len().saturating_sub(TESTED)..]));
+        match latest {
             Ok(found) => emails.extend(found.into_iter().map(|email| (folder, email))),
             Err(error @ mailbox::Error::Refused(_)) => {
                 println!("Can't read the folder {folder:?}: {error}.");

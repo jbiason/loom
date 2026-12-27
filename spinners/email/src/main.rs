@@ -16,6 +16,7 @@ mod folder_name;
 mod mailbox;
 mod setup;
 mod state;
+mod sync;
 mod tls;
 
 use std::{
@@ -30,7 +31,8 @@ use tracing_subscriber::EnvFilter;
 use crate::{
     cli::{Cli, Command, FilterCommand, SenderCommand},
     mailbox::Mailbox,
-    state::Lock,
+    state::{Lock, State},
+    sync::{Counts, Sync},
 };
 
 fn main() {
@@ -45,7 +47,7 @@ fn main() {
 
     let name = &cli.name;
     let done = match &cli.command {
-        None => start_listening(name, cli.api.as_deref()),
+        None => start_listening(name, cli.api.as_deref(), cli.once),
         Some(Command::Filter(action)) => match action {
             FilterCommand::List => commands::filter_list(name),
             FilterCommand::Add(filter) => commands::filter_add(name, filter),
@@ -65,7 +67,7 @@ fn main() {
 }
 
 /// Brings the emails, after asking for the configuration if `name` has none.
-fn start_listening(name: &str, api: Option<&str>) -> Result<(), String> {
+fn start_listening(name: &str, api: Option<&str>, once: bool) -> Result<(), String> {
     // Held until the end: two processes would send the same emails, and
     // overwrite each other's state.
     let _lock = match state::lock(name) {
@@ -85,6 +87,9 @@ fn start_listening(name: &str, api: Option<&str>) -> Result<(), String> {
         }
     };
 
+    let mut state = State::load(name)
+        .map_err(|error| format!("failed to load {}: {error}", state::path(name).display()))?;
+
     // The command line and the environment win over the configuration. Said
     // in the log, since the configuration shows another address.
     let api = api.unwrap_or(&config.loom.url);
@@ -99,13 +104,38 @@ fn start_listening(name: &str, api: Option<&str>) -> Result<(), String> {
     // Check both logins.
     let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
     let health = loom.health().map_err(|error| error.to_string())?;
-    let mailbox = Mailbox::open(&config.imap).map_err(|error| error.to_string())?;
+    let mut mailbox = Mailbox::open(&config.imap).map_err(|error| error.to_string())?;
+    let source = health.source.unwrap_or_default();
     tracing::info!(
-        source = health.source.unwrap_or_default(),
         server = config.imap.server,
         username = config.imap.username,
-        "Logged in to Loom and to the mailbox; bringing emails isn't done yet"
+        source,
+        "Started"
     );
+
+    // Send the emails with keywords, which are in the inbox, and then the ones
+    // in the filters' folders.
+    let sync = Sync {
+        name,
+        config: &config,
+        loom: &loom,
+        source: &source,
+    };
+    let mut counts = Counts::default();
+    let sent = sync
+        .send_keywords(&mut mailbox, &mut state, &mut counts)
+        .and_then(|()| sync.send_folders(&mut mailbox, &mut state, &mut counts));
+    tracing::info!(
+        sent = counts.sent,
+        ignored = counts.ignored,
+        refused = counts.refused,
+        "Checked the mailbox"
+    );
+    sent.map_err(|error| error.to_string())?;
     mailbox.close();
+
+    if !once {
+        tracing::warn!("Checking every few minutes isn't done yet; stopping, as with --once");
+    }
     Ok(())
 }

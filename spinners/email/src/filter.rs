@@ -20,7 +20,7 @@ pub enum Route<'a> {
 }
 
 /// What of a filter an email matched.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum By {
     Folder,
     Address,
@@ -84,7 +84,7 @@ pub fn route<'a>(config: &'a Config, folder: &str, email: &Email) -> Route<'a> {
         let in_subject = subject_keywords(&email.subject);
         let keywords = in_address
             .map(|keyword| (keyword, By::Address))
-            .chain(in_subject.map(|keyword| (keyword, By::Subject)));
+            .chain(in_subject.map(|(_, keyword)| (keyword, By::Subject)));
         for (keyword, by) in keywords {
             let keyword = keyword.to_ascii_lowercase();
             let filter = config
@@ -121,9 +121,28 @@ fn address_keyword(address: &str) -> Option<&str> {
     Some(keyword).filter(|keyword| !keyword.is_empty())
 }
 
-/// The words after an `@` in a subject. Not the ones that are part of
-/// something else, such as an email address.
-fn subject_keywords(subject: &str) -> impl Iterator<Item = &str> {
+/// The subject without the `@` keywords that are `keyword`.
+pub fn without_keyword(subject: &str, keyword: &str) -> String {
+    let mut left = String::with_capacity(subject.len());
+    let mut from = 0;
+    for (at, found) in subject_keywords(subject) {
+        if found.eq_ignore_ascii_case(keyword) {
+            left.push_str(&subject[from..at]);
+            from = at + 1 + found.len();
+            // What separated it from the text: "@mtae: Lisbon".
+            if subject[from..].starts_with([':', ',', '.']) {
+                from += 1;
+            }
+        }
+    }
+    left.push_str(&subject[from..]);
+    let left = left.replace("()", "");
+    left.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The words after an `@` in a subject, with where the `@` is. Not the ones
+/// that are part of something else, such as an email address.
+fn subject_keywords(subject: &str) -> impl Iterator<Item = (usize, &str)> {
     subject.match_indices('@').filter_map(|(at, _)| {
         let after = &subject[at + 1..];
         let end = after
@@ -136,7 +155,7 @@ fn subject_keywords(subject: &str) -> impl Iterator<Item = &str> {
             && !subject[..at].ends_with(|c: char| !c.is_whitespace() && c != '(')
             && !rest.starts_with('@')
             && !next.is_some_and(char::is_alphanumeric);
-        is_word.then_some(keyword)
+        is_word.then_some((at, keyword))
     })
 }
 
@@ -182,6 +201,7 @@ mod tests {
             to: vec![to.to_owned()],
             subject: subject.to_owned(),
             date: Some("2026-06-01T23:30:00-03:00".parse().unwrap()),
+            ..Email::default()
         }
     }
 
@@ -222,6 +242,22 @@ mod tests {
                 expected,
                 "{to} {subject}"
             );
+        }
+    }
+
+    #[test]
+    fn takes_keywords_out() {
+        for (subject, left) in [
+            ("@mtae Arrived in Lisbon", "Arrived in Lisbon"),
+            ("@MTAE: Arrived", "Arrived"),
+            ("Arrived  @mtae in Lisbon", "Arrived in Lisbon"),
+            ("Arrived (@mtae)", "Arrived"),
+            ("Arrived @mtae.", "Arrived"),
+            ("@work @mtae x@mtae @mtaeé", "@work x@mtae @mtaeé"),
+            ("@mtae", ""),
+            ("Olá, São Paulo", "Olá, São Paulo"),
+        ] {
+            assert_eq!(without_keyword(subject, "mtae"), left, "{subject}");
         }
     }
 

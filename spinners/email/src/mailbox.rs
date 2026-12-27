@@ -6,10 +6,7 @@
 
 use std::{io, time::Duration};
 
-use async_imap::{
-    Client, Session,
-    types::{Mailbox as Status, NameAttribute},
-};
+use async_imap::{Client, Session, types::NameAttribute};
 use chrono::NaiveDate;
 use futures_util::TryStreamExt;
 use tokio::{
@@ -33,6 +30,9 @@ pub const INBOX: &str = "INBOX";
 
 /// How long the server may take to answer.
 const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long it may take to send a whole email, which may have large files.
+const WHOLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// How many emails' headers to ask for in one request.
 const HEADERS_AT_ONCE: usize = 200;
@@ -76,12 +76,14 @@ impl From<async_imap::error::Error> for Error {
 }
 
 /// The server's own words in an error of `async_imap`'s, which has them as
-/// `code: None, info: Some("...")`.
+/// `code: None, info: Some("...")` or, from other commands, as
+/// `outcome: Outcome { code: None, information: Some("...") }`.
 fn message(answer: &str) -> &str {
-    answer
-        .split_once("info: Some(\"")
-        .and_then(|(_, info)| info.strip_suffix("\")"))
-        .unwrap_or(answer)
+    ["info: Some(\"", "information: Some(\""]
+        .iter()
+        .find_map(|start| answer.split_once(start))
+        .and_then(|(_, info)| info.rsplit_once("\")"))
+        .map_or(answer, |(info, _)| info)
 }
 
 /// An encrypted connection, not logged in yet.
@@ -194,15 +196,7 @@ impl Mailbox {
     pub fn position(&mut self, folder: &str, start: Start) -> Result<Position, Error> {
         let Self { runtime, session } = self;
         wait(runtime, async {
-            let status = session.examine(folder_name::encode(folder)).await?;
-            let Status {
-                uid_validity: Some(validity),
-                uid_next,
-                ..
-            } = status
-            else {
-                return Err(Error::BadAnswer(format!("{folder:?} has no UIDVALIDITY")));
-            };
+            let (validity, uid_next) = examine(session, folder).await?;
             let end = match uid_next {
                 Some(next) => next.saturating_sub(1),
                 None => {
@@ -220,38 +214,60 @@ impl Mailbox {
                     found.into_iter().min().map_or(end, |first| first - 1)
                 }
             };
-            Ok(Position { validity, last })
+            Ok(Position::new(validity, last))
         })
     }
 
-    /// The headers of the emails in `folder`, from the oldest: all of them, or
-    /// only the `latest`.
-    pub fn headers(&mut self, folder: &str, latest: Option<usize>) -> Result<Vec<Email>, Error> {
+    /// Opens `folder`, and returns its `UIDVALIDITY` (see `Position`) and the
+    /// numbers of its emails after `last`, from the oldest. The functions
+    /// below are about the folder opened last.
+    pub fn open_folder(&mut self, folder: &str, last: u32) -> Result<(u32, Vec<u32>), Error> {
         let Self { runtime, session } = self;
-        let mut uids: Vec<_> = wait(runtime, async {
-            session.examine(folder_name::encode(folder)).await?;
-            Ok(session.uid_search("ALL").await?.into_iter().collect())
-        })?;
-        uids.sort_unstable();
-        let skipped = latest.map_or(0, |latest| uids.len().saturating_sub(latest));
+        wait(runtime, async {
+            let validity = examine(session, folder).await?.0;
+            let found = session.uid_search(format!("UID {}:*", last.saturating_add(1)));
+            // The range is never empty: without new ones, it's the last email.
+            let mut uids: Vec<_> = found.await?.into_iter().filter(|uid| *uid > last).collect();
+            uids.sort_unstable();
+            Ok((validity, uids))
+        })
+    }
 
+    /// The headers of the emails with these numbers, from the oldest. One
+    /// that isn't there anymore is left out.
+    pub fn headers(&mut self, uids: &[u32]) -> Result<Vec<Email>, Error> {
+        let Self { runtime, session } = self;
         let mut emails = Vec::new();
         // In parts, each with its own time to answer.
-        for uids in uids[skipped..].chunks(HEADERS_AT_ONCE) {
+        for uids in uids.chunks(HEADERS_AT_ONCE) {
             let set: Vec<_> = uids.iter().map(u32::to_string).collect();
             let fetched: Vec<_> = wait(runtime, async {
-                let fetched = session.uid_fetch(set.join(","), "BODY.PEEK[HEADER]");
+                let fetched = session.uid_fetch(set.join(","), "(INTERNALDATE BODY.PEEK[HEADER])");
                 Ok(fetched.await?.try_collect().await?)
             })?;
-            // An email deleted in the meantime has none.
-            emails.extend(
-                fetched
-                    .iter()
-                    .filter_map(|email| email.header())
-                    .map(Email::read),
-            );
+            emails.extend(fetched.iter().filter_map(|fetched| {
+                let mut email = Email::read(fetched.uid?, fetched.header()?);
+                // When it arrived is close enough.
+                email.date = email.date.or_else(|| fetched.internal_date());
+                Some(email)
+            }));
         }
+        emails.sort_by_key(|email| email.uid);
         Ok(emails)
+    }
+
+    /// All of an email, as it was sent, or `None` if it isn't there anymore.
+    pub fn whole(&mut self, uid: u32) -> Result<Option<Vec<u8>>, Error> {
+        let Self { runtime, session } = self;
+        let fetched: Vec<_> = wait_up_to(WHOLE_TIMEOUT, runtime, async {
+            let fetched = session.uid_fetch(uid.to_string(), "BODY.PEEK[]");
+            Ok(fetched.await?.try_collect().await?)
+        })?;
+        Ok(fetched
+            .iter()
+            .find(|fetched| fetched.uid == Some(uid))
+            .and_then(|fetched| fetched.body())
+            .map(<[u8]>::to_vec))
     }
 
     /// Says goodbye to the server. That it fails doesn't matter.
@@ -262,10 +278,31 @@ impl Mailbox {
     }
 }
 
+/// Opens a folder, only for reading, and returns its `UIDVALIDITY`, and the
+/// number its next email will have, if the server says it.
+async fn examine(
+    session: &mut Session<TlsStream<TcpStream>>,
+    folder: &str,
+) -> Result<(u32, Option<u32>), Error> {
+    let status = session.examine(folder_name::encode(folder)).await?;
+    let validity = status
+        .uid_validity
+        .ok_or_else(|| Error::BadAnswer(format!("{folder:?} has no UIDVALIDITY")))?;
+    Ok((validity, status.uid_next))
+}
+
 /// Runs something until it's done, or for as long as the server may take.
 fn wait<T>(runtime: &Runtime, work: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
+    wait_up_to(TIMEOUT, runtime, work)
+}
+
+fn wait_up_to<T>(
+    limit: Duration,
+    runtime: &Runtime,
+    work: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
     runtime.block_on(async {
-        match timeout(TIMEOUT, work).await {
+        match timeout(limit, work).await {
             Ok(result) => result,
             Err(_) => Err(Error::Unreachable(io::Error::new(
                 io::ErrorKind::TimedOut,
@@ -348,6 +385,10 @@ mod tests {
         assert_eq!(
             message(r#"code: None, info: Some("No such user")"#),
             "No such user"
+        );
+        assert_eq!(
+            message(r#"outcome: Outcome { code: None, information: Some("No such folder") }"#),
+            "No such folder"
         );
         assert_eq!(message("code: None, info: None"), "code: None, info: None");
     }

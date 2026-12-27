@@ -1,9 +1,10 @@
 //! Turning HTML from elsewhere into Markdown for Loom.
 //!
-//! It keeps paragraphs, line breaks, links, and the lines of lists and
-//! quotes; any other tag only leaves its text. The text is escaped, so it
-//! shows in Loom as it did where it came from, whatever it has that Markdown
-//! would take as formatting.
+//! It keeps paragraphs, line breaks, links, and the lines of lists, quotes and
+//! tables; any other tag only leaves its text, unless it's asked for more (see
+//! `Text`).
+
+use html5gum::{DefaultEmitter, StartTag, Token, Tokenizer};
 
 use crate::markdown::{collapse, escape, escape_start, link};
 
@@ -18,35 +19,44 @@ pub enum LinkAs {
     Text,
 }
 
-/// The HTML as Markdown. `link_as` tells how to write each link, given its
-/// address and its text; it isn't asked about the ones that don't go to a
-/// web page, which are always only their text.
-pub fn to_markdown(html: &str, link_as: impl Fn(&str, &str) -> LinkAs) -> String {
+/// How to write the text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Text {
+    /// As it showed where it came from: what Markdown would take as formatting
+    /// is escaped. Bold and italic are lost.
+    Literal,
+    /// As something typed for Loom, such as an email: it may have Markdown, so
+    /// it isn't escaped, and bold and italic are written as Markdown too. A
+    /// `<div>` is a line, not a paragraph, as in email programs.
+    Markdown,
+}
+
+/// The HTML as Markdown. `text` tells how to write its text, and `link_as` how
+/// to write each link, given its address and its text; it isn't asked about the
+/// ones that don't go to a web page, which are always only their text.
+pub fn to_markdown(html: &str, text: Text, link_as: impl Fn(&str, &str) -> LinkAs) -> String {
     let mut writer = Writer {
+        text_as: text,
         link_as: &link_as,
         lines: Vec::new(),
         line: String::new(),
         text: String::new(),
+        marks: Vec::new(),
         link: None,
+        hidden: false,
         blank: false,
         item: false,
     };
-    let mut rest = html;
-    while !rest.is_empty() {
-        if let Some(comment) = rest.strip_prefix("<!--") {
-            rest = comment.split_once("-->").map_or("", |(_, after)| after);
-        } else if let Some((tag, after)) = split_tag(rest) {
-            writer.tag(tag);
-            rest = after;
-        } else {
-            // Up to the next tag; a `<` that isn't one's start is text.
-            let end = rest
-                .char_indices()
-                .skip(1)
-                .find(|(_, c)| *c == '<')
-                .map_or(rest.len(), |(at, _)| at);
-            writer.text(&decode(&rest[..end]));
-            rest = &rest[end..];
+    // So that what's inside a `<style>` or `<script>` isn't read as tags. The
+    // tags this is about are the ones `Writer::tag` hides.
+    let mut emitter = DefaultEmitter::default();
+    emitter.naively_switch_states(true);
+    for Ok(token) in Tokenizer::new_with_emitter(html, emitter) {
+        match token {
+            Token::String(text) => writer.text(&String::from_utf8_lossy(&text)),
+            Token::StartTag(tag) => writer.tag(&tag.name, Some(&tag)),
+            Token::EndTag(tag) => writer.tag(&tag.name, None),
+            _ => {}
         }
     }
     writer.finish()
@@ -54,6 +64,7 @@ pub fn to_markdown(html: &str, link_as: impl Fn(&str, &str) -> LinkAs) -> String
 
 /// The Markdown written so far.
 struct Writer<'a> {
+    text_as: Text,
     link_as: &'a dyn Fn(&str, &str) -> LinkAs,
     /// The finished lines.
     lines: Vec<String>,
@@ -61,8 +72,13 @@ struct Writer<'a> {
     line: String,
     /// Text not in `line` yet: escaping needs all of it together.
     text: String,
+    /// The marks of the bold and italic open, and whether each is in `line`:
+    /// it's written with the first text that comes after it.
+    marks: Vec<(&'static str, bool)>,
     /// The link open, if any.
     link: Option<Link>,
+    /// Whether it's inside a tag whose text isn't shown.
+    hidden: bool,
     /// Whether the next line starts a paragraph.
     blank: bool,
     /// Whether the current line is a list's item.
@@ -76,42 +92,40 @@ struct Link {
 
 impl Writer<'_> {
     fn text(&mut self, text: &str) {
+        if self.hidden {
+            return;
+        }
         match &mut self.link {
             Some(link) => link.text.push_str(text),
             None => self.text.push_str(text),
         }
     }
 
-    /// Handles a tag, given without its `<` and `>`.
-    fn tag(&mut self, tag: &str) {
-        let (closing, tag) = match tag.strip_prefix('/') {
-            Some(tag) => (true, tag),
-            None => (false, tag),
-        };
-        let name = tag
-            .split(|c: char| c.is_ascii_whitespace() || c == '/')
-            .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        match name.as_str() {
-            "a" => {
+    /// Handles a tag; `start` is `None` for a closing one.
+    fn tag(&mut self, name: &[u8], start: Option<&StartTag<()>>) {
+        let opening = start.is_some();
+        let is_markdown = self.text_as == Text::Markdown;
+        match name {
+            b"style" | b"script" | b"title" | b"noscript" | b"iframe" => self.hidden = opening,
+            b"a" => {
                 self.end_link();
-                if !closing {
-                    self.link = Some(Link {
-                        href: attribute(tag, "href").unwrap_or_default(),
-                        text: String::new(),
-                    });
-                }
+                self.link = start.map(|tag| Link {
+                    href: attribute(tag, b"href"),
+                    text: String::new(),
+                });
             }
-            "br" => self.end_line(),
-            "li" => {
-                if !self.line.is_empty() || !self.text.trim().is_empty() {
-                    self.end_line();
-                }
-                self.item = !closing;
+            b"b" | b"strong" if is_markdown => self.mark("**", opening),
+            b"i" | b"em" if is_markdown => self.mark("*", opening),
+            b"br" => self.end_line(),
+            b"li" => {
+                self.break_line();
+                self.item = opening;
             }
-            "p" | "div" | "blockquote" | "pre" | "ul" | "ol" | "h1" | "h2" | "h3" | "h4" | "h5"
-            | "h6" => {
+            b"tr" => self.break_line(),
+            b"td" | b"th" => self.text(" "),
+            b"div" if is_markdown => self.break_line(),
+            b"p" | b"div" | b"blockquote" | b"pre" | b"ul" | b"ol" | b"h1" | b"h2" | b"h3"
+            | b"h4" | b"h5" | b"h6" => {
                 self.end_line();
                 self.blank = true;
             }
@@ -119,10 +133,41 @@ impl Writer<'_> {
         }
     }
 
+    /// Starts or ends bold or italic.
+    fn mark(&mut self, mark: &'static str, opening: bool) {
+        self.flush();
+        if opening {
+            self.marks.push((mark, false));
+        } else if let Some(at) = self.marks.iter().rposition(|(open, _)| *open == mark)
+            && let (_, true) = self.marks.remove(at)
+        {
+            self.end_mark(mark);
+        }
+    }
+
+    /// Writes a closing mark. The spaces go after it: `**a **` isn't bold.
+    fn end_mark(&mut self, mark: &str) {
+        let end = self.line.trim_end_matches(' ').len();
+        self.line.insert_str(end, mark);
+    }
+
+    /// Ends the current line, if it has anything.
+    fn break_line(&mut self) {
+        if !self.line.is_empty() || !self.text.trim().is_empty() || self.link.is_some() {
+            self.end_line();
+        }
+    }
+
     /// Ends the current line. An empty one separates paragraphs.
     fn end_line(&mut self) {
         self.end_link();
         self.flush();
+        // Bold and italic go on in the next line, but the marks can't.
+        for at in (0..self.marks.len()).rev() {
+            if std::mem::take(&mut self.marks[at].1) {
+                self.end_mark(self.marks[at].0);
+            }
+        }
         let line = std::mem::take(&mut self.line);
         let line = line.trim_matches(' ');
         if line.is_empty() {
@@ -135,14 +180,39 @@ impl Writer<'_> {
         self.blank = false;
         let marker = if self.item { "- " } else { "" };
         self.item = false;
-        self.lines.push(format!("{marker}{}", escape_start(line)));
+        let line = match self.text_as {
+            Text::Literal => escape_start(line),
+            Text::Markdown => line.to_owned(),
+        };
+        self.lines.push(format!("{marker}{line}"));
     }
 
-    /// Moves the text waiting into the line, escaped.
+    /// Moves the text waiting into the line, as Markdown.
     fn flush(&mut self) {
         let text = std::mem::take(&mut self.text);
-        let before = self.line.chars().next_back();
-        self.line.push_str(&escape(&collapse(&text), before));
+        let text = match self.text_as {
+            Text::Literal => escape(&collapse(&text), self.line.chars().next_back()),
+            // Email programs keep spaces with non-breaking ones.
+            Text::Markdown => collapse(&text.replace('\u{a0}', " ")),
+        };
+        self.push(&text);
+    }
+
+    /// Adds Markdown to the line, after the marks that weren't written yet.
+    fn push(&mut self, markdown: &str) {
+        let shown = markdown.trim_start_matches(' ');
+        if shown.len() < markdown.len() && !self.line.ends_with(' ') {
+            self.line.push(' ');
+        }
+        if shown.is_empty() {
+            return;
+        }
+        for (mark, written) in &mut self.marks {
+            if !std::mem::replace(written, true) {
+                self.line.push_str(mark);
+            }
+        }
+        self.line.push_str(shown);
     }
 
     /// Writes the link open, if there's one.
@@ -160,7 +230,7 @@ impl Writer<'_> {
         };
         let written = match link_as {
             LinkAs::Text => {
-                self.text.push_str(&text);
+                self.text(&text);
                 return;
             }
             LinkAs::Named(name) => link(&name, &href),
@@ -184,7 +254,7 @@ impl Writer<'_> {
             self.line.pop();
             self.line.push_str("\\!");
         }
-        self.line.push_str(&written);
+        self.push(&written);
     }
 
     fn finish(mut self) -> String {
@@ -193,75 +263,12 @@ impl Writer<'_> {
     }
 }
 
-/// Splits the tag `html` starts with, if it does, from what's after it. A
-/// `>` inside an attribute's quotes doesn't end it.
-fn split_tag(html: &str) -> Option<(&str, &str)> {
-    let tag = html.strip_prefix('<')?;
-    if !tag.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!') {
-        return None;
-    }
-    let mut quote = None;
-    for (at, c) in tag.char_indices() {
-        match (quote, c) {
-            (None, '>') => return Some((&tag[..at], &tag[at + 1..])),
-            (None, '"' | '\'') => quote = Some(c),
-            (Some(open), _) if open == c => quote = None,
-            _ => {}
-        }
-    }
-    None
-}
-
-/// The value of a tag's attribute, if it has it in quotes, as is usual.
-fn attribute(tag: &str, name: &str) -> Option<String> {
-    let mut rest = tag;
-    while let Some((before, after)) = rest.split_once('=') {
-        let after = after.trim_start();
-        let quote = after.chars().next().filter(|c| *c == '"' || *c == '\'')?;
-        let (value, next) = after[1..].split_once(quote)?;
-        let found = before.split_ascii_whitespace().next_back()?;
-        if found.eq_ignore_ascii_case(name) {
-            return Some(decode(value));
-        }
-        rest = next;
-    }
-    None
-}
-
-/// Text with its character references (`&amp;`, `&#39;`) as characters.
-/// Unknown ones stay as they are.
-fn decode(text: &str) -> String {
-    let mut decoded = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find('&') {
-        decoded.push_str(&rest[..at]);
-        rest = &rest[at..];
-        let reference = rest.find(';').and_then(|end| {
-            let name = &rest[1..end];
-            let c = match name {
-                "amp" => '&',
-                "lt" => '<',
-                "gt" => '>',
-                "quot" => '"',
-                "apos" => '\'',
-                "nbsp" => '\u{a0}',
-                _ => {
-                    let number = name.strip_prefix('#')?;
-                    let code = match number.strip_prefix(['x', 'X']) {
-                        Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-                        None => number.parse().ok()?,
-                    };
-                    char::from_u32(code)?
-                }
-            };
-            Some((c, end + 1))
-        });
-        let (c, length) = reference.unwrap_or(('&', 1));
-        decoded.push(c);
-        rest = &rest[length..];
-    }
-    decoded.push_str(rest);
-    decoded
+/// The value of a tag's attribute; empty if it has none.
+fn attribute(tag: &StartTag<()>, name: &[u8]) -> String {
+    let value = tag.attributes.get(name);
+    value.map_or_else(String::new, |value| {
+        String::from_utf8_lossy(value).into_owned()
+    })
 }
 
 #[cfg(test)]
@@ -269,7 +276,11 @@ mod tests {
     use super::*;
 
     fn convert(html: &str) -> String {
-        to_markdown(html, |_, _| LinkAs::Link)
+        to_markdown(html, Text::Literal, |_, _| LinkAs::Link)
+    }
+
+    fn convert_typed(html: &str) -> String {
+        to_markdown(html, Text::Markdown, |_, _| LinkAs::Link)
     }
 
     #[test]
@@ -312,7 +323,7 @@ mod tests {
     #[test]
     fn asks_how_to_write_links() {
         let html = r#"<a href="https://a.example">a <b>b</b></a>, <a href="mailto:me">me</a>"#;
-        let convert = |link_as: fn(&str, &str) -> LinkAs| to_markdown(html, link_as);
+        let convert = |link_as: fn(&str, &str) -> LinkAs| to_markdown(html, Text::Literal, link_as);
         assert_eq!(convert(|_, _| LinkAs::Text), "a b, me");
         assert_eq!(
             convert(|href, text| LinkAs::Named(format!("{text} at {href}"))),
@@ -349,10 +360,71 @@ mod tests {
     }
 
     #[test]
+    fn keeps_typed_markdown() {
+        assert_eq!(
+            convert_typed("<p># Title</p><p>- a_b<br>- *c* [d](https://d.example)</p>"),
+            "# Title\n\n- a_b\n- *c* [d](https://d.example)"
+        );
+    }
+
+    #[test]
+    fn writes_bold_and_italic() {
+        for (html, markdown) in [
+            ("a <b>b </b>c <i>d</i>", "a **b** c *d*"),
+            ("a<b> b</b><strong> c</strong>", "a **b** **c**"),
+            ("<b>a <i>b</i></b> c", "**a *b*** c"),
+            ("<b>a<br>b</b>", "**a**\n**b**"),
+            ("<b> </b>a</b> <i></i>b", "a b"),
+            (
+                r#"<b>a <a href="https://x.example">x</a></b>"#,
+                "**a [x](https://x.example)**",
+            ),
+        ] {
+            assert_eq!(convert_typed(html), markdown, "{html}");
+        }
+    }
+
+    #[test]
+    fn keeps_lines_of_emails() {
+        // As Gmail and Proton Mail write them.
+        assert_eq!(
+            convert_typed(
+                "<div>One</div><div>two&nbsp; <br></div><div><br></div><div><div>three</div></div>"
+            ),
+            "One\ntwo\n\nthree"
+        );
+        // As Outlook does.
+        assert_eq!(
+            convert_typed(
+                "<html><head><title>T</title><STYLE>p > a {}</STYLE></head><body>\n<p>One</p>\n<p>&nbsp;</p>\n<p>two</p></body></html>"
+            ),
+            "One\n\ntwo"
+        );
+    }
+
+    #[test]
+    fn writes_a_line_for_each_row() {
+        assert_eq!(
+            convert(
+                "<table><tr><td>Flight</td> <td>TP 88</td></tr>\n<tr><td>Seat</td><td>12A</td></tr></table>Bye"
+            ),
+            "Flight TP 88\nSeat 12A\nBye"
+        );
+    }
+
+    #[test]
+    fn reads_named_characters() {
+        assert_eq!(
+            convert("Informa&ccedil;&atilde;o &ndash; &Agrave;s 9h &yuml;&deg;&euro;"),
+            "Informação – Às 9h ÿ°€"
+        );
+    }
+
+    #[test]
     fn takes_broken_html() {
         for (html, markdown) in [
             ("a < b > c", "a < b > c"),
-            ("a <b", r"a \<b"),
+            ("a <b", "a"),
             ("&#39;&#x27;&bogus;&", r"''\&bogus;&"),
             (r#"<a href="https://x.example">x"#, "[x](https://x.example)"),
             (
@@ -363,6 +435,30 @@ mod tests {
             ("<é", "<é"),
         ] {
             assert_eq!(convert(html), markdown, "{html}");
+        }
+    }
+
+    #[test]
+    fn reads_loose_html() {
+        assert_eq!(
+            convert("a < b &amp; &ccedil <a href=https://x.example>x</a><!-- <p> -->!"),
+            "a < b & ç [x](https://x.example)!"
+        );
+    }
+
+    #[test]
+    fn closes_marks_at_the_end_of_a_line() {
+        assert_eq!(
+            convert_typed("<b><p>a</p><p>b</p></b> <i><b>c</i></b> d"),
+            "**a**\n\n**b**\n\n***c*** d"
+        );
+    }
+
+    #[test]
+    fn leaves_out_what_is_not_shown() {
+        for tag in ["style", "script", "title", "noscript", "iframe"] {
+            let html = format!("a<{tag}>if (a<b) {{ '</p>' }}</{tag}>b");
+            assert_eq!(convert(&html), "ab", "{tag}");
         }
     }
 }

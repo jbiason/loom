@@ -1,7 +1,7 @@
 //! Turning a post's HTML into Markdown for Loom, with its mentions and
 //! hashtags written as Loom should show them.
 
-use loom_client::html::{self, LinkAs};
+use loom_client::html::{self, LinkAs, Text};
 pub use loom_client::markdown::{line, link};
 use serde::Deserialize;
 
@@ -21,7 +21,7 @@ pub struct Mention {
 /// links whose text is their own address (which Mastodon cuts in parts)
 /// just the address.
 pub fn from_html(html: &str, mentions: &[Mention], host: &str) -> String {
-    html::to_markdown(html, |href, text| {
+    html::to_markdown(html, Text::Literal, |href, text| {
         if text.starts_with('#') {
             return LinkAs::Text;
         }

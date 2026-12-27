@@ -1,7 +1,10 @@
 //! How far an account's import got, in
 //! `$XDG_STATE_HOME/loom/spinners/<name>/state.toml`.
 
-use std::{collections::BTreeMap, fs, io};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
+};
 
 use loom_client::spinner::config::write_private;
 pub use loom_client::spinner::state::{Lock, lock, path};
@@ -16,16 +19,32 @@ pub struct State {
     /// How far each filter's folder was read, by its name. One for the inbox
     /// has its own, since it's added at another time than the keywords.
     pub folders: BTreeMap<String, Position>,
+    /// The ids of the emails sent to Loom. An email is sent only once: it never
+    /// changes, so sending it again could only undo what the user did in Loom.
+    pub sent: BTreeSet<String>,
 }
 
 /// How far a folder was read.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Position {
     /// Changes if the server numbers the folder's emails again
     /// (`UIDVALIDITY`), and then `last` means nothing.
     pub validity: u32,
     /// The number (UID) of the last email read; new ones have higher ones.
     pub last: u32,
+    /// The numbers of the emails that Loom refused, to try again.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub refused: BTreeSet<u32>,
+}
+
+impl Position {
+    pub fn new(validity: u32, last: u32) -> Self {
+        Self {
+            validity,
+            last,
+            refused: BTreeSet::new(),
+        }
+    }
 }
 
 impl State {
@@ -51,15 +70,16 @@ mod tests {
 
     #[test]
     fn reads_what_it_writes() {
-        let position = Position {
-            validity: 7,
-            last: 11,
-        };
+        let position = Position::new(7, 11);
         let state = State {
-            inbox: Some(position),
-            folders: [("INBOX", position), ("Loom/São Paulo", position)]
+            inbox: Some(Position {
+                refused: [9, 10].into(),
+                ..position.clone()
+            }),
+            folders: [("INBOX", position.clone()), ("Loom/São Paulo", position)]
                 .map(|(name, position)| (name.to_owned(), position))
                 .into(),
+            sent: ["a/b@example.com".to_owned()].into(),
         };
         let text = toml::to_string(&state).unwrap();
         assert_eq!(toml::from_str::<State>(&text).unwrap(), state);

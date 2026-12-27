@@ -18,6 +18,10 @@ pub struct Cli {
     #[arg(long, env = "LOOM_API_ADDR")]
     pub api: Option<String>,
 
+    /// Check once and exit, instead of every few minutes.
+    #[arg(long)]
+    pub once: bool,
+
     #[command(subcommand)]
     pub command: Option<Command>,
 }
