@@ -761,7 +761,11 @@ Sending:
   follows the system.
 - **A single binary.** The CSS and JavaScript files are compiled into it, so
   there is nothing to install next to it. They are served with
-  `Cache-Control: no-cache`, so a new build's files show on a normal reload.
+  `Cache-Control: no-cache`, so a new version's files show on a normal reload.
+  In release builds, Loom's version is their `ETag`, so a browser that already
+  has them gets a `304` instead of the files. A version may then download
+  files that didn't change, but nothing has to be hashed. Debug builds send no
+  `ETag`, since their files change while the version doesn't.
 - **Panels are popovers.** "New entry" and the entry editor are `popover`
   elements shown as side panels, so they open and close without
   scripts. The image and map viewers are popovers too, in the middle of the
