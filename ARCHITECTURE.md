@@ -25,7 +25,8 @@ Entries can also come from other programs, through Loom's API (see
   [Spools](#spools)).
 - *Spinners*: small separate programs that keep pulling your content from
   other places and push it into Loom. There's one for Mastodon and Pixelfed,
-  one for email and one for ListenBrainz (see [Spinners](#spinners)).
+  one for email, one for ListenBrainz and one for Stremio (see
+  [Spinners](#spinners)).
 - *Gallery* (planned): an API for other services to show Loom's content,
   the opposite direction of the spinners' API. A tapestry is made to be
   shown, and the gallery is where others see it.
@@ -64,6 +65,7 @@ The repository is a Cargo workspace:
 - `spinners/email`: the spinner for email (`spinner-email`).
 - `spinners/listenbrainz`: the spinner for ListenBrainz
   (`spinner-listenbrainz`). It's also a library, with what its spool uses.
+- `spinners/stremio`: the spinner for Stremio (`spinner-stremio`).
 - `spools/dayone`: the Day One spool (`spool-dayone`).
 - `spools/listenbrainz`: the ListenBrainz spool (`spool-listenbrainz`).
 
@@ -538,6 +540,86 @@ Some details:
   matched them with, which can be wrong. For loved songs, it gives the matched
   ones when it has them, or no name at all: those are left out.
 
+### Stremio (`spinner-stremio`)
+
+`spinner-stremio NAME` makes an entry each time the user watches a movie or an
+episode in Stremio, with its title and summary. It works as the
+[first one](#mastodon-and-pixelfed-spinner-activitypub) in what isn't said here:
+the first run, Loom's address, the lock, the files, `--interval`, `--once`, and
+what stops it. The modules:
+
+- `main`: the steps, one after another, with the loop.
+- `setup`: the conversations in the terminal: the first run, and `--login`,
+  which only gets a new login from Stremio.
+- `config`: the configuration file: the thread, Loom's address and token, and
+  Stremio's key.
+- `state`: how each title was at the last check, and what is left to send.
+- `stremio`: Stremio's API.
+- `cinemeta`: Cinemeta, Stremio's public service with the summaries and the
+  lists of episodes, by IMDb id.
+- `watched`: reading which episodes are marked as watched.
+- `compare`: finding what was watched between two checks.
+- `knot`: an entry's text, id and link.
+- `sync`: finding what was watched and sending it, with the state.
+
+`watched`, `compare` and `knot` use neither the network nor the disk, so
+they're tested with sample titles.
+
+Getting the data:
+
+- **Stremio's API has no documentation.** What is here comes from the source
+  code of its apps ([stremio-core](https://github.com/Stremio/stremio-core)),
+  so it may change without notice. The app's own files have the same data, but
+  only on that computer, and an update already changed where and how.
+- **Logging in is by a link** that the user approves in the browser, so the
+  spinner never has the password. The key it gives opens the whole account, as
+  there are no permissions to choose. Stremio answers the same for a link that
+  expired as for one not approved yet, so there's a new one after 5 minutes.
+- **Errors come with the status `200`,** with a code in the body.
+- **Titles marked as removed count too:** it's how Stremio keeps the ones that
+  were played without being added to the library.
+- **Only movies and series.** Live TV has no duration, so Stremio never counts
+  it as watched. Channels (YouTube) could come later. Other types are made up
+  by add-ons.
+- **At each check, it asks when each title changed,** and gets only the ones
+  that did. Cinemeta is only asked about those with something new.
+
+Finding what was watched:
+
+- **Stremio only has how things are now,** not a history: for each title, the
+  date it was last watched and some counters. So the spinner compares them with
+  the ones of the last check, in the state. The first check only notes them.
+- **The date only says that something happened.** It's the same for a whole
+  series, and it also changes when a title is opened for a moment. The counters
+  tell the rest.
+- **Marking by hand changes fewer counters than playing.** For a movie, only
+  the player sets `flaggedWatched`. For a series, an episode marked by hand
+  isn't counted in `timesWatched`. If both things happen between two checks,
+  the episodes closest to the current one are taken as the ones played.
+- **A movie watched again isn't counted by Stremio,** but the time played grows.
+  When one is found, the state gets how much that has to be for the next time
+  (`again_at`): what was left to play, and then 70% of the duration.
+- **An episode watched again is counted, but not which one it was.** It's found
+  by the current episode of the series, now and at the last check: Stremio
+  moves to the next one when one ends. If it can't be told, it's left out and
+  logged.
+- **The watched episodes are a list of bits,** compressed with zlib
+  (`flate2`), in the order of the series' episodes. The list comes from
+  Cinemeta, and may have grown since: the text has the last episode watched and
+  its place, which tell how much the bits moved. Without the list, only the
+  last episode is found.
+
+Sending:
+
+- **What was found is saved in the state before being sent** (`pending`), and
+  taken out one by one. An entry's id has the date
+  (`tt0903747:2:2@2026-12-27T21:40:05Z`), so sending it again replaces it, and
+  watching the same episode again makes another.
+- **If Cinemeta can't be reached,** a series stays as it was in the state, so
+  the next check finds the same. A title that Cinemeta doesn't know is sent
+  without a summary, with the name that Stremio has.
+- **An entry is never updated,** so the changes made in Loom are safe.
+
 ## Decisions
 
 ### Data
@@ -762,15 +844,9 @@ during a big import misses some, and shows them after a reload.
 - **JSON in and out,** errors included (`{ "error": ... }`), even those
   TopCoat itself gives, like a `413`. A field that makes no sense is a
   `422`, naming it (`"field"`).
-- **Routes:**
-
-  | Route                                       | Does                                                                                                                   |
-  | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-  | `GET /v1/health`                            | Answers with Loom's version and timezone, and a spinner's `source`: the first call, checking the address and the login |
-  | `POST /v1/attachments?name=...`             | Stores the body as a file (its type from `Content-Type`), unattached; answers with its id                              |
-  | `PUT /v1/entries/{source}/{external_id}`    | Creates the entry (`201`), or replaces the one sent before with the same ids (`200`)                                   |
-  | `DELETE /v1/entries/{source}/{external_id}` | Deletes it                                                                                                             |
-
+- **The routes are in [API.md](API.md),** with their fields and errors, for
+  whoever writes a spinner. Here is only why they are that way. A change to a
+  route has to go there too.
 - **An entry is known by its source and its id there,** both in the path,
   so `DELETE` needs no body, and a token can later be checked against the
   source. Replacing keeps Loom's id, and replaces everything else, the

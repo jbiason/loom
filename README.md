@@ -29,10 +29,12 @@ journal stays on your computer, behind a login.
 - **Places and dates** can come from a photo: Loom offers to use the ones in
   it.
 - **Spinners** keep bringing your new posts from Mastodon and Pixelfed, the
-  emails you send to yourself, and the songs you play and love, from
-  ListenBrainz.
+  emails you send to yourself, the songs you play and love, from
+  ListenBrainz, and the movies and episodes you watch in Stremio.
 - **Spools** import an archive from another application once. There is one for
   Day One, and one for the songs you played before, from ListenBrainz.
+- **An API** lets you [write your own spinners](#writing-your-own-spinner), in
+  any language.
 
 A way to show your tapestry to others is planned.
 
@@ -44,10 +46,10 @@ You need Rust 1.99 or newer, and a C compiler, for a few of the libraries.
 cargo build --release
 ```
 
-This makes six programs in `target/release/`: `loom` itself,
-`spinner-activitypub`, `spinner-email`, `spinner-listenbrainz`, `spool-dayone`
-and `spool-listenbrainz`. The examples below use their names alone, as if they
-were in your `PATH`.
+This makes seven programs in `target/release/`: `loom` itself,
+`spinner-activitypub`, `spinner-email`, `spinner-listenbrainz`,
+`spinner-stremio`, `spool-dayone` and `spool-listenbrainz`. The examples below
+use their names alone, as if they were in your `PATH`.
 
 ## Getting started
 
@@ -236,6 +238,43 @@ the export right before you start the spinner, or start it with `--from` and
 that day, so that none is missing. Loved songs aren't imported: the export
 doesn't have their names.
 
+## Bringing what you watch in Stremio
+
+Each movie or episode you watch in [Stremio](https://www.stremio.com) becomes a
+knot, with its title and a summary, in English. You need a Stremio account, and
+to be logged in to it where you watch.
+
+1. In Loom, go to **Settings**, add a spinner named "Stremio", and copy the
+   token. It's shown only once.
+2. Run the spinner, with a name for the account:
+
+   ```sh
+   spinner-stremio stremio
+   ```
+
+   The first time, it asks for the token and the thread to put the knots in. It
+   also gives you an address to open in the browser, to log in to Stremio.
+3. Leave it running. It brings what you watch from then on, not from before:
+   Stremio doesn't keep a history. When started again, it brings what you
+   watched while it was off. It checks every 15 minutes. To change that, set
+   `interval`, in minutes, in its configuration, or use `--interval 30`.
+
+**Something counts as watched after 70% of it,** as in Stremio. What you mark as
+watched by hand isn't brought, and neither are live channels, YouTube channels
+and what you play in another player.
+
+Watching something again ties another knot. Each knot is sent once, so the
+changes you make to it are safe.
+
+**Leave the spinner running if you can.** Stremio only tells when you last
+watched a series, not each episode. If you watch several while the spinner is
+off, they all get the date of the last one, and some that you watched again may
+be missed.
+
+The login in the spinner's configuration opens your whole Stremio account, so
+keep that file to yourself. The spinner only reads from it. If Stremio stops
+taking the login, use `spinner-stremio stremio --login` to get another one.
+
 ## Importing from Day One
 
 1. In Day One, export the journal as JSON, and unzip the file.
@@ -251,6 +290,29 @@ doesn't have their names.
 
 Importing it again replaces the entries, instead of adding them twice. That
 also undoes the changes you made to them in Loom.
+
+## Writing your own spinner
+
+Any program that can make HTTP requests can tie knots, in any language. Add a
+spinner in Loom's **Settings**, with a name such as "My spinner", and send a
+knot with its token:
+
+```sh
+curl -X PUT http://127.0.0.1:8081/v1/entries/my-spinner/hello \
+  -H "Authorization: Bearer loom_sp_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "occurred_at": "2026-12-27T21:40:00Z",
+    "thread": "Experiments",
+    "content": "Hello from **my spinner**"
+  }'
+```
+
+`hello` is an id that you choose. Sending the same one again replaces the knot.
+
+[API.md](API.md) has the rest: attaching photos and other files, changing and
+deleting knots, a whole program as an example, and advice for a spinner that
+keeps running.
 
 ## Settings
 
@@ -323,6 +385,7 @@ computer, move the directories in the table above somewhere else first.
 
 ## Learning more
 
+- [API.md](API.md): how to tie knots from your own programs.
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the code is organized, and why.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to write code for it.
 
