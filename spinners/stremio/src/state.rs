@@ -51,6 +51,15 @@ pub struct Watch {
 
     /// When its title was last watched, as of the check that found it.
     pub at: DateTime<Utc>,
+
+    /// Which time this was, as far as it's known: 2 for the second.
+    #[serde(default = "once")]
+    pub times: u32,
+}
+
+/// The `times` of what wasn't watched before.
+fn once() -> u32 {
+    1
 }
 
 /// A title, as it was at the last check.
@@ -63,6 +72,11 @@ pub struct Seen {
     /// count as watched again (see `compare::again_at`).
     pub again_at: Option<u64>,
     pub playback: Playback,
+
+    /// How many times the movie, or each episode, was watched, by its id. Only
+    /// has the ones found to be watched again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub times: BTreeMap<String, u32>,
 }
 
 impl State {
@@ -88,12 +102,25 @@ impl State {
             Kind::Movie => compare::again_at(&title.state),
             Kind::Series | Kind::Other => None,
         };
+        let mut times = self
+            .titles
+            .remove(&title.id)
+            .map(|seen| seen.times)
+            .unwrap_or_default();
+        for watch in &found {
+            if watch.times > 1 {
+                times.insert(watch.video.clone(), watch.times);
+            } else {
+                times.remove(&watch.video);
+            }
+        }
         self.titles.insert(
             title.id,
             Seen {
                 changed,
                 again_at,
                 playback: title.state,
+                times,
             },
         );
         self.pending.extend(found);
@@ -144,6 +171,7 @@ mod tests {
             name: "Dune".to_owned(),
             video: "tt1160419".to_owned(),
             at: "2026-12-27T21:40:00Z".parse().unwrap(),
+            times: 1,
         }
     }
 
@@ -153,9 +181,31 @@ mod tests {
             start: Some("2026-12-27T12:00:00Z".parse().unwrap()),
             ..State::default()
         };
-        state.note(title(100), 5, vec![watch()]);
+        let again = Watch {
+            times: 2,
+            ..watch()
+        };
+        state.note(title(100), 5, vec![again]);
         let text = toml::to_string(&state).unwrap();
         assert_eq!(toml::from_str::<State>(&text).unwrap(), state);
+    }
+
+    #[test]
+    fn keeps_how_many_times() {
+        let mut state = State::default();
+        let mut times = |found| {
+            state.note(title(100), 5, found);
+            state.titles["tt1160419"].times.get("tt1160419").copied()
+        };
+        assert_eq!(times(vec![watch()]), None);
+        let again = Watch {
+            times: 2,
+            ..watch()
+        };
+        assert_eq!(times(vec![again]), Some(2));
+        assert_eq!(times(Vec::new()), Some(2));
+        // Unmarked by hand in Stremio, and then watched.
+        assert_eq!(times(vec![watch()]), None);
     }
 
     #[test]

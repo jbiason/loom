@@ -272,8 +272,10 @@ again. It then brings what you mark from that point on, with the date you marked
 it. Marking a season ties a knot for each episode, but marking a whole series at
 once ties none, since Stremio doesn't mark its episodes then.
 
-Watching something again ties another knot. Each knot is sent once, so the
-changes you make to it are safe.
+Watching something again ties another knot, which ends with "(Watched for the
+2nd time)", or the 3rd, and so on. What you watched before the first run counts
+as once, since Stremio doesn't tell how many times it was. Each knot is sent
+once, so the changes you make to it are safe.
 
 **Leave the spinner running if you can.** Stremio only tells when you last
 watched a series, not each episode. If you watch several while the spinner is

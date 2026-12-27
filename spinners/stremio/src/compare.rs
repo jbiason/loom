@@ -22,6 +22,12 @@ pub fn movie(before: &Playback, again_at: Option<u64>, now: &Playback) -> bool {
     now.flagged_watched == 1 && (first || again)
 }
 
+/// Whether a movie that `movie` found had been watched before, or marked so by
+/// hand.
+pub fn movie_again(before: &Playback) -> bool {
+    before.flagged_watched == 1 || before.times_watched > 0
+}
+
 /// Whether a movie was marked as watched by hand, without having been played.
 pub fn movie_marked(before: &Playback, now: &Playback) -> bool {
     now.flagged_watched == 0 && before.times_watched == 0 && now.times_watched > 0
@@ -86,6 +92,17 @@ pub fn series(before: &Playback, now: &Playback, list: &[Episode]) -> Vec<String
         .into_iter()
         .map(|index| list[index].id.clone())
         .collect()
+}
+
+/// Whether an episode that `series` found had been watched before, or marked so
+/// by hand.
+pub fn series_again(before: &Playback, now: &Playback, list: &[Episode], video: &str) -> bool {
+    match (marked(before, list), marked(now, list)) {
+        (Some(old), Some(_)) => old.iter().any(|&index| list[index].id == video),
+        // Without the list, only that no episode was marked since: it was then
+        // one that already was.
+        _ => now.watched.is_some() && now.watched == before.watched,
+    }
 }
 
 /// The ids of the episodes of a series that were marked as watched by hand, in
@@ -377,6 +394,21 @@ mod tests {
     }
 
     #[test]
+    fn tells_new_episodes_from_watched_again() {
+        let before = User::watched(&["tt1:1:1", "tt1:1:2"], "tt1:1:2");
+        let after = before.clone().finish("tt1:1:2").finish("tt1:1:3");
+        assert_eq!(after.since(&before), ["tt1:1:2", "tt1:1:3"]);
+        let again =
+            |after: &User, list: &[Episode], video| series_again(&before.0, &after.0, list, video);
+        assert!(again(&after, &list(), "tt1:1:2"));
+        assert!(!again(&after, &list(), "tt1:1:3"));
+
+        // Without the list.
+        assert!(again(&before.clone().finish("tt1:1:2"), &[], "tt1:1:2"));
+        assert!(!again(&before.clone().finish("tt1:1:3"), &[], "tt1:1:3"));
+    }
+
+    #[test]
     fn finds_an_episode_left_for_another_part() {
         let marked = ["tt1:1:1", "tt1:1:2", "tt1:1:3", "tt1:1:4", "tt1:1:5"];
         let before = User::watched(&marked, "tt1:2:1").play("tt1:1:2", 300);
@@ -453,6 +485,9 @@ mod tests {
             ..marked.clone()
         };
         assert!(movie(&marked, None, &first));
+        assert!(!movie_again(&new));
+        assert!(movie_again(&marked));
+        assert!(movie_again(&first));
         assert!(!movie_marked(&marked, &first));
         assert!(!movie_marked(&new, &first));
         let total = again_at(&first);

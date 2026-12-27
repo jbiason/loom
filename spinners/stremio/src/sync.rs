@@ -64,23 +64,31 @@ pub fn find(
     let nothing = Playback::default();
     let before = seen.map_or(&nothing, |seen| &seen.playback);
 
-    let watch = |video: String, at| Watch {
-        kind: title.kind,
-        title: title.id.clone(),
-        name: title.name.clone(),
-        video,
-        at,
+    // With `again`, it's one more time than the last one known. If none is, it
+    // was watched at least once.
+    let watch = |video: String, at, again: bool| {
+        let known = seen.and_then(|seen| seen.times.get(&video));
+        Watch {
+            kind: title.kind,
+            title: title.id.clone(),
+            name: title.name.clone(),
+            times: if again { known.unwrap_or(&1) + 1 } else { 1 },
+            video,
+            at,
+        }
     };
     let at = now.last_watched.unwrap_or_else(Utc::now);
     match title.kind {
         Kind::Movie => {
             let again_at = seen.and_then(|seen| seen.again_at);
-            let found = compare::movie(before, again_at, now)
-                || marked && compare::movie_marked(before, now);
-            Ok(found
-                .then(|| watch(title.id.clone(), at))
-                .into_iter()
-                .collect())
+            let id = title.id.clone();
+            if compare::movie(before, again_at, now) {
+                Ok(vec![watch(id, at, compare::movie_again(before))])
+            } else if marked && compare::movie_marked(before, now) {
+                Ok(vec![watch(id, at, false)])
+            } else {
+                Ok(Vec::new())
+            }
         }
         Kind::Series => {
             let played = compare::played(before, now);
@@ -117,8 +125,13 @@ pub fn find(
             // The series' date isn't when they were marked: that was since the
             // last check, unless they're from before the first one.
             let marked_at = if past { at } else { Utc::now() };
-            let videos = videos.into_iter().map(|video| watch(video, at));
-            let by_hand = by_hand.into_iter().map(|video| watch(video, marked_at));
+            let videos = videos.into_iter().map(|video| {
+                let again = compare::series_again(before, now, &list, &video);
+                watch(video, at, again)
+            });
+            let by_hand = by_hand
+                .into_iter()
+                .map(|video| watch(video, marked_at, false));
             Ok(videos.chain(by_hand).collect())
         }
         Kind::Other => Ok(Vec::new()),
@@ -258,5 +271,23 @@ mod tests {
         state.note(movie(1, 0), 6, Vec::new());
         let found = find(&movie(1, 0), &state, true, &cinemeta).unwrap();
         assert_eq!(found, []);
+    }
+
+    #[test]
+    fn counts_the_times() {
+        let cinemeta = Cinemeta::new();
+        let mut state = state(true);
+        let mut times = |played| {
+            let mut movie = movie(1, 1);
+            movie.state.overall_time_watched = played;
+            let found = find(&movie, &state, false, &cinemeta).unwrap();
+            let times: Vec<u32> = found.iter().map(|watch| watch.times).collect();
+            state.note(movie, 5, found);
+            times
+        };
+        assert_eq!(times(100), [1]);
+        assert_eq!(times(150), [0; 0]);
+        assert_eq!(times(200), [2]);
+        assert_eq!(times(300), [3]);
     }
 }

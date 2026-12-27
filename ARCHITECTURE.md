@@ -617,6 +617,10 @@ Finding what was watched:
   by the current episode of the series, now and at the last check: Stremio
   moves to the next one when one ends. If it can't be told, it's left out and
   logged.
+- **What's watched again says which time it was,** at the end of the entry
+  ("Watched for the 2nd time"). Stremio doesn't count them, so the state does
+  (`times`), from the 2nd on: what was watched before the first check, or
+  marked by hand, counts as once.
 - **The watched episodes are a list of bits,** compressed with zlib
   (`flate2`), in the order of the series' episodes. The list comes from
   Cinemeta, and may have grown since: the text has the last episode watched and

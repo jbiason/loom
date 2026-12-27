@@ -22,8 +22,8 @@ pub fn link(watch: &Watch) -> Option<String> {
     is_imdb(&watch.title).then(|| format!("https://www.imdb.com/title/{}/", watch.title))
 }
 
-/// The title in bold and the summary, in Markdown, with what `info` has.
-/// `None` if there's no title.
+/// The title in bold, the summary, and which time it was if it was watched
+/// before, in Markdown, with what `info` has. `None` if there's no title.
 pub fn text(watch: &Watch, info: Option<&Info>) -> Option<String> {
     let name = info
         .and_then(|info| filled(Some(&info.name)))
@@ -53,7 +53,23 @@ pub fn text(watch: &Watch, info: Option<&Info>) -> Option<String> {
         text.push_str("\n\n");
         text.push_str(&markdown::line(summary));
     }
+    if watch.times > 1 {
+        let times = ordinal(watch.times);
+        text.push_str(&format!("\n\n(Watched for the {times} time)"));
+    }
     Some(text)
+}
+
+/// A number such as "2nd".
+fn ordinal(number: u32) -> String {
+    let suffix = match (number % 10, number % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{number}{suffix}")
 }
 
 /// An episode's number and name, such as "S02E02 Grilled", or what is known of
@@ -99,6 +115,7 @@ mod tests {
             name: name.to_owned(),
             video: video.to_owned(),
             at: "2026-12-27T21:40:05.135Z".parse().unwrap(),
+            times: 1,
         }
     }
 
@@ -150,6 +167,28 @@ mod tests {
         assert_eq!(
             text(&unknown, Some(&info)).unwrap(),
             "**Breaking Bad: S00E12**"
+        );
+    }
+
+    #[test]
+    fn tells_which_time_it_was() {
+        let mut watch = watch(Kind::Movie, "Dune", "tt1160419", "tt1160419");
+        watch.times = 2;
+        let info = info("Dune", Some("2021"), "Paul Atreides arrives...");
+        assert_eq!(
+            text(&watch, Some(&info)).unwrap(),
+            "**Dune (2021)**\n\nPaul Atreides arrives...\n\n(Watched for the 2nd time)"
+        );
+        assert_eq!(
+            text(&watch, None).unwrap(),
+            "**Dune**\n\n(Watched for the 2nd time)"
+        );
+        let ordinals = [3, 4, 11, 12, 13, 21, 22, 111].map(ordinal);
+        assert_eq!(
+            ordinals,
+            [
+                "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "111th"
+            ]
         );
     }
 
