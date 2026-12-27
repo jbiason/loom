@@ -460,8 +460,8 @@ The mailbox:
 ### ListenBrainz (`spinner-listenbrainz`)
 
 `spinner-listenbrainz NAME` makes up to two entries for each day: the songs
-played (`plays-2026-12-25`), from the most played, and the songs loved
-(`loved-2026-12-25`), both as lists. It works as the
+played (`plays-2026-12-25`) and the songs loved (`loved-2026-12-25`), both as
+lists with a line per artist, in alphabetical order. It works as the
 [first one](#mastodon-and-pixelfed-spinner-activitypub) in what isn't said here:
 the first run, Loom's address, the lock, the files, and what stops it.
 

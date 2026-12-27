@@ -163,7 +163,7 @@ The mail server needs IMAP, with a password:
 
 [ListenBrainz](https://listenbrainz.org) is a free service that keeps track of
 the music you listen to. Its spinner ties up to two knots a day: one with the
-songs you played, from the most played, and one with the songs you loved.
+songs you played, and one with the songs you loved.
 
 1. In Loom, go to **Settings**, add a spinner named "ListenBrainz", and copy
    the token. It's shown only once. With another name, days that you also

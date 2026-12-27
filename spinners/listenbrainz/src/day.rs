@@ -4,14 +4,12 @@
 //! Nothing here uses the network, the disk or the clock, or is specific to
 //! ListenBrainz.
 
-use std::{
-    cmp::Reverse,
-    collections::{BTreeMap, HashMap, HashSet},
-};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, Days, NaiveDate, NaiveTime, TimeDelta, TimeZone, Utc};
 use chrono_tz::Tz;
 use loom_client::markdown;
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// How long after a day is over it's sent, so that its last plays have time
 /// to arrive.
@@ -109,66 +107,79 @@ pub fn split<T: Timed>(songs: Vec<T>, timezone: Tz) -> BTreeMap<NaiveDate, Vec<T
     days
 }
 
-/// The songs played on a day as Markdown: the totals, then a list with each
-/// song once, from the most played; the ones with as many plays, in the order
-/// they were first played.
+/// A song as an entry shows it.
+struct Song<'a> {
+    artist: &'a str,
+    title: &'a str,
+    url: Option<&'a str>,
+}
+
+/// The songs played on a day as Markdown: how many there are, then a list with
+/// each one once (see `by_artist`).
 pub fn plays_text(plays: &[Play]) -> String {
-    let mut songs: Vec<(&Play, usize)> = Vec::new();
-    // Where each one is in `songs`.
-    let mut known = HashMap::new();
-    let mut artists = HashSet::new();
-    for play in plays {
-        artists.insert(key(&play.artist));
-        let at = *known.entry(song_key(play)).or_insert(songs.len());
-        if at == songs.len() {
-            songs.push((play, 0));
-        }
-        songs[at].1 += 1;
-    }
-    // Keeps the order between equals.
-    songs.sort_by_key(|(_, times)| Reverse(*times));
-
-    let mut text = format!(
-        "{}, {}\n",
-        count(plays.len(), "song"),
-        count(artists.len(), "artist")
-    );
-    for (song, times) in songs {
-        text.push_str(&song_line(&song.title, &song.artist, None));
-        if times > 1 {
-            text.push_str(&format!(", played {times} times"));
-        }
-    }
-    text
+    let mut known = HashSet::new();
+    let songs: Vec<_> = plays
+        .iter()
+        .filter(|play| known.insert(song_key(play)))
+        .map(|play| Song {
+            artist: &play.artist,
+            title: &play.title,
+            url: None,
+        })
+        .collect();
+    let number = count(songs.len(), "song");
+    let artists = by_artist(songs);
+    let number_of_artists = count(artists.len(), "artist");
+    format!(
+        "Listened {number} of {number_of_artists}:{}",
+        artists.concat()
+    )
 }
 
-/// The songs loved on a day as Markdown: how many, then a list with them, in
-/// the order given.
+/// The songs loved on a day as Markdown: how many, then a list with them (see
+/// `by_artist`).
 pub fn loved_text(loved: &[Love]) -> String {
-    let mut text = format!("Loved {}\n", count(loved.len(), "song"));
-    for love in loved {
-        text.push_str(&song_line(&love.title, &love.artist, love.url.as_deref()));
+    let songs = loved.iter().map(|love| Song {
+        artist: &love.artist,
+        title: &love.title,
+        url: love.url.as_deref(),
+    });
+    let artists = by_artist(songs.collect());
+    format!("Loved {}:{}", count(loved.len(), "song"), artists.concat())
+}
+
+/// A line per artist with their songs, both in alphabetical order.
+fn by_artist(songs: Vec<Song>) -> Vec<String> {
+    let mut artists: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for song in songs {
+        artists.entry(sort_key(song.artist)).or_default().push(song);
     }
-    text
+    artists.into_values().map(artist_line).collect()
 }
 
-/// A song as an item of a Markdown list, on a line of its own, with a link in
-/// its title if it has a page.
-fn song_line(title: &str, artist: &str, url: Option<&str>) -> String {
-    let title = title.trim();
-    let title = match url {
-        Some(url) => markdown::link(title, url),
-        None => markdown::escape(&markdown::collapse(title), Some('"')),
-    };
-    let artist = markdown::escape(&markdown::collapse(artist.trim()), Some('*'));
-    format!("\n- **\"{title}\"** by **{artist}**")
+/// An artist's songs as an item of a Markdown list, on a line of its own. The
+/// titles are links if the songs have pages. The artist's name is written as in
+/// the first song given.
+fn artist_line(mut songs: Vec<Song>) -> String {
+    let name = |name: &str| markdown::escape(&markdown::collapse(name.trim()), Some('*'));
+    let artist = name(songs[0].artist);
+    songs.sort_by_cached_key(|song| sort_key(song.title));
+    let titles: Vec<_> = songs
+        .iter()
+        .map(|song| match song.url {
+            Some(url) => markdown::link(song.title.trim(), url),
+            None => name(song.title),
+        })
+        .map(|title| format!("\"**{title}**\""))
+        .collect();
+    format!("\n- **{artist}**: {}", titles.join(", "))
 }
 
-/// `1 song`, `2 songs`.
+/// `**1** song`, `**2** songs`.
 fn count(number: usize, name: &str) -> String {
     match number {
-        1 => format!("1 {name}"),
-        _ => format!("{number} {name}s"),
+        1 => format!("**1** {name}"),
+        _ => format!("**{number}** {name}s"),
     }
 }
 
@@ -176,6 +187,15 @@ fn count(number: usize, name: &str) -> String {
 /// spaces.
 fn key(name: &str) -> String {
     markdown::collapse(name.trim()).to_lowercase()
+}
+
+/// What a name is sorted by: accents don't count, unless they're the only
+/// difference. Letters such as `ø` aren't accented ones for Unicode, so they
+/// still come after `z`.
+fn sort_key(name: &str) -> (String, String) {
+    let key = key(name);
+    let plain = key.nfd().filter(|c| !is_combining_mark(*c)).collect();
+    (plain, key)
 }
 
 /// What tells whether two plays are of the same song.
@@ -239,19 +259,41 @@ mod tests {
             play(at, "Röyksopp", "Tell Him"),
             play(at, "Röyksopp", "Some Resolve"),
             play(at, "RÖYKSOPP", "Some  resolve"),
-            play(at, "Abba", "SOS"),
+            play(at, "abba", "SOS"),
         ];
         assert_eq!(
             plays_text(&plays),
-            "5 songs, 3 artists\n\n\
-             - **\"Some Resolve\"** by **Röyksopp**, played 2 times\n\
-             - **\"Solsbury Hill\"** by **Sia**\n\
-             - **\"Tell Him\"** by **Röyksopp**\n\
-             - **\"SOS\"** by **Abba**"
+            "Listened **4** songs of **3** artists:\n\
+             - **abba**: \"**SOS**\"\n\
+             - **Röyksopp**: \"**Some Resolve**\", \"**Tell Him**\"\n\
+             - **Sia**: \"**Solsbury Hill**\""
         );
         assert_eq!(
             plays_text(&plays[..1]),
-            "1 song, 1 artist\n\n- **\"Solsbury Hill\"** by **Sia**"
+            "Listened **1** song of **1** artist:\n- **Sia**: \"**Solsbury Hill**\""
+        );
+    }
+
+    #[test]
+    fn sorts_accented_names() {
+        let at = "2026-12-25T12:00:00Z";
+        let plays = [
+            play(at, "ZZ Top", "Legs"),
+            play(at, "Sé", "Zebra"),
+            play(at, "Sé", "Água"),
+            play(at, "Édith Piaf", "Milord"),
+            // Not the same artist as the one with an accent.
+            play(at, "Se", "Bis"),
+            play(at, "Eels", "Fresh Feeling"),
+        ];
+        assert_eq!(
+            plays_text(&plays),
+            "Listened **6** songs of **5** artists:\n\
+             - **Édith Piaf**: \"**Milord**\"\n\
+             - **Eels**: \"**Fresh Feeling**\"\n\
+             - **Se**: \"**Bis**\"\n\
+             - **Sé**: \"**Água**\", \"**Zebra**\"\n\
+             - **ZZ Top**: \"**Legs**\""
         );
     }
 
@@ -276,16 +318,16 @@ mod tests {
         let plays = [play(at, "#", "*Asterisk*"), play(at, "1. FC", "_[x](y)_")];
         assert_eq!(
             plays_text(&plays),
-            "2 songs, 2 artists\n\n\
-             - **\"\\*Asterisk\\*\"** by **#**\n\
-             - **\"\\_\\[x\\](y)\\_\"** by **1. FC**"
+            "Listened **2** songs of **2** artists:\n\
+             - **#**: \"**\\*Asterisk\\***\"\n\
+             - **1. FC**: \"**\\_\\[x\\](y)\\_**\""
         );
     }
 
-    fn love(at: &str, title: &str, url: Option<&str>) -> Love {
+    fn love(at: &str, artist: &str, title: &str, url: Option<&str>) -> Love {
         Love {
             at: time(at),
-            artist: "A*B".to_owned(),
+            artist: artist.to_owned(),
             title: title.to_owned(),
             url: url.map(str::to_owned),
         }
@@ -294,9 +336,9 @@ mod tests {
     #[test]
     fn splits_days_where_they_start() {
         let loved = vec![
-            love("2026-12-25T02:59:59Z", "1", None),
-            love("2026-12-25T03:00:00Z", "2", None),
-            love("2026-12-26T02:59:59Z", "3", None),
+            love("2026-12-25T02:59:59Z", "Sia", "1", None),
+            love("2026-12-25T03:00:00Z", "Sia", "2", None),
+            love("2026-12-26T02:59:59Z", "Sia", "3", None),
         ];
         let days: Vec<_> = split(loved, Tz::America__Sao_Paulo)
             .into_iter()
@@ -309,15 +351,16 @@ mod tests {
     fn writes_the_loved_songs() {
         let at = "2026-12-25T12:00:00Z";
         let loved = [
-            love(at, "[One]", Some("https://a.example/1/")),
-            love(at, "2. Two", None),
+            love(at, "A*B", "[One]", Some("https://a.example/1/")),
+            love(at, "Sia", "Alive", None),
+            love(at, "a*b", "2. Two", None),
         ];
         assert_eq!(
             loved_text(&loved),
-            "Loved 2 songs\n\n\
-             - **\"[\\[One\\]](https://a.example/1/)\"** by **A\\*B**\n\
-             - **\"2. Two\"** by **A\\*B**"
+            "Loved **3** songs:\n\
+             - **A\\*B**: \"**2. Two**\", \"**[\\[One\\]](https://a.example/1/)**\"\n\
+             - **Sia**: \"**Alive**\""
         );
-        assert!(loved_text(&loved[..1]).starts_with("Loved 1 song\n"));
+        assert!(loved_text(&loved[..1]).starts_with("Loved **1** song:\n"));
     }
 }
