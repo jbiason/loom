@@ -23,3 +23,11 @@ tokio = "1.54.1"
 toml = "1.2.3"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter"] }
+
+# Smaller programs, for a release build that takes about twice as long. `strip`
+# leaves out the names of the functions, which only help to read a crash's
+# backtrace; the others optimize each program as a whole, with its libraries.
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
