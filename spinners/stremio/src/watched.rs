@@ -1,4 +1,4 @@
-//! Finding which episodes of a series were watched. Nothing here uses the
+//! Reading which episodes of a series were watched. Nothing here uses the
 //! network or the disk.
 //!
 //! Stremio keeps them in a text such as
@@ -13,7 +13,10 @@
 //! order. Since episodes may be added to it, the first two parts tell how much
 //! it moved.
 
-use std::io::{self, Read};
+use std::{
+    collections::BTreeSet,
+    io::{self, Read},
+};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use flate2::read::ZlibDecoder;
@@ -34,9 +37,9 @@ pub enum Error {
     UnknownEpisode(String),
 }
 
-/// The episodes of `list` that `watched` has as watched. The list has to be in
-/// order.
-pub fn episodes<'a>(watched: &str, list: &'a [Episode]) -> Result<Vec<&'a Episode>, Error> {
+/// The places in `list` of the episodes that `watched` has as watched. The
+/// list has to be in order.
+pub fn episodes(watched: &str, list: &[Episode]) -> Result<BTreeSet<usize>, Error> {
     let mut parts = watched.rsplitn(3, ':');
     let (Some(bits), Some(Ok(place)), Some(last)) = (
         parts.next(),
@@ -53,12 +56,18 @@ pub fn episodes<'a>(watched: &str, list: &'a [Episode]) -> Result<Vec<&'a Episod
         .ok_or_else(|| Error::UnknownEpisode(last.to_owned()))?;
     // An episode's place when the text was written, given the one it has now.
     let before = |index: usize| (index + place).checked_sub(now + 1);
-    Ok(list
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| before(*index).is_some_and(|index| is_set(&bits, index)))
-        .map(|(_, episode)| episode)
+    Ok((0..list.len())
+        .filter(|index| before(*index).is_some_and(|index| is_set(&bits, index)))
         .collect())
+}
+
+/// The id of the last episode watched, in the order of the series.
+pub fn last(watched: &str) -> Option<&str> {
+    // Stremio writes this when it doesn't know the episodes either.
+    watched
+        .rsplitn(3, ':')
+        .nth(2)
+        .filter(|id| *id != "undefined")
 }
 
 fn read_bits(text: &str) -> Result<Vec<u8>, Error> {
@@ -75,8 +84,28 @@ fn is_set(bits: &[u8], index: usize) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
+    use std::io::Write;
+
+    use flate2::{Compression, write::ZlibEncoder};
+
     use super::*;
+
+    /// Writes the episodes of `list` with these ids as Stremio does.
+    pub fn write(ids: &[&str], list: &[Episode]) -> String {
+        let mut bits = vec![0; list.len().div_ceil(8)];
+        let mut last = 0;
+        for (index, episode) in list.iter().enumerate() {
+            if ids.contains(&episode.id.as_str()) {
+                bits[index / 8] |= 1 << (index % 8);
+                last = index;
+            }
+        }
+        let mut compressed = ZlibEncoder::new(Vec::new(), Compression::default());
+        compressed.write_all(&bits).unwrap();
+        let bits = BASE64_STANDARD.encode(compressed.finish().unwrap());
+        format!("{}:{}:{bits}", list[last].id, last + 1)
+    }
 
     /// From a real account: the episodes 2 to 4 of the season 4, with 43
     /// before that season.
@@ -104,7 +133,7 @@ mod tests {
         episodes(watched, list)
             .unwrap()
             .into_iter()
-            .map(|episode| episode.id.clone())
+            .map(|index| list[index].id.clone())
             .collect()
     }
 
@@ -119,6 +148,13 @@ mod tests {
         let watched = ["tt10986410:4:2", "tt10986410:4:3", "tt10986410:4:4"];
         assert_eq!(ids(REAL, &list(11)), watched);
         assert_eq!(ids(REAL, &list(0)), watched);
+    }
+
+    #[test]
+    fn reads_the_last_one() {
+        assert_eq!(last(REAL), Some("tt10986410:4:4"));
+        assert_eq!(last("undefined:1:eJwDAAAAAAE="), None);
+        assert_eq!(last(""), None);
     }
 
     #[test]

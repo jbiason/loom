@@ -6,13 +6,16 @@
 //! first run with a new name asks for what it needs in the terminal
 //! (`setup`); the next ones start right away.
 //!
-//! For now, it only reads what was watched, and shows it in the log with
-//! `RUST_LOG=spinner_stremio=debug`.
+//! For now, it only finds what was watched and notes it in the state, without
+//! sending it.
 
 mod cinemeta;
+mod compare;
 mod config;
 mod setup;
+mod state;
 mod stremio;
+mod sync;
 mod watched;
 
 use std::{
@@ -20,17 +23,16 @@ use std::{
     process,
 };
 
+use chrono::Utc;
 use clap::Parser;
-use loom_client::{
-    Login, Loom,
-    spinner::state::{self, Lock},
-};
+use loom_client::{Login, Loom};
 use tracing_subscriber::EnvFilter;
 
 use crate::{
     cinemeta::Cinemeta,
     config::Config,
-    stremio::{Kind, Stremio},
+    state::{Lock, State},
+    stremio::Stremio,
 };
 
 /// Brings the movies and episodes watched in Stremio into Loom.
@@ -81,6 +83,14 @@ fn main() {
         )),
     };
 
+    let mut state = match State::load(&cli.name) {
+        Ok(state) => state,
+        Err(error) => fail(&format!(
+            "failed to load {}: {error}",
+            state::path(&cli.name).display()
+        )),
+    };
+
     // The command line and the environment win over the configuration. Said
     // in the log, since the configuration shows another address.
     let api = cli.api.as_deref().unwrap_or(&config.loom.url);
@@ -116,58 +126,54 @@ fn main() {
         "Connected"
     );
 
-    // Get the titles, and what Cinemeta knows about the watched ones.
-    let ids: Vec<&str> = changes.keys().map(String::as_str).collect();
-    let titles = stremio
-        .titles(&config.stremio.key, &ids)
-        .unwrap_or_else(|error| fail(&error.to_string()));
+    // Get the titles that changed since the last check.
+    let changed = state.changed(&changes);
+    let titles = if changed.is_empty() {
+        Vec::new()
+    } else {
+        stremio
+            .titles(&config.stremio.key, &changed)
+            .unwrap_or_else(|error| fail(&error.to_string()))
+    };
+
+    // Compare them with how they were, to find what was watched. The first
+    // time, there's nothing to compare with, so only note how they are.
+    let first = state.start.is_none();
+    if first {
+        state.start = Some(Utc::now());
+    }
     let cinemeta = Cinemeta::new();
-    for title in &titles {
-        if title.kind == Kind::Other || title.state.times_watched == 0 {
+    for title in titles {
+        let Some(&changed) = changes.get(&title.id) else {
             continue;
-        }
-        let state = &title.state;
-        tracing::debug!(
-            id = title.id,
-            name = title.name,
-            last_watched = ?state.last_watched,
-            times_watched = state.times_watched,
-            flagged_watched = state.flagged_watched,
-            time_watched = state.time_watched,
-            overall_time_watched = state.overall_time_watched,
-            time_offset = state.time_offset,
-            duration = state.duration,
-            video_id = state.video_id,
-            watched = state.watched,
-            "Read a title"
-        );
-        let info = match cinemeta.info(title.kind, &title.id) {
-            Ok(Some(info)) => info,
-            Ok(None) => {
-                tracing::debug!(id = title.id, "Cinemeta doesn't know it");
-                continue;
-            }
-            Err(error) => fail(&error.to_string()),
         };
-        tracing::debug!(
-            name = info.name,
-            year = info.year,
-            summary = info.description,
-            episodes = info.videos.len(),
-            "Got its information"
-        );
-        if title.kind == Kind::Series
-            && let Some(watched) = &state.watched
-        {
-            match watched::episodes(watched, &info.videos) {
-                Ok(episodes) => {
-                    for episode in episodes {
-                        tracing::debug!(?episode, "Watched");
-                    }
+        let found = if first {
+            Vec::new()
+        } else {
+            match sync::find(&title, &state, &cinemeta) {
+                Ok(found) => found,
+                // Not noted, so the next check finds the same.
+                Err(error) => {
+                    tracing::warn!(name = title.name, %error, "Failed; trying again later");
+                    continue;
                 }
-                Err(error) => tracing::warn!(id = title.id, %error, "Can't tell its episodes"),
             }
+        };
+        for watch in &found {
+            tracing::info!(name = watch.name, video = watch.video, at = %watch.at, "Watched");
         }
+        state.note(title, changed, found);
+    }
+    if let Err(error) = state.save(&cli.name) {
+        fail(&format!(
+            "failed to save {}: {error}",
+            state::path(&cli.name).display()
+        ));
+    }
+    if first {
+        tracing::info!("Noted what was watched until now; what comes next will be brought");
+    } else {
+        tracing::info!(pending = state.pending.len(), "Up to date");
     }
 }
 

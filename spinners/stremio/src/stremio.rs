@@ -8,7 +8,7 @@ use loom_client::reqwest::{
     self, StatusCode, Url,
     blocking::{Client, RequestBuilder},
 };
-use serde::{Deserialize, Deserializer, de::DeserializeOwned};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 /// Where the account's data is.
@@ -65,7 +65,7 @@ pub struct Title {
 }
 
 /// What a title is.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Movie,
@@ -76,7 +76,7 @@ pub enum Kind {
 }
 
 /// How much of a title was played. The times are in milliseconds.
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Playback {
     /// It also changes when the title is only opened for a moment, and when a

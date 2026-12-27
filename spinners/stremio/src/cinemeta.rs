@@ -80,10 +80,21 @@ impl Cinemeta {
         let body = response
             .text()
             .map_err(|error| Error::Unreachable(reason(&error)))?;
-        read(&body).map_err(|error| {
+        let info = read(&body).map_err(|error| {
             tracing::debug!(%status, %error, id, "Got an answer that can't be read");
             Error::Unexpected(status)
-        })
+        })?;
+        if let Some(info) = &info {
+            tracing::debug!(
+                id,
+                name = info.name,
+                year = info.year,
+                summary = info.description,
+                episodes = info.videos.len(),
+                "Got a title's information"
+            );
+        }
+        Ok(info)
     }
 }
 
