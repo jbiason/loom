@@ -85,8 +85,8 @@ struct Song<'a> {
     url: Option<&'a str>,
 }
 
-/// The songs played on a day as Markdown: how many there are, then a list with
-/// each one once (see `by_artist`).
+/// The songs played on a day as Markdown: a heading with how many there are,
+/// then a list with each one once (see `by_artist`).
 pub fn plays_text(plays: &[Play]) -> String {
     let mut known = HashSet::new();
     let songs: Vec<_> = plays
@@ -102,13 +102,13 @@ pub fn plays_text(plays: &[Play]) -> String {
     let artists = by_artist(songs);
     let number_of_artists = count(artists.len(), "artist");
     format!(
-        "Listened {number} of {number_of_artists}:{}",
-        artists.concat()
+        "# Played {number} by {number_of_artists}\n\n{}",
+        artists.join("\n")
     )
 }
 
-/// The songs loved on a day as Markdown: how many, then a list with them (see
-/// `by_artist`).
+/// The songs loved on a day as Markdown: a heading with how many, then a list
+/// with them (see `by_artist`).
 pub fn loved_text(loved: &[Love]) -> String {
     let songs = loved.iter().map(|love| Song {
         artist: &love.artist,
@@ -116,7 +116,11 @@ pub fn loved_text(loved: &[Love]) -> String {
         url: love.url.as_deref(),
     });
     let artists = by_artist(songs.collect());
-    format!("Loved {}:{}", count(loved.len(), "song"), artists.concat())
+    format!(
+        "# Loved {}\n\n{}",
+        count(loved.len(), "song"),
+        artists.join("\n")
+    )
 }
 
 /// A line per artist with their songs, both in alphabetical order.
@@ -128,29 +132,28 @@ fn by_artist(songs: Vec<Song>) -> Vec<String> {
     artists.into_values().map(artist_line).collect()
 }
 
-/// An artist's songs as an item of a Markdown list, on a line of its own. The
-/// titles are links if the songs have pages. The artist's name is written as in
-/// the first song given.
+/// An artist's songs as an item of a Markdown list. The titles are links if the
+/// songs have pages, with dots between them, since a title can have a comma.
+/// The artist's name is written as in the first song given.
 fn artist_line(mut songs: Vec<Song>) -> String {
-    let name = |name: &str| markdown::escape(&markdown::collapse(name.trim()), Some('*'));
-    let artist = name(songs[0].artist);
+    let name = |name: &str, before| markdown::escape(&markdown::collapse(name.trim()), before);
+    let artist = name(songs[0].artist, Some('*'));
     songs.sort_by_cached_key(|song| sort_key(song.title));
     let titles: Vec<_> = songs
         .iter()
         .map(|song| match song.url {
             Some(url) => markdown::link(song.title.trim(), url),
-            None => name(song.title),
+            None => name(song.title, Some(' ')),
         })
-        .map(|title| format!("\"**{title}**\""))
         .collect();
-    format!("\n- **{artist}**: {}", titles.join(", "))
+    format!("- **{artist}**: {}", titles.join(" · "))
 }
 
-/// `**1** song`, `**2** songs`.
+/// `1 song`, `2 songs`.
 fn count(number: usize, name: &str) -> String {
     match number {
-        1 => format!("**1** {name}"),
-        _ => format!("**{number}** {name}s"),
+        1 => format!("1 {name}"),
+        _ => format!("{number} {name}s"),
     }
 }
 
@@ -209,14 +212,14 @@ mod tests {
         ];
         assert_eq!(
             plays_text(&plays),
-            "Listened **4** songs of **3** artists:\n\
-             - **abba**: \"**SOS**\"\n\
-             - **Röyksopp**: \"**Some Resolve**\", \"**Tell Him**\"\n\
-             - **Sia**: \"**Solsbury Hill**\""
+            "# Played 4 songs by 3 artists\n\n\
+             - **abba**: SOS\n\
+             - **Röyksopp**: Some Resolve · Tell Him\n\
+             - **Sia**: Solsbury Hill"
         );
         assert_eq!(
             plays_text(&plays[..1]),
-            "Listened **1** song of **1** artist:\n- **Sia**: \"**Solsbury Hill**\""
+            "# Played 1 song by 1 artist\n\n- **Sia**: Solsbury Hill"
         );
     }
 
@@ -234,12 +237,12 @@ mod tests {
         ];
         assert_eq!(
             plays_text(&plays),
-            "Listened **6** songs of **5** artists:\n\
-             - **Édith Piaf**: \"**Milord**\"\n\
-             - **Eels**: \"**Fresh Feeling**\"\n\
-             - **Se**: \"**Bis**\"\n\
-             - **Sé**: \"**Água**\", \"**Zebra**\"\n\
-             - **ZZ Top**: \"**Legs**\""
+            "# Played 6 songs by 5 artists\n\n\
+             - **Édith Piaf**: Milord\n\
+             - **Eels**: Fresh Feeling\n\
+             - **Se**: Bis\n\
+             - **Sé**: Água · Zebra\n\
+             - **ZZ Top**: Legs"
         );
     }
 
@@ -264,9 +267,9 @@ mod tests {
         let plays = [play(at, "#", "*Asterisk*"), play(at, "1. FC", "_[x](y)_")];
         assert_eq!(
             plays_text(&plays),
-            "Listened **2** songs of **2** artists:\n\
-             - **#**: \"**\\*Asterisk\\***\"\n\
-             - **1. FC**: \"**\\_\\[x\\](y)\\_**\""
+            "# Played 2 songs by 2 artists\n\n\
+             - **#**: \\*Asterisk\\*\n\
+             - **1. FC**: \\_\\[x\\](y)\\_"
         );
     }
 
@@ -304,10 +307,10 @@ mod tests {
         ];
         assert_eq!(
             loved_text(&loved),
-            "Loved **3** songs:\n\
-             - **A\\*B**: \"**2. Two**\", \"**[\\[One\\]](https://a.example/1/)**\"\n\
-             - **Sia**: \"**Alive**\""
+            "# Loved 3 songs\n\n\
+             - **A\\*B**: 2. Two · [\\[One\\]](https://a.example/1/)\n\
+             - **Sia**: Alive"
         );
-        assert!(loved_text(&loved[..1]).starts_with("Loved **1** song:\n"));
+        assert!(loved_text(&loved[..1]).starts_with("# Loved 1 song\n\n"));
     }
 }
