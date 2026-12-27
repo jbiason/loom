@@ -77,10 +77,12 @@ impl Location {
         }
     }
 
+    /// From -90 to 90, south to north.
     pub fn latitude(self) -> f64 {
         self.latitude
     }
 
+    /// From -180 to 180, west to east.
     pub fn longitude(self) -> f64 {
         self.longitude
     }

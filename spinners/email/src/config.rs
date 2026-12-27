@@ -199,6 +199,7 @@ impl Config {
         }
     }
 
+    /// Reads the text of a configuration file, and checks it.
     fn read(text: &str) -> Result<Self, Error> {
         let mut config: Self = toml::from_str(text)?;
         config.check().map_err(Error::Invalid)?;
@@ -284,6 +285,7 @@ mod tests {
         password = "secret"
     "#;
 
+    /// The error for a configuration with only what it needs and these filters.
     fn error(filters: &str) -> String {
         Config::read(&format!("{LEAST}\n{filters}"))
             .unwrap_err()

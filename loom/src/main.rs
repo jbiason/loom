@@ -38,6 +38,8 @@ use crate::{
     updates::Updates,
 };
 
+/// Serves Loom, its web interface and its API, until it's stopped; or, with a
+/// command, does only that.
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
     // Logs go to stderr, at "info" and above unless RUST_LOG says otherwise

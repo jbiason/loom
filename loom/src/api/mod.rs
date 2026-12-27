@@ -136,6 +136,7 @@ impl Credentials {
         Ok(matches)
     }
 
+    /// The hash of the last `Authorization` value accepted, if any, locked.
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<[u8; 32]>> {
         // Only ever replaced whole, so a panic can't leave it half-changed.
         self.accepted.lock().unwrap_or_else(PoisonError::into_inner)
@@ -243,6 +244,8 @@ pub(crate) fn invalid(cx: &Cx, field: &str, message: &str) -> Result<Response> {
     error_body(cx, StatusCode::UNPROCESSABLE_ENTITY, message, Some(field))
 }
 
+/// An error answer with `status`: `{ "error": message }`, with the `field` it's
+/// about if there's one.
 fn error_body(cx: &Cx, status: StatusCode, message: &str, field: Option<&str>) -> Result<Response> {
     #[derive(Serialize)]
     struct ApiError<'a> {

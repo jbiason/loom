@@ -69,6 +69,7 @@ struct Cli {
     once: bool,
 }
 
+/// Sets up the spinner if it's the first run, and brings the posts to Loom.
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(

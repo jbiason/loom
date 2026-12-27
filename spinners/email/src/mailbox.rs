@@ -355,6 +355,7 @@ fn wait<T>(runtime: &Runtime, work: impl Future<Output = Result<T, Error>>) -> R
     wait_up_to(TIMEOUT, runtime, work)
 }
 
+/// Runs something until it's done, or for as long as `limit`.
 fn wait_up_to<T>(
     limit: Duration,
     runtime: &Runtime,

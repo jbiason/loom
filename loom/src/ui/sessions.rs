@@ -38,6 +38,7 @@ impl Sessions {
         self.lock().remove(hash);
     }
 
+    /// The sessions, locked.
     fn lock(&self) -> MutexGuard<'_, HashMap<TokenHash, SystemTime>> {
         // A panic while holding the lock can't leave the map half-changed,
         // so it's safe to keep using it.

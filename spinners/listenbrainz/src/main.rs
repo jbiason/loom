@@ -63,6 +63,8 @@ struct Cli {
     once: bool,
 }
 
+/// Sets up the spinner if it's the first run, and brings the songs to Loom, a
+/// day at a time.
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(

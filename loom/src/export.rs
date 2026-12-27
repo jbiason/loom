@@ -256,6 +256,7 @@ fn date(date: DateTimeUtc) -> String {
     date.to_rfc3339_opts(SecondsFormat::AutoSi, true)
 }
 
+/// Reads a file. If it can't, the error tells which one it is.
 fn read(path: &Path) -> Result<Vec<u8>, Error> {
     fs::read(path).map_err(|error| Error::Read {
         path: path.to_owned(),

@@ -297,6 +297,7 @@ impl ListenBrainz {
         }
     }
 
+    /// The error for a request that got no answer that can be read.
     fn unreachable(&self, error: &reqwest::Error) -> Error {
         Error::Unreachable {
             api: self.api.clone(),

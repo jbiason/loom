@@ -203,6 +203,7 @@ impl Loom {
         response.json().map_err(|error| self.unreachable(error))
     }
 
+    /// The error for a request that got no answer that can be read.
     fn unreachable(&self, error: reqwest::Error) -> Error {
         Error::Unreachable {
             api: self.api.clone(),

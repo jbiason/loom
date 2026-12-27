@@ -26,6 +26,7 @@ use tokio_rustls::{
 pub struct Fingerprint([u8; 32]);
 
 impl Fingerprint {
+    /// The fingerprint of a certificate.
     fn of(certificate: &CertificateDer<'_>) -> Self {
         Self(Sha256::digest(certificate).into())
     }
@@ -223,6 +224,7 @@ impl ServerCertVerifier for Verifier {
 mod tests {
     use super::*;
 
+    /// Whether the verifier accepts the certificate.
     fn verify(verifier: &Verifier, certificate: &[u8]) -> bool {
         verifier
             .verify_server_cert(

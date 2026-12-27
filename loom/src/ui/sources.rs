@@ -31,6 +31,7 @@ impl Sources {
         Self::new(spinners)
     }
 
+    /// The names of the spools' sources and of these spinners'.
     fn new(spinners: Vec<db::spinner::Model>) -> Self {
         let spools = SPOOLS.map(|(source, name)| (source.to_owned(), name.to_owned()));
         let spinners = spinners

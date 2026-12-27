@@ -91,6 +91,7 @@ fn filled(text: Option<&String>) -> Option<&str> {
 mod tests {
     use super::*;
 
+    /// Something watched, always at the same time.
     fn watch(kind: Kind, name: &str, title: &str, video: &str) -> Watch {
         Watch {
             kind,
@@ -101,6 +102,7 @@ mod tests {
         }
     }
 
+    /// What's known of a title, with a single episode.
     fn info(name: &str, year: Option<&str>, description: &str) -> Info {
         Info {
             name: name.to_owned(),

@@ -52,6 +52,7 @@ pub struct Storage {
 }
 
 impl Storage {
+    /// Stores the files in `root`, and their thumbnails in `thumbnails`.
     pub fn new(root: PathBuf, thumbnails: PathBuf) -> Self {
         Self {
             root,

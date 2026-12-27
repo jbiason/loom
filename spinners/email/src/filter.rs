@@ -200,6 +200,8 @@ mod tests {
         }
     }
 
+    /// An email from `me@example.com`, sent on June 1st at 23:30, three hours
+    /// behind UTC.
     fn email(to: &str, subject: &str) -> Email {
         Email {
             from: vec!["me@example.com".to_owned()],

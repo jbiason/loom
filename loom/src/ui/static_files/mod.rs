@@ -69,46 +69,55 @@ async fn no_cache(cx: &Cx, body: Body, next: Next<'_>) -> Result<Response> {
     next.run(cx, body).await
 }
 
+/// Serves htmx (see `HTMX`).
 #[route(GET "./htmx.js")]
 pub(super) async fn htmx(cx: &Cx) -> Result<Js<&'static str>> {
     Ok(Js(HTMX))
 }
 
+/// Serves htmx's SSE extension (see `SSE`).
 #[route(GET "./sse.js")]
 pub(super) async fn sse(cx: &Cx) -> Result<Js<&'static str>> {
     Ok(Js(SSE))
 }
 
+/// Serves Pico CSS (see `PICO`).
 #[route(GET "./pico.css")]
 pub(super) async fn pico(cx: &Cx) -> Result<Css<&'static str>> {
     Ok(Css(PICO))
 }
 
+/// Serves Leaflet's script (see `LEAFLET_JS`).
 #[route(GET "./leaflet.js")]
 pub(super) async fn leaflet_js(cx: &Cx) -> Result<Js<&'static str>> {
     Ok(Js(LEAFLET_JS))
 }
 
+/// Serves Leaflet's styles (see `LEAFLET_JS`).
 #[route(GET "./leaflet.css")]
 pub(super) async fn leaflet_css(cx: &Cx) -> Result<Css<&'static str>> {
     Ok(Css(LEAFLET_CSS))
 }
 
+/// Serves the script for maps (see `MAP`).
 #[route(GET "./map.js")]
 pub(super) async fn map(cx: &Cx) -> Result<Js<&'static str>> {
     Ok(Js(MAP))
 }
 
+/// Serves the script for the timeline (see `LOOM_JS`).
 #[route(GET "./loom.js")]
 pub(super) async fn loom_js(cx: &Cx) -> Result<Js<&'static str>> {
     Ok(Js(LOOM_JS))
 }
 
+/// Serves Loom's own styles (see `LOOM`).
 #[route(GET "./loom.css")]
 pub(super) async fn loom(cx: &Cx) -> Result<Css<&'static str>> {
     Ok(Css(LOOM))
 }
 
+/// Serves Loom's icon (see `ICON`).
 #[route(GET "./icon.svg")]
 pub(super) async fn icon(cx: &Cx) -> Result<Response> {
     let content_type = (

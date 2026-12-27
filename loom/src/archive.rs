@@ -49,10 +49,12 @@ pub struct Places {
 }
 
 impl Places {
+    /// Where the configuration of the spinner `name` is.
     pub fn spinner_config(&self, name: &str) -> PathBuf {
         self.spinners.join(format!("{name}.toml"))
     }
 
+    /// Where the state of the spinner `name` is.
     pub fn spinner_state(&self, name: &str) -> PathBuf {
         self.states.join(name).join("state.toml")
     }

@@ -115,6 +115,7 @@ impl State {
 mod tests {
     use super::*;
 
+    /// A movie watched once, for this long in all.
     fn title(overall_time_watched: u64) -> Title {
         Title {
             id: "tt1160419".to_owned(),
@@ -130,6 +131,7 @@ mod tests {
         }
     }
 
+    /// The time that movie was watched.
     fn watch() -> Watch {
         Watch {
             kind: Kind::Movie,

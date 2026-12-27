@@ -111,6 +111,8 @@ struct Link {
 }
 
 impl Writer<'_> {
+    /// Adds text, unless it's inside a tag whose text isn't shown. A link's
+    /// text is kept apart until the link ends.
     fn text(&mut self, text: &str) {
         if self.hidden {
             return;
@@ -302,6 +304,7 @@ impl Writer<'_> {
         self.push(&written);
     }
 
+    /// Ends the last line, and returns all of them.
     fn finish(mut self) -> String {
         self.end_line();
         self.lines.join("\n")
@@ -320,10 +323,12 @@ fn attribute(tag: &StartTag<()>, name: &[u8]) -> String {
 mod tests {
     use super::*;
 
+    /// The HTML as Markdown, with its text as it showed.
     fn convert(html: &str) -> String {
         to_markdown(html, Text::Literal, |_, _| LinkAs::Link)
     }
 
+    /// The HTML as Markdown, with its text as something typed for Loom.
     fn convert_typed(html: &str) -> String {
         to_markdown(html, Text::Markdown, |_, _| LinkAs::Link)
     }

@@ -39,6 +39,7 @@ use crate::{
     sync::{Counts, Sync},
 };
 
+/// Brings the emails to Loom; or, with a command, does only that.
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(

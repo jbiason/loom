@@ -97,6 +97,7 @@ struct Media {
     pdf_name: Option<String>,
 }
 
+/// Imports a journal exported from Day One.
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(

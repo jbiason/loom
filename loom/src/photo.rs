@@ -126,6 +126,7 @@ mod tests {
 
     use super::{Info, Taken, read};
 
+    /// A field with a text.
     fn ascii(tag: Tag, text: &str) -> Field {
         Field {
             tag,

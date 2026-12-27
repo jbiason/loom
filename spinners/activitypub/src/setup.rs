@@ -129,6 +129,7 @@ pub fn start_again(
     Ok(Some(new))
 }
 
+/// Saves the configuration of `name`, and tells where it is.
 fn save(name: &str, config: &Config) -> Result<(), String> {
     let path = config::path(name);
     config

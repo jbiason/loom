@@ -55,6 +55,7 @@ use crate::{
     upload,
 };
 
+/// The web interface, with everything its pages use.
 pub fn router(
     db: DatabaseConnection,
     account: AccountConfig,

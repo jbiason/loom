@@ -106,6 +106,7 @@ enum Outcome {
 }
 
 impl Place<'_> {
+    /// The name of the folder to read.
     fn folder(&self) -> &str {
         match self {
             Self::Keywords => INBOX,
@@ -477,6 +478,7 @@ fn open(place: Place<'_>, mailbox: &mut Mailbox, state: &mut State) -> Result<Ve
     Ok(mailbox.open_folder(folder, position.last)?.1)
 }
 
+/// The day before `day`.
 fn day_before(day: NaiveDate) -> NaiveDate {
     day.pred_opt().unwrap_or(day)
 }

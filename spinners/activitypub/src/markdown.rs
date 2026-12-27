@@ -45,6 +45,8 @@ pub fn from_html(html: &str, mentions: &[Mention], host: &str) -> String {
 mod tests {
     use super::*;
 
+    /// The HTML of a post on `a.example` as Markdown, with a mention of someone
+    /// there and one of someone on another server.
     fn convert(html: &str) -> String {
         let mentions = [
             Mention {

@@ -19,6 +19,7 @@ use topcoat::{
 use super::{Title, navigate, sessions::Sessions};
 use crate::config::AccountConfig;
 
+/// The login page.
 #[page(with(Title("Loom: Log in")))]
 pub(super) async fn login(cx: &Cx) -> Result<impl View> {
     Ok(view! {

@@ -140,6 +140,8 @@ impl Body {
 }
 
 impl File {
+    /// Reads a file of an email. If the email doesn't tell its type, the name's
+    /// extension does.
     fn read(part: &MessagePart<'_>) -> Self {
         let is_email = matches!(part.kind(), PartKind::Message(_));
         let name = match part.attachment_name() {
@@ -177,6 +179,7 @@ pub fn content(subject: &str, text: &str) -> String {
     }
 }
 
+/// Whether a part of an email is HTML.
 fn is_html(part: &MessagePart<'_>) -> bool {
     part.is_content_type("text", "html")
 }

@@ -66,6 +66,7 @@ struct EventsQuery {
     thread: Option<i32>,
 }
 
+/// Sends the updates to a page, starting with the entries it missed.
 #[route(GET)]
 pub(super) async fn events(cx: &Cx) -> Result<Sse<impl Stream<Item = Result<Event>> + use<>>> {
     // The browser reconnects to the same address, so the query (and its

@@ -82,6 +82,8 @@ mod tests {
 
     use super::Range;
 
+    /// What a request with this `Range` header asks for, of a file of `size`
+    /// bytes.
     fn asked(range: &'static str, size: u64) -> Range {
         let mut headers = HeaderMap::new();
         headers.insert("range", HeaderValue::from_static(range));

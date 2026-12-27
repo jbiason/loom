@@ -42,6 +42,7 @@ pub struct Love {
 
 /// Something that happened at some time.
 pub trait Timed {
+    /// When it happened.
     fn at(&self) -> DateTime<Utc>;
 }
 
@@ -208,14 +209,17 @@ fn song_key(play: &Play) -> (String, String) {
 mod tests {
     use super::*;
 
+    /// A time, from RFC 3339.
     fn time(text: &str) -> DateTime<Utc> {
         text.parse().unwrap()
     }
 
+    /// A day, from `YYYY-MM-DD`.
     fn date(text: &str) -> NaiveDate {
         text.parse().unwrap()
     }
 
+    /// A song played at `at`.
     fn play(at: &str, artist: &str, title: &str) -> Play {
         Play {
             at: time(at),
@@ -325,6 +329,7 @@ mod tests {
         );
     }
 
+    /// A song loved at `at`, with its page if it has one.
     fn love(at: &str, artist: &str, title: &str, url: Option<&str>) -> Love {
         Love {
             at: time(at),

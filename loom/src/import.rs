@@ -347,6 +347,7 @@ fn rows(journal: Journal) -> Result<Rows, Error> {
     Ok(rows)
 }
 
+/// Reads a date with its time, in RFC 3339, as UTC.
 fn date(text: &str) -> Result<DateTimeUtc, Error> {
     DateTime::parse_from_rfc3339(text)
         .map(|date| date.with_timezone(&Utc))
@@ -401,6 +402,8 @@ mod tests {
     }
 
     impl Loom {
+        /// A Loom with a new database, in a temporary directory only for
+        /// `test`.
         async fn new(test: &str) -> Self {
             let root = env::temp_dir().join(format!("loom-import-{test}-{}", process::id()));
             let _ = fs::remove_dir_all(&root);
@@ -424,6 +427,7 @@ mod tests {
         }
     }
 
+    /// A journal as it's in the ZIP file.
     fn journal() -> serde_json::Value {
         json!({
             "version": 1,

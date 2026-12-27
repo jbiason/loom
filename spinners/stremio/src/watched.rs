@@ -71,6 +71,7 @@ pub fn last(watched: &str) -> Option<&str> {
         .filter(|id| *id != "undefined")
 }
 
+/// Reads the bits, one for each episode, which are compressed and in Base64.
 fn read_bits(text: &str) -> Result<Vec<u8>, Error> {
     let compressed = BASE64_STANDARD.decode(text)?;
     let mut bits = Vec::new();
@@ -112,6 +113,7 @@ pub mod tests {
     /// before that season.
     const REAL: &str = "tt10986410:4:4:47:eJxjYACCAgYAAOcAcQ==";
 
+    /// An episode of the series.
     fn episode(season: u32, number: u32) -> Episode {
         Episode {
             id: format!("tt10986410:{season}:{number}"),
@@ -130,6 +132,7 @@ pub mod tests {
             .collect()
     }
 
+    /// The ids of the episodes in `list` that `watched` has as watched.
     fn ids(watched: &str, list: &[Episode]) -> Vec<String> {
         episodes(watched, list)
             .unwrap()

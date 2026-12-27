@@ -66,6 +66,8 @@ struct Cli {
     once: bool,
 }
 
+/// Sets up the spinner if it's the first run, and brings what was watched to
+/// Loom.
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(

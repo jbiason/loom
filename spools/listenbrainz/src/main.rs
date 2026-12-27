@@ -89,6 +89,7 @@ struct Track {
     track_name: String,
 }
 
+/// Imports the songs played, from an export of ListenBrainz.
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -267,10 +268,12 @@ fn list(folder: &Path) -> Result<Vec<PathBuf>, String> {
         .map_err(|error| in_file(folder, &error.to_string()))
 }
 
+/// Reads a file. If it can't, the error tells which one it is.
 fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|error| in_file(path, &error.to_string()))
 }
 
+/// Reads JSON.
 fn parse<T: DeserializeOwned>(json: &str) -> Result<T, String> {
     serde_json::from_str(json).map_err(|error| error.to_string())
 }
@@ -284,6 +287,7 @@ fn in_file(path: &Path, error: &str) -> String {
 mod tests {
     use super::*;
 
+    /// A song by Sia, as it's in the export.
     fn listen(at: &str, id: &str, title: &str) -> Listen {
         parse(&format!(
             r#"{{"inserted_at": 1, "listened_at": {at}, "recording_msid": "{id}",

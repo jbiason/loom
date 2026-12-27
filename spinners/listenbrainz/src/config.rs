@@ -52,6 +52,7 @@ pub struct Config {
     pub listenbrainz: ListenBrainzConfig,
 }
 
+/// For what's on unless the configuration says otherwise.
 fn on() -> bool {
     true
 }
@@ -75,10 +76,12 @@ pub struct ListenBrainzConfig {
     pub site: String,
 }
 
+/// The address of ListenBrainz's own API.
 fn default_api() -> String {
     DEFAULT_API.to_owned()
 }
 
+/// The address of ListenBrainz's own site.
 fn default_site() -> String {
     DEFAULT_SITE.to_owned()
 }
@@ -94,6 +97,7 @@ impl Config {
         }
     }
 
+    /// Reads the text of a configuration file. It has to bring something.
     fn read(text: &str) -> Result<Self, Error> {
         let config: Self = toml::from_str(text)?;
         if !config.plays && !config.loved {

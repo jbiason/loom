@@ -261,6 +261,7 @@ fn load(name: &str) -> Result<Config, String> {
     })
 }
 
+/// Saves the configuration of `name`.
 fn save(name: &str, config: &Config) -> Result<(), String> {
     config
         .save(name)

@@ -42,6 +42,7 @@ impl Kind {
         }
     }
 
+    /// The type to serve its files with.
     pub fn content_type(self) -> &'static str {
         match self {
             Kind::Jpeg => "image/jpeg",

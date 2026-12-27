@@ -87,6 +87,7 @@ enum CopiedFile {
 }
 
 impl Counts {
+    /// Counts one more post, by what happened to it.
     fn add(&mut self, sent: &Sent) {
         *match sent {
             Sent::Created => &mut self.created,

@@ -203,6 +203,7 @@ fn ask_archive(mailbox: &mut Mailbox, folders: &[Folder]) -> Result<Option<Strin
     Ok(Some(name))
 }
 
+/// Asks how long to wait between checks.
 fn ask_interval() -> std::num::NonZeroU32 {
     ask_number("Minutes between checks", config::default_interval())
 }
@@ -253,6 +254,7 @@ fn ask_filter(
     Ok(filter)
 }
 
+/// Asks for a filter's keyword until it's a valid one, or none.
 fn ask_keyword() -> Option<String> {
     loop {
         let answer = ask_optional("Keyword (empty for none): ")?;
@@ -263,6 +265,7 @@ fn ask_keyword() -> Option<String> {
     }
 }
 
+/// Asks for a filter's folder until it's one that exists, or none.
 fn ask_folder(folders: &[Folder]) -> Option<String> {
     loop {
         let answer = ask_optional("Folder (empty for none): ")?;
@@ -283,6 +286,7 @@ fn ask_start(folder: &str, default: Start) -> Start {
     }
 }
 
+/// Asks for the day to bring emails since, until it's a valid one.
 fn ask_day() -> NaiveDate {
     loop {
         match ask("Since (such as 2026-12-01): ").parse() {
@@ -303,6 +307,7 @@ fn ask_number<T: std::fmt::Display + std::str::FromStr>(question: &str, default:
     }
 }
 
+/// Asks a yes or no question. Anything but a yes is a no.
 fn ask_yes(question: &str) -> bool {
     let answer = ask_default(&format!("{question} (y/n)"), "n");
     matches!(answer.as_str(), "y" | "Y" | "yes")

@@ -53,6 +53,7 @@ pub struct Position {
 }
 
 impl Position {
+    /// A folder read today up to the email `last`, with nothing left to do.
     pub fn new(validity: u32, last: u32) -> Self {
         Self {
             validity,

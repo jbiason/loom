@@ -58,6 +58,7 @@ pub async fn all(txn: &DatabaseTransaction, rows: Rows) -> Result<(), Error> {
     Ok(())
 }
 
+/// Saves the rows of a table as they are, `ROWS` at a time.
 async fn insert<E>(txn: &DatabaseTransaction, rows: Vec<E::Model>) -> Result<(), Error>
 where
     E: EntityTrait,

@@ -95,6 +95,7 @@ impl Server {
         }
     }
 
+    /// The server's address.
     pub fn url(&self) -> &str {
         &self.url
     }
@@ -219,6 +220,7 @@ impl Server {
         Ok(posts)
     }
 
+    /// The address of `path` on the server.
     fn at(&self, path: &str) -> String {
         format!("{}{path}", self.url)
     }
@@ -262,6 +264,7 @@ impl Server {
         Err(Error::Refused { status, message })
     }
 
+    /// The error for a request that got no answer that can be read.
     fn unreachable(&self, error: &reqwest::Error) -> Error {
         Error::Unreachable {
             url: self.url.clone(),

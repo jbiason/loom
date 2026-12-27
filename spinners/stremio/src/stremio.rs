@@ -211,6 +211,7 @@ impl Stremio {
     }
 }
 
+/// Reads the titles, leaving out the ones that can't be read.
 fn read_titles(titles: Vec<Value>) -> Vec<Title> {
     titles
         .into_iter()
@@ -255,6 +256,7 @@ fn read<T: DeserializeOwned>(status: StatusCode, body: &str) -> Result<T, Error>
     }
 }
 
+/// The error for a request that got no answer that can be read.
 fn unreachable(error: &reqwest::Error) -> Error {
     Error::Unreachable(reason(error))
 }

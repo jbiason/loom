@@ -35,10 +35,12 @@ impl Default for Limit {
 }
 
 impl Limit {
+    /// In megabytes, as it's configured.
     pub fn megabytes(self) -> u32 {
         self.0.get()
     }
 
+    /// In bytes, for comparing with a file's size.
     pub fn bytes(self) -> usize {
         usize::try_from(self.0.get())
             .unwrap_or(usize::MAX)

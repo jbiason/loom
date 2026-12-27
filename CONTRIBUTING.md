@@ -17,6 +17,11 @@ you. How Loom works, and why, is in [ARCHITECTURE.md](ARCHITECTURE.md).
   from.
 - **Use `tracing` for debugging too,** instead of a temporary `eprintln!`,
   and leave it in if it's useful.
+- **Every function has a docstring,** even the private ones and the helpers in
+  tests, so that what it does is clear without reading its body. The exceptions
+  are the tests themselves, whose names say what they check, and the functions
+  of a trait's `impl`, which the trait documents. `cargo clippy` doesn't check
+  this.
 - **Docstrings have a blank line before them,** so it's clear which item each
   one describes. The exception is the first item in a block, such as the first
   field of a struct, which goes right after the `{`. `cargo fmt` accepts it
