@@ -7,7 +7,9 @@ can be in any language that can make HTTP requests.
 The API only takes knots in: it can add, replace and delete the ones your
 program sent, but not read them, or touch any others.
 
-> Until Loom's first release, the API may still change.
+What your program uses here will keep working in new versions of Loom. New fields
+may appear in the answers, so ignore the ones you don't know. A change that would
+break programs gets a new address (`/v2`).
 
 ## Before you start
 
@@ -33,7 +35,7 @@ curl "$API/v1/health" -H "Authorization: Bearer $TOKEN"
 ```
 
 ```json
-{"version":"0.1.0","source":"my-spinner","timezone":"America/Sao_Paulo"}
+{"version":"1.0.0","source":"my-spinner","timezone":"America/Sao_Paulo"}
 ```
 
 ## Examples

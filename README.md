@@ -11,12 +11,6 @@ journal stays on your computer, behind a login.
 
 <img src="docs/screenshot.png" width="700" alt="Loom's timeline: knots under December 2026, each with its day, text and thread, two of them with a photo and one from Mastodon">
 
-> **Status:** in development, before the first release. It works, but until
-> then an update may change the database in a way that means starting over
-> with an empty one. Before updating, [export your journal](#your-data), so
-> that you can import it into the new version, and keep the originals of what
-> you import.
-
 ## What it does
 
 - **Knots** are written in Markdown, and shown from the newest, by month and
@@ -39,7 +33,47 @@ journal stays on your computer, behind a login.
 
 A way to show your tapestry to others is planned.
 
+## Download
+
+The [latest release](https://github.com/jbiason/loom/releases/latest) has the
+programs ready to use, for Linux on x86-64 (most computers), in any
+distribution:
+
+- **`loom-full`** has everything: Loom, the spinners and the spools. If you
+  aren't sure, get this one.
+- **The others have one program each,** such as `loom` or `spinner-steam`.
+
+Unpack it, and copy the programs to a folder in your `PATH`, such as
+`~/.local/bin`:
+
+```sh
+tar xzf loom-full-*.tar.gz
+mkdir -p ~/.local/bin
+cp loom-full-*/loom loom-full-*/sp* ~/.local/bin/
+```
+
+If your terminal then says that it can't find `loom`, that folder isn't in your
+`PATH`: add it, or run the programs with their full path, such as
+`~/.local/bin/loom`.
+
+**To check the download,** get `SHA256SUMS` too, and run this in the same
+folder:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+**To update,** [export your journal](#your-data) first, in case something goes
+wrong. Then stop the programs, copy the new ones over them, and start them
+again. Update Loom and its spinners together. Your journal stays: Loom changes
+the database by itself if the new version needs it.
+
+For another system, [build it yourself](#building). Loom doesn't work on Windows
+yet.
+
 ## Building
+
+If you downloaded the programs, skip this.
 
 You need Rust 1.99 or newer, and a C compiler, for a few of the libraries.
 
@@ -50,7 +84,8 @@ cargo build --release
 This makes eight programs in `target/release/`: `loom` itself,
 `spinner-activitypub`, `spinner-email`, `spinner-listenbrainz`,
 `spinner-steam`, `spinner-stremio`, `spool-dayone` and `spool-listenbrainz`.
-The examples below use their names alone, as if they were in your `PATH`.
+Copy the ones you want to a folder in your `PATH`: the examples below use their
+names alone.
 
 ## Getting started
 
