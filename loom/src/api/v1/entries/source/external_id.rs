@@ -19,7 +19,7 @@ use topcoat::{
 
 use super::source;
 use crate::{
-    api::{error_response, invalid},
+    api::{error_response, invalid, v1::LocationBody},
     db::{
         self,
         entry::{Location, Origin},
@@ -49,12 +49,6 @@ struct EntryBody {
 
     /// A link to the original.
     source_url: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct LocationBody {
-    lat: f64,
-    lon: f64,
 }
 
 /// What `put_entry` answers.

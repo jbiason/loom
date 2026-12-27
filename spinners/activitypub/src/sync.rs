@@ -204,9 +204,8 @@ impl Sync<'_> {
         }
         let mut attachments = Vec::new();
         let mut linked = Vec::new();
-        let numbered = post.media_attachments.len() > 1;
-        for (index, media) in post.media_attachments.iter().enumerate() {
-            let name = media.file_name(numbered.then_some(index + 1));
+        for (number, media) in post.numbered_media() {
+            let name = media.file_name(number);
             match self.copy_file(&post.id, media, &name)? {
                 CopiedFile::Attached(id) => attachments.push(id),
                 CopiedFile::Linked => linked.push(media),
@@ -215,7 +214,7 @@ impl Sync<'_> {
                 CopiedFile::Failed => return Ok(Sent::Failed),
             }
         }
-        let content = post.content(self.server.host(), &linked);
+        let content = post.content(self.server.host(), &linked, self.config.descriptions);
         if content.is_empty() && attachments.is_empty() {
             tracing::warn!(id = post.id, "The post is empty; left out");
             return Ok(Sent::Skipped);
@@ -273,7 +272,7 @@ impl Sync<'_> {
             }
         };
         match self.loom.upload(name, &file.content_type, file.content) {
-            Ok(attachment) => Ok(CopiedFile::Attached(attachment)),
+            Ok(uploaded) => Ok(CopiedFile::Attached(uploaded.id)),
             Err(error @ loom_client::Error::Refused { status, .. })
                 if !status.is_server_error() =>
             {

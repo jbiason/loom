@@ -47,7 +47,7 @@ pub struct Post {
     #[serde(default, deserialize_with = "lenient")]
     mentions: Vec<Mention>,
     #[serde(default, deserialize_with = "lenient")]
-    pub media_attachments: Vec<Media>,
+    media_attachments: Vec<Media>,
     #[serde(default, deserialize_with = "lenient")]
     poll: Option<Poll>,
 }
@@ -79,10 +79,20 @@ impl Post {
         mine && visible && (replies || !answers_other)
     }
 
+    /// Its files, each with its number if there are several.
+    pub fn numbered_media(&self) -> impl Iterator<Item = (Option<usize>, &Media)> {
+        let several = self.media_attachments.len() > 1;
+        self.media_attachments
+            .iter()
+            .enumerate()
+            .map(move |(index, media)| (several.then_some(index + 1), media))
+    }
+
     /// Its text in Markdown: the content warning in bold, the text, the
-    /// poll's options, and links to the files in `linked`, the ones that
-    /// aren't attached. `host` is its server's name.
-    pub fn content(&self, host: &str, linked: &[&Media]) -> String {
+    /// poll's options, links to the files in `linked`, the ones that aren't
+    /// attached, and the files' descriptions, if `descriptions`. `host` is its
+    /// server's name.
+    pub fn content(&self, host: &str, linked: &[&Media], descriptions: bool) -> String {
         let mut parts = Vec::new();
         if !self.spoiler_text.trim().is_empty() {
             parts.push(format!("**CW: {}**", markdown::line(&self.spoiler_text)));
@@ -98,6 +108,12 @@ impl Post {
         }
         let links: Vec<String> = linked.iter().filter_map(|media| media.link()).collect();
         parts.push(links.join("\n"));
+        if descriptions {
+            parts.extend(
+                self.numbered_media()
+                    .filter_map(|(number, media)| media.quote(number)),
+            );
+        }
         parts.retain(|part| !part.is_empty());
         parts.join("\n\n")
     }
@@ -176,9 +192,28 @@ mod tests {
         }));
         let linked: Vec<&Media> = post.media_attachments.iter().collect();
         assert_eq!(
-            post.content("a.example", &linked),
+            post.content("a.example", &linked, true),
             "**CW: food \\***\n\nHi\n\n- 1\\. yes\n- no\n\n\
              [Image](https://a.example/1.jpg)\n[Video](https://a.example/2.mp4)"
+        );
+    }
+
+    #[test]
+    fn quotes_descriptions() {
+        let post = |media| post(json!({ "media_attachments": media }));
+        let content = |media| post(media).content("a.example", &[], true);
+        let one = json!([{ "type": "image", "description": " # 1\n\n*Two* \n" }]);
+        assert_eq!(post(one.clone()).content("a.example", &[], false), "Hi");
+        assert_eq!(content(one), "Hi\n\n> \\# 1\n>\n> \\*Two\\*");
+        // Each says which file it's about, counting the ones without any.
+        assert_eq!(
+            content(json!([
+                { "type": "image", "description": "A lighthouse" },
+                { "type": "image", "description": null },
+                { "type": "image", "description": " " },
+                { "type": "video", "description": "A seagull\nA sandwich" },
+            ])),
+            "Hi\n\n> **Image 1:** A lighthouse\n\n> **Video 4:** A seagull\n> A sandwich"
         );
     }
 
@@ -191,7 +226,7 @@ mod tests {
             "poll": [],
             "url": 5,
         }));
-        assert_eq!(post.content("a.example", &[]), "");
+        assert_eq!(post.content("a.example", &[], true), "");
         assert_eq!(post.url, None);
     }
 }

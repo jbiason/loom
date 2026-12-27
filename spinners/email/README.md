@@ -11,7 +11,8 @@ It reads your own mailbox, so you don't need another address.
 <img src="screenshot.png" width="600" alt="Two knots in Loom. The first, on the thread My Travels, has a heading, text with a list, a photo and a PDF file; the second, on the thread Journal, has a heading and a line of text">
 
 The knot has the date and time of the email. You can write Markdown in it, and
-your signature is left out.
+your signature is left out. If a photo says where it was taken, the knot gets
+that place, and a globe that opens it on a map.
 
 ## Before you decide
 
@@ -28,8 +29,9 @@ your signature is left out.
   is add a knot: an email can't change or delete another one.
 - **Knots don't show right away.** The spinner looks for new emails every 5
   minutes, unless you choose another time.
-- **The place in a photo isn't used.** Loom only offers that for the photos you
-  add in it.
+- **The place in a photo is used without asking,** the first one if there are
+  several. To leave it out, remove it from the knot in Loom, or from the photo
+  before sending it. Its date isn't used: the knot keeps the email's.
 
 **Your mailbox isn't changed,** and emails aren't marked as read, unless you ask
 for them to be [archived](#archiving). Each email is brought once, so the

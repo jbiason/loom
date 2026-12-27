@@ -5,3 +5,12 @@
 mod attachments;
 mod entries;
 mod health;
+
+use serde::{Deserialize, Serialize};
+
+/// A place, in degrees: where an entry happened, or a photo was taken.
+#[derive(Deserialize, Serialize)]
+struct LocationBody {
+    lat: f64,
+    lon: f64,
+}

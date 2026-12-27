@@ -114,11 +114,21 @@ pub struct Entry<'a> {
     pub source_url: Option<&'a str>,
 }
 
-/// Where an entry happened, in degrees.
-#[derive(Clone, Copy, Debug, Serialize)]
+/// Where an entry happened, or a photo was taken, in degrees.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Location {
     pub lat: f64,
     pub lon: f64,
+}
+
+/// A file that Loom has, to attach to an entry.
+#[derive(Debug, Deserialize)]
+pub struct Uploaded {
+    /// What to list in the entry's `attachments`.
+    pub id: i32,
+
+    /// Where it was taken, if it's a photo that says it.
+    pub location: Option<Location>,
 }
 
 /// Loom's API, logged in with every request.
@@ -148,13 +158,13 @@ impl Loom {
         self.read(response)
     }
 
-    /// Uploads a file and returns its attachment id, to list in an entry's
-    /// `attachments`.
-    pub fn upload(&self, name: &str, content_type: &str, content: Vec<u8>) -> Result<i32, Error> {
-        #[derive(Deserialize)]
-        struct Uploaded {
-            id: i32,
-        }
+    /// Uploads a file, to attach to an entry sent after it.
+    pub fn upload(
+        &self,
+        name: &str,
+        content_type: &str,
+        content: Vec<u8>,
+    ) -> Result<Uploaded, Error> {
         let request = self
             .client
             .post(format!("{}/v1/attachments?name={}", self.api, encode(name)))
@@ -162,7 +172,7 @@ impl Loom {
             .header("content-type", content_type)
             .body(content);
         let response = self.send(request)?;
-        self.read::<Uploaded>(response).map(|uploaded| uploaded.id)
+        self.read(response)
     }
 
     /// Sends an entry, known by `source` and its id there, replacing the one

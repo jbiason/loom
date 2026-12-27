@@ -62,6 +62,7 @@ pub fn first_run(name: &str, api: Option<&str>, from: Option<&Start>) -> Result<
     let config = Config {
         thread,
         replies: false,
+        descriptions: false,
         interval: config::default_interval(),
         loom,
         server: ServerConfig {

@@ -238,11 +238,15 @@ percent-encoded. `Content-Type` is the file's type, and decides how it shows:
 
 Answers `201` with:
 
-| Field          | What it is                                                          |
-| -------------- | ------------------------------------------------------------------- |
-| `id`           | What to list in a knot's `attachments`                              |
-| `sha256`       | The SHA-256 of the file                                             |
-| `content_type` | The file's type. If Loom already had the same file, the one it had  |
+| Field          | What it is                                                           |
+| -------------- | -------------------------------------------------------------------- |
+| `id`           | What to list in a knot's `attachments`                               |
+| `sha256`       | The SHA-256 of the file                                              |
+| `content_type` | The file's type. If Loom already had the same file, the one it had   |
+| `location`     | Where a photo was taken, in degrees. Missing if the file doesn't say |
+
+Loom doesn't use that `location` by itself. To place the knot there, send it as
+the knot's own.
 
 ### `PUT /v1/entries/{source}/{id}`
 

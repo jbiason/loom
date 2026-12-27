@@ -529,6 +529,17 @@ body > header .thread-filter select {
 
 /* Headings at sizes that fit a card, instead of Pico's page sizes, so they
    don't outgrow the month's name. */
+/* Pico gives quotes space inside and outside, besides the margin of their last
+   paragraph. */
+.entry-content blockquote {
+  margin-top: 0;
+  padding-block: 0;
+}
+
+.entry-content blockquote > :last-child {
+  margin-bottom: 0;
+}
+
 .entry-content :is(h1, h2, h3, h4, h5, h6) {
   font-size: 1rem;
 }

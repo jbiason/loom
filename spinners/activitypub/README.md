@@ -27,8 +27,8 @@ hidden.
   itself, and your journal shouldn't lose them.
 - **Editing a post replaces its knot,** and undoes the changes you made to it in
   Loom. The spinner looks for edits in your 40 latest posts.
-- **Some things are left out:** the descriptions of images, and the votes in a
-  poll.
+- **Some things are left out:** the votes in a poll, and the descriptions of
+  images, unless you [ask for them](#descriptions-of-images).
 
 It's made for Mastodon and Pixelfed. Other servers with the same API as Mastodon
 may work, but aren't tested.
@@ -106,20 +106,37 @@ their knots, and brings back the ones you deleted there.
 They are in `~/.config/loom/spinners/mastodon.toml`, or the name you gave the
 account. Start the spinner again after changing them.
 
-| Setting    | Default | What it is                                        |
-| ---------- | ------- | ------------------------------------------------- |
-| `thread`   |         | The thread that the knots go in                   |
-| `replies`  | `false` | Whether to bring your replies to other people too |
-| `interval` | `15`    | How many minutes to wait between checks           |
+| Setting        | Default | What it is                                        |
+| -------------- | ------- | ------------------------------------------------- |
+| `thread`       |         | The thread that the knots go in                   |
+| `replies`      | `false` | Whether to bring your replies to other people too |
+| `descriptions` | `false` | Whether to bring the descriptions of images too   |
+| `interval`     | `15`    | How many minutes to wait between checks           |
 
-`replies` only counts for the posts from then on. For the older replies, use
-`--from` too.
+`replies` and `descriptions` only count for the posts from then on. For the
+older ones, use `--from` too.
 
 `spinner-activitypub --help` lists the options for the command line, such as
 `--interval 30`, or `--once` to check once and exit.
 
 **Keep that file to yourself,** since the login in it can read your whole
 account.
+
+### Descriptions of images
+
+With `descriptions = true`, what you write as the description (alt text) of an
+image, video or audio becomes a quote at the end of the knot. If the post has
+several files, each quote tells which one it's about:
+
+```markdown
+> **Image 1:** A lighthouse on a cliff.
+
+> **Image 3:** A seagull stealing a sandwich.
+```
+
+It's off by default because many descriptions only tell what the image shows,
+for people who can't see it. In your own journal, the image is right there. Turn
+it on if you use them to tell more, or if they help you.
 
 ---
 

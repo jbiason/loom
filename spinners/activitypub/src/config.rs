@@ -29,6 +29,11 @@ pub struct Config {
     #[serde(default)]
     pub replies: bool,
 
+    /// Whether to bring the descriptions of images and other files (alt text)
+    /// too.
+    #[serde(default)]
+    pub descriptions: bool,
+
     /// How many minutes to wait between checks for new posts.
     #[serde(default = "default_interval")]
     pub interval: NonZeroU32,
@@ -81,6 +86,7 @@ mod tests {
         let config = Config {
             thread: "Toots \"quoted\"".to_owned(),
             replies: true,
+            descriptions: true,
             interval: default_interval(),
             loom: LoomConfig {
                 url: "http://127.0.0.1:8081".to_owned(),

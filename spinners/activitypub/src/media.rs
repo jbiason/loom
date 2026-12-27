@@ -19,6 +19,9 @@ pub struct Media {
 
     /// Empty while the server still works on it.
     pub url: Option<String>,
+
+    /// What it shows, as plain text, written by the user for who can't see it.
+    description: Option<String>,
 }
 
 /// A downloaded file.
@@ -51,17 +54,40 @@ impl Media {
         }
     }
 
+    /// What it is, with its number if there are others ("Image 2").
+    fn title(&self, number: Option<usize>) -> String {
+        match number {
+            Some(number) => format!("{} {number}", self.label()),
+            None => self.label().to_owned(),
+        }
+    }
+
     /// The name to give the file in Loom ("Image 2.jpg"), numbered if there
     /// are others. The servers only have random names for them.
     pub fn file_name(&self, number: Option<usize>) -> String {
-        let mut name = self.label().to_owned();
-        if let Some(number) = number {
-            name.push_str(&format!(" {number}"));
-        }
+        let mut name = self.title(number);
         if let Some(extension) = self.url.as_deref().and_then(extension) {
             name.push_str(&format!(".{extension}"));
         }
         name
+    }
+
+    /// Its description as a quote in Markdown, if it has one. It starts with
+    /// what it's about ("Image 2:") if there are other files.
+    pub fn quote(&self, number: Option<usize>) -> Option<String> {
+        let description = self.description.as_deref()?.trim();
+        if description.is_empty() {
+            return None;
+        }
+        let mut lines: Vec<_> = description.lines().map(markdown::line).collect();
+        if number.is_some() {
+            lines[0] = format!("**{}:** {}", self.title(number), lines[0]);
+        }
+        let lines: Vec<_> = lines
+            .iter()
+            .map(|line| format!("> {line}").trim_end().to_owned())
+            .collect();
+        Some(lines.join("\n"))
     }
 
     /// A link to it in Markdown, if it has an address.
@@ -173,6 +199,7 @@ mod tests {
             Media {
                 kind: kind.to_owned(),
                 url: Some(url.to_owned()),
+                description: None,
             }
             .file_name(number)
         };

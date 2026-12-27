@@ -15,7 +15,8 @@ use topcoat::{
     },
 };
 
-use crate::{api::error_response, storage::Storage, upload};
+use super::LocationBody;
+use crate::{api::error_response, photo, storage::Storage, upload};
 
 #[query_params(error = bad_request)]
 struct UploadQuery {
@@ -33,6 +34,11 @@ struct Uploaded {
     /// The type it's stored with: the one sent, or, for content stored
     /// before, the one it was first uploaded with.
     content_type: String,
+
+    /// Where it was taken, if it's a photo that says it. Loom doesn't use it by
+    /// itself: whoever sends the entry may give it that location.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    location: Option<LocationBody>,
 }
 
 /// Limits how large an upload can be (see `upload::with_limit`).
@@ -60,7 +66,7 @@ pub(super) async fn add_attachment(cx: &Cx, content: Bytes) -> Result<Response> 
         context::<Storage>(cx),
         name.as_deref(),
         content_type.as_deref(),
-        content,
+        content.clone(),
     )
     .await;
     let (attachment, file) = match added {
@@ -72,6 +78,11 @@ pub(super) async fn add_attachment(cx: &Cx, content: Bytes) -> Result<Response> 
             return error_response(cx, StatusCode::INTERNAL_SERVER_ERROR, &error.to_string());
         }
     };
+    let location = if file.content_type.starts_with("image/") {
+        photo::read(&content).location
+    } else {
+        None
+    };
     (
         StatusCode::CREATED,
         HeaderMap::new(),
@@ -79,6 +90,10 @@ pub(super) async fn add_attachment(cx: &Cx, content: Bytes) -> Result<Response> 
             id: attachment.id,
             sha256: file.sha256,
             content_type: file.content_type,
+            location: location.map(|location| LocationBody {
+                lat: location.latitude(),
+                lon: location.longitude(),
+            }),
         }),
     )
         .into_response(cx)

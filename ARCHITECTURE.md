@@ -365,7 +365,11 @@ Some details:
   any size. If Loom refuses one, the spinner logs an error and sends the post
   without it.
 - **Files are named by what they are** ("Image 2.jpg"), since the servers
-  only have random names for them. Their descriptions aren't brought.
+  only have random names for them.
+- **Descriptions of files (alt text) are only brought with
+  `descriptions = true`** in the configuration, since many only tell what the
+  image shows, for who can't see it. They are quotes at the end of the text,
+  each starting with what it's about ("Image 2:") if the post has several files.
 
 ### Email (`spinner-email`)
 
@@ -444,6 +448,9 @@ The text and files:
   undoes the links that email programs make inside `[text](address)`.
 - **The signature is left out** if it comes after the standard line (`-- `) and
   has at most 10 lines. More than that is probably a forwarded email.
+- **The place is the first photo's that has one.** Loom finds it, and answers
+  with it when the photo is uploaded. The photo's date isn't used: the email's
+  is when the user wrote it.
 - **Images in the middle of the text are attached** like any file. PGP and
   S/MIME signatures and keys are left out.
 
@@ -1070,6 +1077,8 @@ during a big import misses some, and shows them after a reload.
     configured timezone's.
   - Values that make no sense (a latitude past the poles, a 13th month)
     are left out, as is anything from a file that can't be read.
+  - The API's answer to an upload has the photo's place, for a program to
+    send it with the entry if it wants. The email spinner does.
 - **Unused files are removed at startup.** Removing an attachment, or deleting
   an entry or thread, only deletes rows. When Loom starts, a sweep deletes
   uploads left without an entry for over 24 hours, then the files no
@@ -1093,10 +1102,10 @@ during a big import misses some, and shows them after a reload.
   key, the link opens it on OpenStreetMap's site, which is its address.
 - **A location can't be typed,** only removed: the edit panel shows it
   read-only, with a button that removes it. Locations come from elsewhere
-  (photos, see [Attachments](#attachments); later, spinners): picking one on a map would first need finding the
-  place, and OpenStreetMap's search (Nominatim) is weak for many places, and
-  would send what's typed to an outside server. The form is still checked
-  when saved, since it can be changed in the browser.
+  (photos, see [Attachments](#attachments), and the API): picking one on a map
+  would first need finding the place, and OpenStreetMap's search (Nominatim) is
+  weak for many places, and would send what's typed to an outside server. The
+  form is still checked when saved, since it can be changed in the browser.
 - **GPX and KML files are read in the browser.** `map.js` fetches the
   attachment, parses it with `DOMParser`, and tells the format by the root
   element (not the file's name):

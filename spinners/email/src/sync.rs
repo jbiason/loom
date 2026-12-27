@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, io, iter};
 
 use chrono::NaiveDate;
-use loom_client::Loom;
+use loom_client::{Loom, Uploaded};
 
 use crate::{
     config::{Config, Since},
@@ -325,8 +325,13 @@ impl Sync<'_> {
         let body = Body::read(&whole);
         let content = email::content(&subject, &body.text);
         let mut attachments = Vec::new();
+        let mut location = None;
         for file in body.files {
-            attachments.extend(self.upload_file(&id, file)?);
+            if let Some(uploaded) = self.upload_file(&id, file)? {
+                attachments.push(uploaded.id);
+                // The first photo that has one.
+                location = location.or(uploaded.location);
+            }
         }
         // Loom would refuse it every time.
         if content.is_empty() && attachments.is_empty() {
@@ -338,7 +343,7 @@ impl Sync<'_> {
             thread: &filter.thread,
             content: &content,
             attachments: &attachments,
-            location: None,
+            location,
             source_url: None,
         };
         match self.loom.put(self.source, &id, &entry) {
@@ -358,17 +363,17 @@ impl Sync<'_> {
         }
     }
 
-    /// Uploads a file of the email `id`, and returns its attachment id. Loom
-    /// refusing it isn't an error: the email goes without it, since it would be
-    /// refused again (it's over the limit, which only Loom knows, or empty).
-    /// Loom not working is. The files already uploaded are then deleted by Loom
-    /// after a day, and uploaded again with the email.
-    fn upload_file(&self, id: &str, file: File) -> Result<Option<i32>, Error> {
+    /// Uploads a file of the email `id`. Loom refusing it isn't an error: the
+    /// email goes without it, since it would be refused again (it's over the
+    /// limit, which only Loom knows, or empty). Loom not working is. The files
+    /// already uploaded are then deleted by Loom after a day, and uploaded again
+    /// with the email.
+    fn upload_file(&self, id: &str, file: File) -> Result<Option<Uploaded>, Error> {
         match self
             .loom
             .upload(&file.name, &file.content_type, file.content)
         {
-            Ok(attachment) => Ok(Some(attachment)),
+            Ok(uploaded) => Ok(Some(uploaded)),
             Err(error @ loom_client::Error::Refused { status, .. })
                 if !status.is_server_error() =>
             {

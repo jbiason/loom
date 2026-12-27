@@ -214,7 +214,7 @@ fn import(
         };
         let extension = path.extension().unwrap_or_default().to_string_lossy();
         match loom.upload(&name, loom_client::content_type(&extension), content) {
-            Ok(id) => attachments.push(id),
+            Ok(uploaded) => attachments.push(uploaded.id),
             Err(error) => {
                 tracing::warn!(uuid = entry.uuid, path = %path.display(), %error, "Failed to upload a file; left out");
             }
