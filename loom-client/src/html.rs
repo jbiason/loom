@@ -19,6 +19,10 @@ pub enum LinkAs {
     Text,
 }
 
+/// The spaces a line may have: usual ones, which HTML joins, and non-breaking
+/// ones, with which email programs keep the others.
+const SPACES: [char; 2] = [' ', '\u{a0}'];
+
 /// How to write the text.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Text {
@@ -27,7 +31,8 @@ pub enum Text {
     Literal,
     /// As something typed for Loom, such as an email: it may have Markdown, so
     /// it isn't escaped, and bold and italic are written as Markdown too. A
-    /// `<div>` is a line, not a paragraph, as in email programs.
+    /// `<div>` is a line, not a paragraph, as in email programs, and the spaces
+    /// at the start of a line and what's in a `<pre>` stay as they were typed.
     Markdown,
 }
 
@@ -44,6 +49,7 @@ pub fn to_markdown(html: &str, text: Text, link_as: impl Fn(&str, &str) -> LinkA
         marks: Vec::new(),
         link: None,
         hidden: false,
+        pre: false,
         blank: false,
         item: false,
     };
@@ -79,6 +85,8 @@ struct Writer<'a> {
     link: Option<Link>,
     /// Whether it's inside a tag whose text isn't shown.
     hidden: bool,
+    /// Whether it's inside a `<pre>` whose lines and spaces are kept.
+    pre: bool,
     /// Whether the next line starts a paragraph.
     blank: bool,
     /// Whether the current line is a list's item.
@@ -95,9 +103,18 @@ impl Writer<'_> {
         if self.hidden {
             return;
         }
-        match &mut self.link {
-            Some(link) => link.text.push_str(text),
-            None => self.text.push_str(text),
+        if let Some(link) = &mut self.link {
+            link.text.push_str(text);
+        } else if self.pre {
+            for (at, line) in text.split('\n').enumerate() {
+                if at > 0 {
+                    self.end_line();
+                }
+                let line = line.replace('\t', "    ").replace(' ', "\u{a0}");
+                self.text.push_str(&line);
+            }
+        } else {
+            self.text.push_str(text);
         }
     }
 
@@ -124,10 +141,15 @@ impl Writer<'_> {
             b"tr" => self.break_line(),
             b"td" | b"th" => self.text(" "),
             b"div" if is_markdown => self.break_line(),
-            b"p" | b"div" | b"blockquote" | b"pre" | b"ul" | b"ol" | b"h1" | b"h2" | b"h3"
-            | b"h4" | b"h5" | b"h6" => {
+            b"p" | b"div" | b"blockquote" | b"ul" | b"ol" | b"h1" | b"h2" | b"h3" | b"h4"
+            | b"h5" | b"h6" => {
                 self.end_line();
                 self.blank = true;
+            }
+            b"pre" => {
+                self.end_line();
+                self.blank = true;
+                self.pre = opening && is_markdown;
             }
             _ => {}
         }
@@ -147,13 +169,15 @@ impl Writer<'_> {
 
     /// Writes a closing mark. The spaces go after it: `**a **` isn't bold.
     fn end_mark(&mut self, mark: &str) {
-        let end = self.line.trim_end_matches(' ').len();
+        let end = self.line.trim_end_matches(SPACES).len();
         self.line.insert_str(end, mark);
     }
 
-    /// Ends the current line, if it has anything.
+    /// Ends the current line, if it has anything. Non-breaking spaces count:
+    /// alone, they're how some email programs write an empty line.
     fn break_line(&mut self) {
-        if !self.line.is_empty() || !self.text.trim().is_empty() || self.link.is_some() {
+        let has_text = self.text.contains(|c: char| !c.is_ascii_whitespace());
+        if !self.line.is_empty() || has_text || self.link.is_some() {
             self.end_line();
         }
     }
@@ -169,7 +193,10 @@ impl Writer<'_> {
             }
         }
         let line = std::mem::take(&mut self.line);
-        let line = line.trim_matches(' ');
+        let mut line = line.trim_matches(' ').to_owned();
+        if self.text_as == Text::Markdown {
+            line = line.replace('\u{a0}', " ").trim_end().to_owned();
+        }
         if line.is_empty() {
             self.blank = true;
             return;
@@ -181,8 +208,8 @@ impl Writer<'_> {
         let marker = if self.item { "- " } else { "" };
         self.item = false;
         let line = match self.text_as {
-            Text::Literal => escape_start(line),
-            Text::Markdown => line.to_owned(),
+            Text::Literal => escape_start(&line),
+            Text::Markdown => line,
         };
         self.lines.push(format!("{marker}{line}"));
     }
@@ -192,17 +219,17 @@ impl Writer<'_> {
         let text = std::mem::take(&mut self.text);
         let text = match self.text_as {
             Text::Literal => escape(&collapse(&text), self.line.chars().next_back()),
-            // Email programs keep spaces with non-breaking ones.
-            Text::Markdown => collapse(&text.replace('\u{a0}', " ")),
+            Text::Markdown => collapse(&text),
         };
         self.push(&text);
     }
 
     /// Adds Markdown to the line, after the marks that weren't written yet.
     fn push(&mut self, markdown: &str) {
-        let shown = markdown.trim_start_matches(' ');
-        if shown.len() < markdown.len() && !self.line.ends_with(' ') {
-            self.line.push(' ');
+        let shown = markdown.trim_start_matches(SPACES);
+        let spaces = &markdown[..markdown.len() - shown.len()];
+        if spaces != " " || !self.line.ends_with(' ') {
+            self.line.push_str(spaces);
         }
         if shown.is_empty() {
             return;
@@ -223,6 +250,12 @@ impl Writer<'_> {
         let shown = collapse(&text);
         let shown = shown.trim_matches(' ');
         let is_web = href.starts_with("https://") || href.starts_with("http://");
+        // Someone typed `[this](https://…)`, and the email program made the
+        // address a link.
+        if is_web && self.text_as == Text::Markdown && self.text.ends_with("](") {
+            self.text(&href.replace(' ', "%20"));
+            return;
+        }
         let link_as = if is_web {
             (self.link_as)(&href, shown)
         } else {
@@ -365,6 +398,45 @@ mod tests {
             convert_typed("<p># Title</p><p>- a_b<br>- *c* [d](https://d.example)</p>"),
             "# Title\n\n- a_b\n- *c* [d](https://d.example)"
         );
+    }
+
+    #[test]
+    fn keeps_typed_spaces() {
+        for (html, markdown) in [
+            (
+                "<div>- a</div>\n <div>&nbsp; &nbsp; - b</div><div>- c&nbsp;</div>",
+                "- a\n    - b\n- c",
+            ),
+            ("<div>&nbsp;&nbsp;<b>a&nbsp;</b>b</div>", "  **a** b"),
+            ("a<div>&nbsp; </div>b", "a\n\nb"),
+            (
+                "<pre># A\n\n- b\n\t- c\n```\n  d &lt;  <b>e</b>\n```\n</pre>f\n  g",
+                "# A\n\n- b\n    - c\n```\n  d <  **e**\n```\n\nf g",
+            ),
+        ] {
+            assert_eq!(convert_typed(html), markdown, "{html}");
+        }
+        assert_eq!(convert("<pre>a\n  b</pre>"), "a b");
+    }
+
+    #[test]
+    fn keeps_typed_links() {
+        for (html, markdown) in [
+            (
+                r#"[a](<a href="https://x.example/a">https://x.example/a</a>)."#,
+                "[a](https://x.example/a).",
+            ),
+            (
+                r#"[<b>a</b>](<a href="https://x.example/a)">https://x.example/a)</a>"#,
+                "[**a**](https://x.example/a)",
+            ),
+            (
+                r#"[a](<a href="http://x.example">x.example</a>)"#,
+                "[a](http://x.example)",
+            ),
+        ] {
+            assert_eq!(convert_typed(html), markdown, "{html}");
+        }
     }
 
     #[test]
