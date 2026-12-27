@@ -224,13 +224,16 @@ closed.
 
 `spool-dayone --user NAME path/to/Journal.json` imports one journal of an
 unzipped Day One JSON export: the export has one JSON file per journal, and
-the journals' files next to them (`photos/`, `videos/`, `pdfs/`, named by
-their MD5 and type). The thread it offers is the file's name. For each entry:
+the journals' files next to them (`photos/`, `videos/`, `audios/`, `pdfs/`,
+named by their MD5 and type). The thread it offers is the file's name. For
+each entry:
 
-1. It uploads the entry's photos, videos and PDFs, in their order in the
-   entry, with Day One's original names when it kept them (adding the
-   extension when a name has none). A missing file (exports lack a few) is
-   reported and left out.
+1. It uploads the entry's photos, videos, recordings and PDFs, in their order
+   in the entry, with Day One's original names when it kept them (adding the
+   extension when a name has none). A recording has no name, and the journal
+   only has how its sound is encoded ("aac"), not its extension ("m4a"), so its
+   file is found by the MD5. A missing file (exports lack a few) is reported
+   and left out.
 2. It sends the entry, as `dayone`, by its UUID: `creationDate` (already
    in UTC), the location, and the text without its references to the files
    (`![](dayone-moment://...)`), which became the attachments. Tags the

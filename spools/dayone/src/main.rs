@@ -2,8 +2,8 @@
 //! Loom, through Loom's API, once.
 //!
 //! The export, unzipped, has one JSON file per journal and the journals'
-//! files next to them, in `photos/`, `videos/` and `pdfs/`, each named by
-//! its MD5 and type. The spool asks for the password, and for the thread to
+//! files next to them, in `photos/`, `videos/`, `audios/` and `pdfs/`, each
+//! named by its MD5 and type. The spool asks for the password, and for the thread to
 //! import into if it isn't given, uploads each entry's files, then sends the
 //! entry, known by its Day One UUID: running it again replaces the entries
 //! instead of adding them twice.
@@ -43,8 +43,8 @@ struct Cli {
     #[arg(long, value_parser = NonEmptyStringValueParser::new())]
     thread: Option<String>,
 
-    /// The journal's JSON file, with the export's `photos/`, `videos/` and
-    /// `pdfs/` next to it.
+    /// The journal's JSON file, with the export's `photos/`, `videos/`,
+    /// `audios/` and `pdfs/` next to it.
     journal: PathBuf,
 }
 
@@ -71,6 +71,8 @@ struct Entry {
     #[serde(default)]
     videos: Vec<Media>,
     #[serde(default)]
+    audios: Vec<Recording>,
+    #[serde(default)]
     pdf_attachments: Vec<Media>,
 }
 
@@ -95,6 +97,25 @@ struct Media {
     /// The original name, when Day One kept it.
     filename: Option<String>,
     pdf_name: Option<String>,
+}
+
+/// An audio recording of an entry. It has a `format` instead of a type, but
+/// that's how the sound is encoded ("aac"), not the file's extension ("m4a").
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Recording {
+    md5: String,
+    #[serde(default)]
+    order_in_entry: i64,
+}
+
+/// A file of an entry, in the export.
+#[derive(Debug, PartialEq)]
+struct EntryFile {
+    path: PathBuf,
+
+    /// The name to give it in Loom.
+    name: String,
 }
 
 /// Imports a journal exported from Day One.
@@ -182,19 +203,8 @@ fn import(
     thread: &str,
     entry: &Entry,
 ) -> Result<bool, loom_client::Error> {
-    let mut media: Vec<(&str, &Media)> = entry
-        .photos
-        .iter()
-        .map(|media| ("photos", media))
-        .chain(entry.videos.iter().map(|media| ("videos", media)))
-        .chain(entry.pdf_attachments.iter().map(|media| ("pdfs", media)))
-        .collect();
-    media.sort_by_key(|(_, media)| media.order_in_entry);
-
     let mut attachments = Vec::new();
-    for (directory, media) in media {
-        let file_name = format!("{}.{}", media.md5, media.kind);
-        let path = folder.join(directory).join(&file_name);
+    for EntryFile { path, name } in files(folder, entry) {
         let content = match std::fs::read(&path) {
             Ok(content) => content,
             Err(error) => {
@@ -202,8 +212,8 @@ fn import(
                 continue;
             }
         };
-        let name = file_name_for(media, &file_name);
-        match loom.upload(&name, loom_client::content_type(&media.kind), content) {
+        let extension = path.extension().unwrap_or_default().to_string_lossy();
+        match loom.upload(&name, loom_client::content_type(&extension), content) {
             Ok(id) => attachments.push(id),
             Err(error) => {
                 tracing::warn!(uuid = entry.uuid, path = %path.display(), %error, "Failed to upload a file; left out");
@@ -223,6 +233,48 @@ fn import(
         source_url: None,
     };
     loom.put(SOURCE, &entry.uuid, &body)
+}
+
+/// An entry's files in the export at `folder`, in their order in the entry.
+fn files(folder: &Path, entry: &Entry) -> Vec<EntryFile> {
+    let media = [
+        ("photos", &entry.photos),
+        ("videos", &entry.videos),
+        ("pdfs", &entry.pdf_attachments),
+    ];
+    let media = media.into_iter().flat_map(|(directory, media)| {
+        media.iter().map(move |media| {
+            let stored = format!("{}.{}", media.md5, media.kind);
+            let file = EntryFile {
+                path: folder.join(directory).join(&stored),
+                name: file_name_for(media, &stored),
+            };
+            (media.order_in_entry, file)
+        })
+    });
+    let recordings = entry.audios.iter().map(|recording| {
+        let path = recording_path(&folder.join("audios"), &recording.md5);
+        let extension = path.extension().unwrap_or_default().to_string_lossy();
+        let file = EntryFile {
+            name: format!("Recording.{extension}"),
+            path,
+        };
+        (recording.order_in_entry, file)
+    });
+    let mut files: Vec<_> = media.chain(recordings).collect();
+    files.sort_by_key(|(order, _)| *order);
+    files.into_iter().map(|(_, file)| file).collect()
+}
+
+/// The recording with this MD5 in `directory`, whatever its extension, since
+/// the journal doesn't tell it. If there's none, it's the usual path.
+fn recording_path(directory: &Path, md5: &str) -> PathBuf {
+    let found = std::fs::read_dir(directory).ok().and_then(|files| {
+        files
+            .filter_map(|file| Some(file.ok()?.path()))
+            .find(|path| path.file_stem().is_some_and(|stem| stem == md5))
+    });
+    found.unwrap_or_else(|| directory.join(format!("{md5}.m4a")))
 }
 
 /// The name to give a Day One file: the original name, when Day One kept
@@ -318,6 +370,8 @@ fn ask(question: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::{env, fs};
+
     use super::*;
 
     #[test]
@@ -347,6 +401,38 @@ mod tests {
         // "#cars" isn't "#car".
         assert_eq!(content("#cars", &tags[2..]), "#cars\n\n#car");
         assert_eq!(content("", &tags[..1]), "#Travels");
+    }
+
+    #[test]
+    fn finds_files_in_order() {
+        let folder = env::temp_dir().join(format!("spool-dayone-{}", process::id()));
+        fs::create_dir_all(folder.join("audios")).unwrap();
+        fs::write(folder.join("audios/abc.mp3"), "").unwrap();
+        let entry: Entry = serde_json::from_str(
+            r#"{
+                "uuid": "1",
+                "creationDate": "2026-12-27T12:00:00Z",
+                "photos": [{"md5": "fed", "type": "jpeg", "orderInEntry": 2}],
+                "audios": [
+                    {"md5": "missing", "format": "aac", "orderInEntry": 3},
+                    {"md5": "abc", "format": "aac", "orderInEntry": 1}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let files = files(&folder, &entry);
+        fs::remove_dir_all(&folder).unwrap();
+
+        let expected = [
+            ("audios/abc.mp3", "Recording.mp3"),
+            ("photos/fed.jpeg", "fed.jpeg"),
+            ("audios/missing.m4a", "Recording.m4a"),
+        ]
+        .map(|(path, name)| EntryFile {
+            path: folder.join(path),
+            name: name.to_owned(),
+        });
+        assert_eq!(files, expected);
     }
 
     #[test]

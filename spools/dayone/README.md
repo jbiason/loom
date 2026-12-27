@@ -2,8 +2,8 @@
 
 `spool-dayone` imports a journal from [Day One](https://dayoneapp.com) into
 [Loom](../../README.md), from the file that Day One exports. Each entry becomes
-a knot, with its photos, videos, PDFs, tags and place. You run it once for each
-journal.
+a knot, with its photos, videos, recordings, PDFs, tags and place. You run it
+once for each journal.
 
 ## How it looks in Loom
 
@@ -14,11 +14,10 @@ place on a map.
 
 ## Before you decide
 
-- **Audio recordings aren't imported.** Their entries are, without them, and the
-  spool doesn't tell which ones had any.
 - **Some details are left out:** the weather, the music, the activity, and which
   entries are favorites or pinned.
-- **Photos move to the end of the knot,** wherever they were in the text.
+- **Photos and other files move to the end of the knot,** wherever they were in
+  the text.
 - **It's a single import.** What you write in Day One later doesn't come by
   itself. You can export and import again, but that also undoes the changes you
   made in Loom to the knots that came from there.
@@ -71,8 +70,8 @@ are already in Loom are replaced, not added twice.
 
 - **Tags** are in the last line, such as `#Outdoors, #Family trip`, unless the
   text has them already.
-- **A photo or video may be missing,** if it isn't in the export or is over
-  Loom's limit. The spool says which one in the terminal.
+- **A file may be missing,** if it isn't in the export or is over Loom's limit.
+  The spool says which one in the terminal.
 - **The time may not be the one you remember,** if you wrote the entry in
   another timezone: Loom shows all of them in its own.
 

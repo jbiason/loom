@@ -252,6 +252,7 @@ pub fn content_type(extension: &str) -> &'static str {
         "webm" => "video/webm",
         "mp3" => "audio/mpeg",
         "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
         "ogg" | "oga" | "opus" => "audio/ogg",
         "wav" => "audio/wav",
         "flac" => "audio/flac",
