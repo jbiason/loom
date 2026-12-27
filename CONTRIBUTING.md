@@ -10,7 +10,8 @@ you. How Loom works, and why, is in [ARCHITECTURE.md](ARCHITECTURE.md).
   save the result). The main work is several of those steps, not one: its
   flow, with any loop, stays in `main`, and only the details of a step move
   to a function. A `main` that ends in a `run()` that does everything hides
-  what the program does.
+  what the program does. With commands, `main` has the `match`, down to the
+  subcommands, and each arm calls a function named after its command.
 - **Logging macros keep their namespace:** `tracing::info!`, not
   `use tracing::info`. The names are generic, and this shows where they come
   from.

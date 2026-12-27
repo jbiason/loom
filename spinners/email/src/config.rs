@@ -3,14 +3,14 @@
 //!
 //! The first run writes it.
 
-use std::{collections::HashSet, fs, io, num::NonZeroU32};
+use std::{collections::HashSet, fmt, fs, io, num::NonZeroU32, str::FromStr};
 
 use chrono::NaiveDate;
 use loom_client::spinner::config::write_private;
 pub use loom_client::spinner::config::{LoomConfig, parse_name, path};
 use serde::{Deserialize, Serialize};
 
-use crate::tls::Fingerprint;
+use crate::{mailbox::INBOX, tls::Fingerprint};
 
 /// Errors from the configuration file.
 #[derive(Debug, thiserror::Error)]
@@ -82,8 +82,56 @@ pub struct Filter {
     pub keyword: Option<String>,
     /// The folder whose emails go to the thread, by its readable name.
     pub folder: Option<String>,
-    /// The folder's emails from before this day are ignored.
-    pub since: Option<NaiveDate>,
+    /// Which of the folder's emails to bring; all of them, without it.
+    pub since: Option<Since>,
+}
+
+/// The limit for the emails of a folder: a day (`2026-12-01`), or `now`.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Since {
+    /// The ones sent on this day or later.
+    Day(NaiveDate),
+    /// The ones that get to the folder after the filter is added, whenever
+    /// they were sent: they may be moved there later.
+    Now,
+}
+
+impl fmt::Display for Since {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Day(day) => day.fmt(f),
+            Self::Now => f.write_str("now"),
+        }
+    }
+}
+
+impl FromStr for Since {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        match text {
+            "now" => Ok(Self::Now),
+            day => day
+                .parse()
+                .map(Self::Day)
+                .map_err(|_| format!("{day:?} isn't a day (such as 2026-12-01) or `now`")),
+        }
+    }
+}
+
+impl TryFrom<String> for Since {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        text.parse()
+    }
+}
+
+impl From<Since> for String {
+    fn from(since: Since) -> Self {
+        since.to_string()
+    }
 }
 
 /// Checks a keyword, given with or without its `@`, and returns it in
@@ -112,7 +160,7 @@ pub fn parse_address(address: &str) -> Result<String, String> {
             if !user.is_empty()
                 && !host.is_empty()
                 && !host.contains('@')
-                && !address.contains(|c: char| c.is_whitespace() || "<>,".contains(c)) =>
+                && !address.contains(|c: char| c.is_whitespace() || "<>,\"\\".contains(c)) =>
         {
             Ok(address.to_lowercase())
         }
@@ -120,10 +168,16 @@ pub fn parse_address(address: &str) -> Result<String, String> {
     }
 }
 
+/// Loads the configuration of `name`, or returns `None` if it doesn't exist.
+/// The error says which file it is.
+pub fn load(name: &str) -> Result<Option<Config>, String> {
+    Config::load(name).map_err(|error| format!("failed to load {}: {error}", path(name).display()))
+}
+
 impl Config {
     /// Loads the configuration of `name`, or returns `None` if it doesn't
     /// exist.
-    pub fn load(name: &str) -> Result<Option<Self>, Error> {
+    fn load(name: &str) -> Result<Option<Self>, Error> {
         match fs::read_to_string(path(name)) {
             Ok(text) => Self::read(&text).map(Some),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -138,8 +192,8 @@ impl Config {
     }
 
     /// Checks what the types can't, since the file may be written by hand,
-    /// and puts addresses and keywords in lowercase.
-    fn check(&mut self) -> Result<(), String> {
+    /// and writes addresses, keywords and the inbox always in the same way.
+    pub fn check(&mut self) -> Result<(), String> {
         if self.from.is_empty() {
             return Err("`from` has no addresses, so no email would be brought".to_owned());
         }
@@ -169,13 +223,22 @@ impl Config {
                     return Err(format!("two filters have the keyword {keyword:?}"));
                 }
             }
-            if let Some(folder) = &filter.folder
-                && !folders.insert(folder)
-            {
-                return Err(format!("two filters have the folder {folder:?}"));
+            if let Some(folder) = &mut filter.folder {
+                if folder.eq_ignore_ascii_case(INBOX) {
+                    INBOX.clone_into(folder);
+                }
+                if !folders.insert(folder.clone()) {
+                    return Err(format!("two filters have the folder {folder:?}"));
+                }
             }
         }
         Ok(())
+    }
+
+    /// Tells how to send an email with `keyword`.
+    pub fn how_to_send(&self, keyword: &str) -> String {
+        let address = self.from[0].replacen('@', &format!("+{keyword}@"), 1);
+        format!("Send to {address}, or with @{keyword} in the subject.")
     }
 
     /// Saves it as the configuration of `name`, readable only by the user,
@@ -235,7 +298,13 @@ mod tests {
                 Filter {
                     thread: "Trips".to_owned(),
                     folder: Some("Loom/Trips".to_owned()),
-                    since: NaiveDate::from_ymd_opt(2026, 6, 1),
+                    since: Some("2026-06-01".parse().unwrap()),
+                    ..Filter::default()
+                },
+                Filter {
+                    thread: "Work".to_owned(),
+                    folder: Some("Work".to_owned()),
+                    since: Some(Since::Now),
                     ..Filter::default()
                 },
             ],
@@ -243,6 +312,7 @@ mod tests {
         let text = toml::to_string(&config).unwrap();
         assert!(text.contains("encryption = \"starttls\""), "{text}");
         assert!(text.contains("since = \"2026-06-01\""), "{text}");
+        assert!(text.contains("since = \"now\""), "{text}");
         assert_eq!(Config::read(&text).unwrap(), config);
     }
 
@@ -271,6 +341,10 @@ mod tests {
         assert!(error(&twice).contains("two filters have the keyword \"a\""));
         let twice = filter("folder = \"A\"").repeat(2);
         assert!(error(&twice).contains("two filters have the folder \"A\""));
+        let twice = filter("folder = \"INBOX\"") + &filter("folder = \"Inbox\"");
+        assert!(error(&twice).contains("two filters have the folder \"INBOX\""));
+        let all = filter("folder = \"A\"\nsince = \"all\"");
+        assert!(error(&all).contains("isn't a day (such as 2026-12-01) or `now`"));
     }
 
     #[test]

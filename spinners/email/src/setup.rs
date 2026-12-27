@@ -7,7 +7,7 @@ use chrono::NaiveDate;
 use loom_client::terminal::{ask, ask_choice, ask_default, ask_loom, ask_optional, ask_password};
 
 use crate::{
-    config::{self, Config, Encryption, Filter, ImapConfig},
+    config::{self, Config, Encryption, Filter, ImapConfig, Since},
     mailbox::{self, Connection, Folder, INBOX, Mailbox, Start},
     state::{self, State},
 };
@@ -30,11 +30,6 @@ pub fn first_run(name: &str, api: Option<&str>) -> Result<Config, String> {
     let filter = ask_filter(&mut mailbox, &folders, &mut state)?;
     mailbox.close();
 
-    let help = filter.keyword.as_deref().map(|keyword| {
-        let address = from[0].replacen('@', &format!("+{keyword}@"), 1);
-        format!("send an email to\n{address}, or with @{keyword} in the subject")
-    });
-    let thread = filter.thread.clone();
     let config = Config {
         from,
         archive,
@@ -52,8 +47,11 @@ pub fn first_run(name: &str, api: Option<&str>) -> Result<Config, String> {
         .save(name)
         .map_err(|error| format!("failed to save {}: {error}", path.display()))?;
     println!("Saved to {}.", path.display());
-    if let Some(help) = help {
-        println!("To add a knot to {thread:?}, {help}.");
+    for filter in &config.filters {
+        if let Some(keyword) = &filter.keyword {
+            println!("To add a knot to {:?}:", filter.thread);
+            println!("{}", config.how_to_send(keyword));
+        }
     }
     Ok(config)
 }
@@ -154,11 +152,11 @@ fn ask_archive(mailbox: &mut Mailbox, folders: &[Folder]) -> Result<Option<Strin
     let archive = folders
         .iter()
         .find(|folder| folder.is_archive)
-        .or_else(|| find(folders, "Archive"));
+        .or_else(|| folders.iter().find(|folder| folder.name == "Archive"));
     let name = match archive {
         Some(folder) => folder.name.clone(),
         None => loop {
-            match find_or_list(folders, &ask("Folder to archive them in: ")) {
+            match check_folder(folders, &ask("Folder to archive them in: ")) {
                 Some(name) if name != INBOX => break name,
                 Some(_) => println!("  Error: they're already there."),
                 None => {}
@@ -192,32 +190,30 @@ fn ask_filter(
         }
     }
 
-    let mut start_at = |folder: &str, start| {
-        let position = mailbox
+    let mut position = |folder: &str, start| {
+        mailbox
             .position(folder, start)
-            .map_err(|error| error.to_string())?;
-        state.folders.insert(folder.to_owned(), position);
-        Ok::<_, String>(())
+            .map_err(|error| error.to_string())
     };
     if let Some(folder) = &filter.folder {
-        // The day is in the filter, not in the position: emails put there
-        // later can be older too.
-        match ask_start(folder, Start::All) {
-            Start::Since(day) => {
-                filter.since = Some(day);
-                start_at(folder, Start::All)?;
-            }
-            start => start_at(folder, start)?,
-        }
-    }
-    // The inbox is always read, for the keywords added later.
-    if filter.folder.as_deref() != Some(INBOX) {
-        let start = match filter.keyword {
-            Some(_) => ask_start("the inbox", Start::Now),
-            None => Start::Now,
+        // A day is only in the filter, and not in the position, since what's
+        // moved to the folder later can be older too.
+        let (since, start) = match ask_start(folder, Start::All) {
+            Start::All => (None, Start::All),
+            Start::Since(day) => (Some(Since::Day(day)), Start::All),
+            Start::Now => (Some(Since::Now), Start::Now),
         };
-        start_at(INBOX, start)?;
+        let position = position(folder, start)?;
+        state.folders.insert(folder.clone(), position);
+        filter.since = since;
     }
+    // The inbox is always read, for the keywords added later. If the filter is
+    // for all of it, that was asked already.
+    let start = match filter.keyword {
+        Some(_) if filter.folder.as_deref() != Some(INBOX) => ask_start("the inbox", Start::Now),
+        _ => Start::Now,
+    };
+    state.inbox = Some(position(INBOX, start)?);
     Ok(filter)
 }
 
@@ -234,7 +230,7 @@ fn ask_keyword() -> Option<String> {
 fn ask_folder(folders: &[Folder]) -> Option<String> {
     loop {
         let answer = ask_optional("Folder (empty for none): ")?;
-        if let Some(name) = find_or_list(folders, &answer) {
+        if let Some(name) = check_folder(folders, &answer) {
             return Some(name);
         }
     }
@@ -276,26 +272,9 @@ fn ask_yes(question: &str) -> bool {
     matches!(answer.as_str(), "y" | "Y" | "yes")
 }
 
-/// The folder with this name. Only the inbox's ignores case.
-fn find<'a>(folders: &'a [Folder], name: &str) -> Option<&'a Folder> {
-    folders.iter().find(|folder| {
-        folder.name == name
-            || (folder.name.eq_ignore_ascii_case(INBOX) && name.eq_ignore_ascii_case(INBOX))
-    })
-}
-
-/// The name of the folder the user typed. If there's none, shows the ones
-/// there are.
-fn find_or_list(folders: &[Folder], name: &str) -> Option<String> {
-    if name.eq_ignore_ascii_case(INBOX) {
-        return Some(INBOX.to_owned());
-    }
-    let found = find(folders, name).map(|folder| folder.name.clone());
-    if found.is_none() {
-        println!("  Error: there's no folder {name:?}. The ones there are:");
-        for folder in folders {
-            println!("    {}", folder.name);
-        }
-    }
-    found
+/// The folder the user typed, if there's one. If not, tells which there are.
+fn check_folder(folders: &[Folder], name: &str) -> Option<String> {
+    mailbox::find_folder(folders, name)
+        .map_err(|error| println!("  Error: {error}"))
+        .ok()
 }

@@ -22,6 +22,7 @@ use tokio_rustls::{client::TlsStream, rustls::pki_types::ServerName};
 
 use crate::{
     config::{Encryption, ImapConfig},
+    email::Email,
     folder_name,
     state::Position,
     tls::{self, Rejected},
@@ -32,6 +33,9 @@ pub const INBOX: &str = "INBOX";
 
 /// How long the server may take to answer.
 const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How many emails' headers to ask for in one request.
+const HEADERS_AT_ONCE: usize = 200;
 
 /// The longest line taken before the encryption starts.
 const MAX_LINE: usize = 8 * 1024;
@@ -119,6 +123,25 @@ pub struct Folder {
     pub is_archive: bool,
 }
 
+/// The name of the folder in `folders` that the user means by `name`. Only
+/// the inbox's ignores case. If there's none, the error shows the ones there
+/// are.
+pub fn find_folder(folders: &[Folder], name: &str) -> Result<String, String> {
+    if name.eq_ignore_ascii_case(INBOX) {
+        return Ok(INBOX.to_owned());
+    }
+    if folders.iter().any(|folder| folder.name == name) {
+        return Ok(name.to_owned());
+    }
+    let names: String = folders
+        .iter()
+        .map(|folder| format!("\n    {}", folder.name))
+        .collect();
+    Err(format!(
+        "there's no folder {name:?}; the ones there are:{names}"
+    ))
+}
+
 /// Where to start reading a folder.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Start {
@@ -199,6 +222,36 @@ impl Mailbox {
             };
             Ok(Position { validity, last })
         })
+    }
+
+    /// The headers of the emails in `folder`, from the oldest: all of them, or
+    /// only the `latest`.
+    pub fn headers(&mut self, folder: &str, latest: Option<usize>) -> Result<Vec<Email>, Error> {
+        let Self { runtime, session } = self;
+        let mut uids: Vec<_> = wait(runtime, async {
+            session.examine(folder_name::encode(folder)).await?;
+            Ok(session.uid_search("ALL").await?.into_iter().collect())
+        })?;
+        uids.sort_unstable();
+        let skipped = latest.map_or(0, |latest| uids.len().saturating_sub(latest));
+
+        let mut emails = Vec::new();
+        // In parts, each with its own time to answer.
+        for uids in uids[skipped..].chunks(HEADERS_AT_ONCE) {
+            let set: Vec<_> = uids.iter().map(u32::to_string).collect();
+            let fetched: Vec<_> = wait(runtime, async {
+                let fetched = session.uid_fetch(set.join(","), "BODY.PEEK[HEADER]");
+                Ok(fetched.await?.try_collect().await?)
+            })?;
+            // An email deleted in the meantime has none.
+            emails.extend(
+                fetched
+                    .iter()
+                    .filter_map(|email| email.header())
+                    .map(Email::read),
+            );
+        }
+        Ok(emails)
     }
 
     /// Says goodbye to the server. That it fails doesn't matter.

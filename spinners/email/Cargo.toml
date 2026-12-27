@@ -11,6 +11,7 @@ chrono = { workspace = true, features = ["serde"] }
 clap.workspace = true
 futures-util = { version = "0.3.34", default-features = false }
 loom-client.workspace = true
+mail-parser = { version = "1.1.2", features = ["full_encoding"] }
 rustls-platform-verifier = "0.7.1"
 serde.workspace = true
 sha2.workspace = true
