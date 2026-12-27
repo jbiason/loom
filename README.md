@@ -76,6 +76,8 @@ refuses files over 1 MB: raise its `client_max_body_size`.
    to read your account.
 3. Leave it running. Every 15 minutes, it looks for new posts, and for edits
    to the latest ones. When started again, it goes on from where it stopped.
+   To check more or less often, set `interval`, in minutes, in the spinner's
+   configuration, or use `--interval 30`.
 
 For another account, add another spinner in Loom, and run a second one with
 another name (`spinner-activitypub pixelfed`).
@@ -101,6 +103,8 @@ don't need another address. You can write Markdown in the email.
    whose emails to accept, whether to archive them, how often to check, and
    your first filter, which tells which emails go to which thread.
 3. Leave it running. When started again, it goes on from where it stopped.
+   To change how often it checks, set `interval`, in minutes, in its
+   configuration, or use `--interval 10`.
 
 **A filter has a thread, and a keyword, a folder, or both.** One filter with the
 keyword `travels` works in both of these ways, and you choose one each time you
@@ -181,6 +185,8 @@ songs you played, and one with the songs you loved.
    thread to put them in.
 4. Leave it running. It starts with yesterday's songs, and brings each day 3
    hours after it's over. When started again, it brings the days it missed.
+   It looks for a day to bring every hour. To change that, set `interval`, in
+   minutes, in its configuration, or use `--interval 30`.
 
 Plays and loved songs can reach ListenBrainz late. The spinner then sends that
 day again, which undoes the changes you made to its knot in Loom. For plays, it

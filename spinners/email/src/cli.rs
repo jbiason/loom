@@ -1,5 +1,7 @@
 //! The command line.
 
+use std::num::NonZeroU32;
+
 use chrono::NaiveDate;
 use clap::{ArgGroup, Args, Parser, Subcommand};
 
@@ -23,6 +25,11 @@ pub struct Cli {
     /// before, and then go on as usual.
     #[arg(long, value_name = "DAY", value_parser = config::parse_day)]
     pub from: Option<NaiveDate>,
+
+    /// How many minutes to wait between checks, instead of the configured
+    /// ones.
+    #[arg(long, value_name = "MINUTES")]
+    pub interval: Option<NonZeroU32>,
 
     /// Check once and exit, instead of every few minutes.
     #[arg(long)]

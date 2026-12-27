@@ -34,6 +34,7 @@ pub fn first_run(name: &str, api: Option<&str>) -> Result<Config, String> {
         plays,
         loved,
         timezone,
+        interval: config::default_interval(),
         loom,
         listenbrainz,
     };

@@ -14,6 +14,7 @@ mod sync;
 
 use std::{
     io::{self, IsTerminal},
+    num::NonZeroU32,
     process, thread,
     time::Duration,
 };
@@ -33,10 +34,6 @@ use crate::{
     sync::Sync,
 };
 
-/// How often to look whether there's a new day to bring. Sleeping until then
-/// instead would end late if the computer is suspended in the meantime.
-const INTERVAL: Duration = Duration::from_secs(60 * 60);
-
 /// Brings the songs played and loved on ListenBrainz into Loom.
 #[derive(Debug, Parser)]
 #[command(version, about)]
@@ -55,6 +52,11 @@ struct Cli {
     /// stopped.
     #[arg(long, value_name = "DAY")]
     from: Option<NaiveDate>,
+
+    /// How many minutes to wait between checks, instead of the configured
+    /// ones.
+    #[arg(long, value_name = "MINUTES")]
+    interval: Option<NonZeroU32>,
 
     /// Check once and exit, instead of keeping running.
     #[arg(long)]
@@ -124,6 +126,7 @@ fn main() {
     let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
     let listenbrainz = ListenBrainz::new(&config.listenbrainz.api, &config.listenbrainz.token);
 
+    let interval = cli.interval.unwrap_or(config.interval);
     let mut started = false;
     // The last day of the last check that worked.
     let mut checked = None;
@@ -131,7 +134,7 @@ fn main() {
     loop {
         // Check Loom's login, every time, since Loom shows when it last heard
         // from the spinner. Its timezone may have changed.
-        let Some(health) = or_wait(loom.health(), &cli) else {
+        let Some(health) = or_wait(loom.health(), &cli, interval) else {
             continue;
         };
         let timezone = config
@@ -143,13 +146,13 @@ fn main() {
         let last = day::last_ready(Utc::now(), timezone);
         if checked == Some(last) {
             tracing::debug!(%last, "No new day yet");
-            thread::sleep(INTERVAL);
+            wait(interval);
             continue;
         }
 
         // Check ListenBrainz's login, and get the username, which may have
         // changed too.
-        let Some(user) = or_wait(listenbrainz.user(), &cli) else {
+        let Some(user) = or_wait(listenbrainz.user(), &cli, interval) else {
             continue;
         };
         let source = health.source.unwrap_or_default();
@@ -160,13 +163,14 @@ fn main() {
                 source,
                 thread = config.thread,
                 timezone = timezone.name(),
+                interval,
                 "Started"
             );
         }
 
         // The first time, start from the last day that is over.
         let start = *state.start.get_or_insert(last);
-        if or_wait(state.save(&cli.name), &cli).is_none() {
+        if or_wait(state.save(&cli.name), &cli, interval).is_none() {
             continue;
         }
 
@@ -193,7 +197,7 @@ fn main() {
         if config.loved {
             sent = sent.and_then(|()| sync.send_loved(&mut state));
         }
-        if or_wait(sent, &cli).is_none() {
+        if or_wait(sent, &cli, interval).is_none() {
             continue;
         }
         checked = Some(last);
@@ -203,14 +207,18 @@ fn main() {
         if cli.once {
             break;
         }
-        thread::sleep(INTERVAL);
+        wait(interval);
     }
 }
 
 /// The value of a step that worked. If it didn't, waits for the next check
 /// and returns `None`, to start over: Loom or ListenBrainz may be back by
 /// then. Exits instead if the user has to do something, or with `--once`.
-fn or_wait<T, E: Into<sync::Error>>(result: Result<T, E>, cli: &Cli) -> Option<T> {
+fn or_wait<T, E: Into<sync::Error>>(
+    result: Result<T, E>,
+    cli: &Cli,
+    interval: NonZeroU32,
+) -> Option<T> {
     let error = match result {
         Ok(value) => return Some(value),
         Err(error) => error.into(),
@@ -218,9 +226,14 @@ fn or_wait<T, E: Into<sync::Error>>(result: Result<T, E>, cli: &Cli) -> Option<T
     if cli.once || error.needs_user() {
         fail(&message(&error, &cli.name));
     }
-    tracing::warn!(%error, "Failed; trying again in an hour");
-    thread::sleep(INTERVAL);
+    tracing::warn!(%error, minutes = interval, "Failed; trying again later");
+    wait(interval);
     None
+}
+
+/// Sleeps until the next check.
+fn wait(interval: NonZeroU32) {
+    thread::sleep(Duration::from_secs(u64::from(interval.get()) * 60));
 }
 
 /// What to tell the user about an error: what to do, for a token that

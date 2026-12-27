@@ -308,6 +308,7 @@ Some details:
 - **Loom's address** comes from `--api`, `LOOM_API_ADDR` or the
   configuration, in this order, so the variable moves everything at once.
   The first run offers it as the default answer.
+- **`--interval` wins over the configuration** too, but is never saved in it.
 - **The account is kept by its id,** and `--login` refuses another one, so
   two accounts never mix under one name.
 - **The state is the last post handled** (`last`), and those up to it still
@@ -362,9 +363,9 @@ Some details:
 
 `spinner-email NAME` brings the emails the user sends to themselves from an
 ordinary mailbox, through IMAP. It works as the one above in what isn't said
-here: the first run, Loom's address, the lock, the files, and `--once`. Filters
-tell which thread an email goes to. They're changed with commands (`filter`,
-`sender`), also while the spinner is running. The modules:
+here: the first run, Loom's address, the lock, the files, `--interval` and
+`--once`. Filters tell which thread an email goes to. They're changed with
+commands (`filter`, `sender`), also while the spinner is running. The modules:
 
 - `main`: the commands, and the spinner's steps, with the loop.
 - `cli`: the options and the commands.
@@ -463,7 +464,8 @@ The mailbox:
 played (`plays-2026-12-25`) and the songs loved (`loved-2026-12-25`), both as
 lists with a line per artist, in alphabetical order. It works as the
 [first one](#mastodon-and-pixelfed-spinner-activitypub) in what isn't said here:
-the first run, Loom's address, the lock, the files, and what stops it.
+the first run, Loom's address, the lock, the files, `--interval`, and what stops
+it.
 
 Its [spool](#listenbrainz-spool-listenbrainz) has to make the same entries, so
 `day`, `listenbrainz` and `timezone` are in a library (`lib`) that both use.
@@ -485,10 +487,10 @@ Some details:
 
 - **A day is sent 3 hours after it's over,** so that its last plays have time
   to arrive.
-- **The clock is checked every hour,** instead of sleeping until the next day
-  is ready: suspending the computer would make a long sleep end late. Loom's
-  login is checked every time too, but ListenBrainz is only asked when a day
-  got ready, when the last check failed, or right after starting.
+- **The clock is checked every hour** (`interval`), instead of sleeping until
+  the next day is ready: suspending the computer would make a long sleep end
+  late. Loom's login is checked every time too, but ListenBrainz is only asked
+  when a day got ready, when the last check failed, or right after starting.
 - **Plays come in UTC,** so a timezone tells which day each belongs to. The
   configuration has `"loom"`, `"system"` or a name. The first two are looked up
   at every check, so a change is followed; `/v1/health` gives Loom's. Nothing

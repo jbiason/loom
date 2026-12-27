@@ -18,6 +18,7 @@ mod sync;
 
 use std::{
     io::{self, IsTerminal},
+    num::NonZeroU32,
     process, thread,
     time::Duration,
 };
@@ -57,6 +58,11 @@ struct Cli {
     /// account), `now` (only new posts), or the address of a post.
     #[arg(long, value_name = "START")]
     from: Option<Start>,
+
+    /// How many minutes to wait between checks, instead of the configured
+    /// ones.
+    #[arg(long, value_name = "MINUTES")]
+    interval: Option<NonZeroU32>,
 
     /// Check once and exit, instead of every few minutes.
     #[arg(long)]
@@ -137,16 +143,17 @@ fn main() {
     let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
     let server = Server::new(&config.server.url).with_token(&config.server.token);
     let downloader = Downloader::new(&config.server.url);
+    let interval = cli.interval.unwrap_or(config.interval);
     let mut started = false;
 
     loop {
         // Check both logins, every time: Loom shows when it last heard from
         // the spinner, and Mastodon may answer a login that's gone with only
         // the public posts, instead of an error.
-        let Some(health) = or_wait(loom.health(), &cli, &config) else {
+        let Some(health) = or_wait(loom.health(), &cli, interval) else {
             continue;
         };
-        let Some(account) = or_wait(server.account(), &cli, &config) else {
+        let Some(account) = or_wait(server.account(), &cli, interval) else {
             continue;
         };
         let source = health.source.unwrap_or_default();
@@ -157,7 +164,7 @@ fn main() {
                 account = account.username,
                 source,
                 thread = config.thread,
-                interval = config.interval,
+                interval,
                 "Started"
             );
         }
@@ -165,10 +172,10 @@ fn main() {
         // Get the new posts, from the oldest, and the newest ones, which may
         // have been edited.
         let new = server.new_posts(&account, state.last.as_deref());
-        let Some(new) = or_wait(new, &cli, &config) else {
+        let Some(new) = or_wait(new, &cli, interval) else {
             continue;
         };
-        let Some(recent) = or_wait(server.recent_posts(&account), &cli, &config) else {
+        let Some(recent) = or_wait(server.recent_posts(&account), &cli, interval) else {
             continue;
         };
         if !new.is_empty() {
@@ -201,7 +208,7 @@ fn main() {
                 "Sent to Loom"
             );
         }
-        if or_wait(sent, &cli, &config).is_none() {
+        if or_wait(sent, &cli, interval).is_none() {
             continue;
         }
 
@@ -209,14 +216,18 @@ fn main() {
         if cli.once {
             break;
         }
-        wait(&config);
+        wait(interval);
     }
 }
 
 /// The value of a step that worked. If it didn't, waits for the next check
 /// and returns `None`, to start over: Loom or the server may be back by
 /// then. Exits instead if the user has to do something, or with `--once`.
-fn or_wait<T, E: Into<sync::Error>>(result: Result<T, E>, cli: &Cli, config: &Config) -> Option<T> {
+fn or_wait<T, E: Into<sync::Error>>(
+    result: Result<T, E>,
+    cli: &Cli,
+    interval: NonZeroU32,
+) -> Option<T> {
     let error = match result {
         Ok(value) => return Some(value),
         Err(error) => error.into(),
@@ -224,14 +235,14 @@ fn or_wait<T, E: Into<sync::Error>>(result: Result<T, E>, cli: &Cli, config: &Co
     if cli.once || error.needs_user() {
         fail(&message(&error, &cli.name));
     }
-    tracing::warn!(%error, minutes = config.interval, "Failed; trying again later");
-    wait(config);
+    tracing::warn!(%error, minutes = interval, "Failed; trying again later");
+    wait(interval);
     None
 }
 
 /// Sleeps until the next check.
-fn wait(config: &Config) {
-    thread::sleep(Duration::from_secs(u64::from(config.interval.get()) * 60));
+fn wait(interval: NonZeroU32) {
+    thread::sleep(Duration::from_secs(u64::from(interval.get()) * 60));
 }
 
 /// What to tell the user about an error: what to do, for a login that

@@ -22,6 +22,7 @@ mod tls;
 
 use std::{
     io::{self, IsTerminal},
+    num::NonZeroU32,
     process, thread,
     time::Duration,
 };
@@ -105,16 +106,17 @@ fn start_listening(cli: &Cli) -> Result<(), String> {
     let mut started = false;
     loop {
         // Read the configuration again, since the commands may have changed it.
+        // The command line and the environment win over it.
         config = reload(name, config);
+        let interval = cli.interval.unwrap_or(config.interval);
 
-        // Check both logins. The command line and the environment win over
-        // Loom's configured address.
+        // Check both logins.
         let api = cli.api.as_deref().unwrap_or(&config.loom.url);
         let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
-        let Some(health) = or_wait(loom.health(), cli, &config)? else {
+        let Some(health) = or_wait(loom.health(), cli, interval)? else {
             continue;
         };
-        let Some(mut mailbox) = or_wait(Mailbox::open(&config.imap), cli, &config)? else {
+        let Some(mut mailbox) = or_wait(Mailbox::open(&config.imap), cli, interval)? else {
             continue;
         };
         let source = health.source.unwrap_or_default();
@@ -125,7 +127,7 @@ fn start_listening(cli: &Cli) -> Result<(), String> {
                 server = config.imap.server,
                 username = config.imap.username,
                 source,
-                interval = config.interval,
+                interval,
                 "Started"
             );
         }
@@ -150,7 +152,7 @@ fn start_listening(cli: &Cli) -> Result<(), String> {
             refused = counts.refused,
             "Checked the mailbox"
         );
-        if or_wait(sent, cli, &config)?.is_none() {
+        if or_wait(sent, cli, interval)?.is_none() {
             continue;
         }
         mailbox.close();
@@ -159,7 +161,7 @@ fn start_listening(cli: &Cli) -> Result<(), String> {
         if cli.once {
             return Ok(());
         }
-        wait(&config);
+        wait(interval);
     }
 }
 
@@ -191,7 +193,7 @@ fn reload(name: &str, last: Config) -> Config {
 fn or_wait<T, E: Into<sync::Error>>(
     result: Result<T, E>,
     cli: &Cli,
-    config: &Config,
+    interval: NonZeroU32,
 ) -> Result<Option<T>, String> {
     let error = match result {
         Ok(value) => return Ok(Some(value)),
@@ -200,14 +202,14 @@ fn or_wait<T, E: Into<sync::Error>>(
     if cli.once || error.needs_user() {
         return Err(message(&error, &cli.name));
     }
-    tracing::warn!(%error, minutes = config.interval, "Failed; trying again later");
-    wait(config);
+    tracing::warn!(%error, minutes = interval, "Failed; trying again later");
+    wait(interval);
     Ok(None)
 }
 
 /// Sleeps until the next check.
-fn wait(config: &Config) {
-    thread::sleep(Duration::from_secs(u64::from(config.interval.get()) * 60));
+fn wait(interval: NonZeroU32) {
+    thread::sleep(Duration::from_secs(u64::from(interval.get()) * 60));
 }
 
 /// What to tell the user about an error: what to do, for one that needs them.

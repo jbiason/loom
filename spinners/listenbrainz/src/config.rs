@@ -3,7 +3,7 @@
 //!
 //! The first run writes it.
 
-use std::{fs, io};
+use std::{fs, io, num::NonZeroU32};
 
 use loom_client::spinner::config::write_private;
 pub use loom_client::spinner::config::{LoomConfig, parse_name, path};
@@ -39,12 +39,22 @@ pub struct Config {
     /// Where days start and end.
     #[serde(default)]
     pub timezone: Timezone,
+    /// How many minutes to wait between checks for a new day to bring.
+    /// Sleeping until the day is ready instead would end late if the computer
+    /// is suspended in the meantime.
+    #[serde(default = "default_interval")]
+    pub interval: NonZeroU32,
     pub loom: LoomConfig,
     pub listenbrainz: ListenBrainzConfig,
 }
 
 fn on() -> bool {
     true
+}
+
+/// An hour.
+pub fn default_interval() -> NonZeroU32 {
+    NonZeroU32::new(60).expect("it isn't zero")
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -113,6 +123,7 @@ mod tests {
             plays: false,
             loved: true,
             timezone: "Europe/Berlin".parse().unwrap(),
+            interval: NonZeroU32::new(30).unwrap(),
             loom: LoomConfig {
                 url: "http://127.0.0.1:8081".to_owned(),
                 token: "loom_sp_1".to_owned(),
@@ -132,6 +143,7 @@ mod tests {
         let config = Config::read(LEAST).unwrap();
         assert!(config.plays && config.loved);
         assert_eq!(config.timezone, Timezone::Loom);
+        assert_eq!(config.interval, default_interval());
         assert_eq!(config.listenbrainz.api, DEFAULT_API);
         assert_eq!(config.listenbrainz.site, DEFAULT_SITE);
     }
