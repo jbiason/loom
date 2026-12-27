@@ -24,8 +24,8 @@ Entries can also come from other programs, through Loom's API (see
   time. There's one for Day One and one for ListenBrainz (see
   [Spools](#spools)).
 - *Spinners*: small separate programs that keep pulling your content from
-  other places and push it into Loom. The first one is for Mastodon and
-  Pixelfed (see [Spinners](#spinners)).
+  other places and push it into Loom. There's one for Mastodon and Pixelfed,
+  one for email and one for ListenBrainz (see [Spinners](#spinners)).
 - *Gallery* (planned): an API for other services to show Loom's content,
   the opposite direction of the spinners' API. A tapestry is made to be
   shown, and the gallery is where others see it.
@@ -57,8 +57,11 @@ The repository is a Cargo workspace:
   refused it). It also has what the spinners share: where their files are,
   writing them, and the lock (`spinner`), asking questions in the terminal
   (`terminal`), and writing text and HTML as Markdown (`markdown`, `html`).
+  `html5gum` splits the HTML into tags and text, as a SAX parser would;
+  `html5ever` would bring 12 more crates, for building a page's tree.
 - `spinners/activitypub`: the spinner for Mastodon and Pixelfed
   (`spinner-activitypub`).
+- `spinners/email`: the spinner for email (`spinner-email`).
 - `spinners/listenbrainz`: the spinner for ListenBrainz
   (`spinner-listenbrainz`). It's also a library, with what its spool uses.
 - `spools/dayone`: the Day One spool (`spool-dayone`).
@@ -338,9 +341,8 @@ Some details:
 - **Which posts to bring is decided here,** not by the server's options,
   which differ: boosts and direct messages never, replies to others only
   with `replies = true` in the configuration, replies to oneself always.
-- **The HTML is converted by hand,** since posts have few tags. The text is
-  escaped so that it shows as on the server: a post that says `*this*`
-  keeps its asterisks.
+- **The text is escaped,** so that it shows as on the server: a post that says
+  `*this*` keeps its asterisks.
 - **When the server asks to slow down** (`429`), the spinner waits for as
   long as it says, up to 5 minutes at a time.
 - **Files are downloaded without the login,** by a client of their own,
@@ -356,13 +358,112 @@ Some details:
 - **Files are named by what they are** ("Image 2.jpg"), since the servers
   only have random names for them. Their descriptions aren't brought.
 
+### Email (`spinner-email`)
+
+`spinner-email NAME` brings the emails the user sends to themselves from an
+ordinary mailbox, through IMAP. It works as the one above in what isn't said
+here: the first run, Loom's address, the lock, the files, and `--once`. Filters
+tell which thread an email goes to. They're changed with commands (`filter`,
+`sender`), also while the spinner is running. The modules:
+
+- `main`: the commands, and the spinner's steps, with the loop.
+- `cli`: the options and the commands.
+- `setup`: the conversations in the terminal: the first run, and `--from`.
+- `commands`: `filter` and `sender`, with a function for each.
+- `config`: the configuration file: both logins, the accepted senders, the
+  archive and the filters.
+- `state`: how far each folder was read, and which emails were sent.
+- `mailbox`: IMAP. The only module that talks to the mail server.
+- `folder_name`: folder names with accents, which IMAP writes in its own way.
+- `tls`: the encryption, and the certificate the user trusted.
+- `filter`: which thread an email goes to, if any.
+- `email`: an email's headers, text and files.
+- `sync`: sending emails to Loom, keeping the state up to date, and archiving
+  them.
+
+`filter` and `email` use neither the network nor the disk, so they're tested
+with sample emails.
+
+At each check, it reads the configuration again, checks both logins, and reads
+the inbox for keywords, and then each filter's folder. The headers of the new
+emails come first, so that a large one that isn't for Loom is never downloaded.
+
+Which emails:
+
+- **Only from accepted senders.** An address isn't a secret, and neither is a
+  keyword that was used once. If an email has several senders, all of them have
+  to be accepted. The worst that a forged email can do is to add an entry: it
+  can't change or delete another.
+- **The folder wins, then the address, then the subject.** Keywords only count
+  in the inbox. Its own filter, if there's one, is the exception: every email
+  starts there, so it only takes what no known keyword does. The inbox is
+  therefore read twice, each time from a position of its own.
+- **An unknown keyword is logged,** since it's probably a typo.
+- **`since` stays in the configuration,** as a day or `now`. A day is compared
+  with the email's own date. `now` isn't turned into a day, since an older email
+  may be moved to the folder later: reading just starts at the folder's end.
+
+Reading and sending:
+
+- **An email is sent once,** known by its `Message-ID`, which it keeps in any
+  folder. An email never changes, so sending it again could only undo what the
+  user did in Loom. The state has the ids of all emails sent.
+- **New emails are those with a number (UID) above the last one read.** If the
+  server numbers a folder again (`UIDVALIDITY` changes), the spinner looks at
+  the ones since the day before it was last read, and the ids leave out the ones
+  already sent.
+- **The state is saved after each email,** and an email that Loom refuses goes
+  to `pending`, as in the other spinners.
+- **`--from` marks emails as pending,** and forgets that they were sent. Going
+  back to an earlier position would also bring older emails that were moved to a
+  folder later. It leaves the archive alone, since the user may have archived an
+  email because they don't want it in Loom.
+- **The commands never write what the running spinner does.** They change the
+  configuration, which it only reads. The state is the spinner's: `filter add`
+  only writes it if it gets the lock.
+- **A mistake in the configuration doesn't stop a running spinner:** it goes on
+  with the last one that worked. A refused login, a certificate that changed or
+  a revoked token do, since they need the user. A server that says it can't
+  check logins for now is only tried again.
+
+The text and files:
+
+- **The HTML version is used when there's one,** since the plain one often has
+  its lines cut at about 78 characters, and Loom keeps every line break. It
+  isn't escaped, so Markdown typed in the email works. For that, the conversion
+  also keeps the spaces at the start of a line and what's in a `<pre>`, and
+  undoes the links that email programs make inside `[text](address)`.
+- **The signature is left out** if it comes after the standard line (`-- `) and
+  has at most 10 lines. More than that is probably a forwarded email.
+- **Images in the middle of the text are attached** like any file. PGP and
+  S/MIME signatures and keys are left out.
+
+The mailbox:
+
+- **`async-imap`** does the IMAP, on a small `tokio` runtime inside `mailbox`,
+  so the rest blocks like in the other spinners. The blocking alternative,
+  `imap`, has a last stable version from 2021 with known problems, and an alpha
+  that looks abandoned.
+- **It's always encrypted.** A certificate the system doesn't trust, such as
+  Proton Mail Bridge's, is accepted only if the user says so in the first run,
+  and from then on only that certificate is, by its SHA-256.
+- **Reading changes nothing:** folders are opened with `EXAMINE`, and emails read
+  with `BODY.PEEK`, which doesn't mark them as read.
+- **Archiving is the only change,** and only for emails in the inbox that Loom
+  has. They're noted in the state (`to_archive`) before being moved, so a move
+  that fails is tried again without sending the email again. Without IMAP's
+  `MOVE`, they're copied, and only the originals are deleted (`UID EXPUNGE`).
+  Nothing is moved if the server numbered the inbox again.
+- **Only logins with a password.** A service with another kind, such as
+  Outlook.com, would get a spinner of its own.
+
 ### ListenBrainz (`spinner-listenbrainz`)
 
 `spinner-listenbrainz NAME` makes up to two entries for each day: the songs
 played (`plays-2026-12-25`), from the most played, and the songs loved
-(`loved-2026-12-25`), both as lists. It works as the one above in what isn't
-said here: the first run, Loom's address, the lock, the files, and what stops
-it.
+(`loved-2026-12-25`), both as lists. It works as the
+[first one](#mastodon-and-pixelfed-spinner-activitypub) in what isn't said here:
+the first run, Loom's address, the lock, the files, and what stops it.
 
 Its [spool](#listenbrainz-spool-listenbrainz) has to make the same entries, so
 `day`, `listenbrainz` and `timezone` are in a library (`lib`) that both use.
@@ -873,8 +974,9 @@ data directory, and each spinner's configuration and state
 - **Loom and the spinners may be running.** The states are read first, and
   then the database, in one transaction: an entry sent in between is only sent
   again. Attached files never change, and only a start of Loom removes them.
-- **The file is private.** It has the spinners' tokens for other services as
-  they are, so only the user can read it, and what's unzipped from it.
+- **The file is private.** It has the spinners' tokens and passwords for other
+  services as they are, so only the user can read it, and what's unzipped from
+  it.
 - **The attached files aren't compressed,** since most are photos and videos,
   which already are. One missing from the disk is reported and left out, and
   the command then exits with `2`.

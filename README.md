@@ -28,13 +28,13 @@ journal stays on your computer, behind a login.
   can be downloaded.
 - **Places and dates** can come from a photo: Loom offers to use the ones in
   it.
-- **Spinners** keep bringing your new posts from Mastodon and Pixelfed, and
-  the songs you play and love, from ListenBrainz.
+- **Spinners** keep bringing your new posts from Mastodon and Pixelfed, the
+  emails you send to yourself, and the songs you play and love, from
+  ListenBrainz.
 - **Spools** import an archive from another application once. There is one for
   Day One, and one for the songs you played before, from ListenBrainz.
 
-A spinner for email is planned, and so is a way to show your tapestry to
-others.
+A way to show your tapestry to others is planned.
 
 ## Building
 
@@ -44,10 +44,10 @@ You need Rust 1.99 or newer, and a C compiler, for a few of the libraries.
 cargo build --release
 ```
 
-This makes five programs in `target/release/`: `loom` itself,
-`spinner-activitypub`, `spinner-listenbrainz`, `spool-dayone` and
-`spool-listenbrainz`. The examples below use their names alone, as if they were
-in your `PATH`.
+This makes six programs in `target/release/`: `loom` itself,
+`spinner-activitypub`, `spinner-email`, `spinner-listenbrainz`, `spool-dayone`
+and `spool-listenbrainz`. The examples below use their names alone, as if they
+were in your `PATH`.
 
 ## Getting started
 
@@ -82,6 +82,78 @@ another name (`spinner-activitypub pixelfed`).
 
 Boosts and direct messages are never brought, and replies to other people
 only with `replies = true` in the spinner's configuration.
+
+## Tying knots by email
+
+Send an email to yourself, and it becomes a knot: the subject is its heading,
+and the attached files its beads. The spinner reads your own mailbox, so you
+don't need another address. You can write Markdown in the email.
+
+1. In Loom, go to **Settings**, add a spinner named "Email", and copy the
+   token. It's shown only once.
+2. Run the spinner, with a name for the mailbox:
+
+   ```sh
+   spinner-email personal
+   ```
+
+   The first time, it asks for the token, how to log in to your mail server,
+   whose emails to accept, whether to archive them, how often to check, and
+   your first filter, which tells which emails go to which thread.
+3. Leave it running. When started again, it goes on from where it stopped.
+
+**A filter has a thread, and a keyword, a folder, or both.** With the keyword
+`travels`, these emails go to its thread:
+
+- one sent to `you+travels@example.com`, if your mail service takes a `+` in
+  the address;
+- one with `@travels` anywhere in the subject, which is left out of the
+  heading.
+
+With a folder, every email in it goes to the thread, whether you or a rule of
+your mail service put it there. A filter for the folder `INBOX` takes the
+emails there that have none of your keywords.
+
+These commands also work while the spinner is running. It follows the changes
+at its next check:
+
+```sh
+spinner-email personal filter add --thread "My Travels" --keyword travels
+spinner-email personal filter add --thread Work --folder Work --since 2026-06-01
+spinner-email personal filter list
+spinner-email personal filter test
+spinner-email personal filter remove travels
+spinner-email personal sender add me@work.example
+```
+
+A new folder brings the emails already in it, unless you limit that with
+`--since`, with a day or `now`. `filter test` shows where your latest emails
+would go, without sending any.
+
+**Only emails from the senders you accept are brought,** in folders too, so
+others can't write in your journal by finding out the address. Someone could
+still forge your address, though most mail services put those emails in the
+spam folder.
+
+**Your mailbox isn't changed,** and emails aren't marked as read, unless you ask
+for them to be archived. The ones in the inbox then move to the archive once
+Loom has them. The ones in a filter's folder always stay there.
+
+Each email is brought once, so the changes you make to its knot are safe. To
+bring older ones, or some of them again, use `--from` with the first day:
+`spinner-email personal --from 2026-12-01`. It asks before replacing knots. It
+doesn't look in the archive: move an email back to the inbox first.
+
+The mail server needs IMAP, with a password:
+
+- **Proton Mail** needs [Bridge](https://proton.me/support/bridge-for-linux),
+  which comes with the paid plans. Use the server, port, username and password
+  that Bridge shows, not your account's. The system doesn't trust Bridge's
+  certificate, so the spinner shows it and asks you.
+- **Gmail** needs an
+  [app password](https://support.google.com/accounts/answer/185833).
+- **Outlook.com** doesn't work, since it doesn't take passwords for IMAP
+  anymore.
 
 ## Bringing your music from ListenBrainz
 
@@ -217,8 +289,8 @@ Loom, in **Settings**.
 
 To back it all up, stop Loom and the spinners, and copy the three `loom`
 directories. Keep the copy private: besides your journal, it has the tokens
-that let the spinners use your accounts. If you use PostgreSQL, back up its
-database too.
+that let the spinners use your accounts, and your mailbox's password. If you
+use PostgreSQL, back up its database too.
 
 `loom export loom.zip` puts all of that in a single file, from either
 database, and nothing has to be stopped. Keep it private as well. It leaves out
