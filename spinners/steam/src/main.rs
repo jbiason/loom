@@ -2,12 +2,14 @@
 //! achievements unlocked into Loom, as one entry per day.
 //!
 //! Each account has a name ("steam"), given in the command line, with a
-//! configuration of its own, so one process runs for each. The first run with
-//! a new name asks for what it needs in the terminal (`setup`); the next ones
-//! start right away.
+//! configuration and a state of its own, so one process runs for each. The
+//! first run with a new name asks for what it needs in the terminal (`setup`);
+//! the next ones start right away.
 
 mod config;
+mod playtime;
 mod setup;
+mod state;
 mod steam;
 
 use std::{
@@ -15,14 +17,16 @@ use std::{
     process,
 };
 
+use chrono::Utc;
 use clap::Parser;
-use loom_client::{
-    Login, Loom,
-    spinner::state::{self, Lock},
-};
+use loom_client::{Login, Loom};
 use tracing_subscriber::EnvFilter;
 
-use crate::{config::Config, steam::Steam};
+use crate::{
+    config::Config,
+    state::{Check, Lock, State},
+    steam::Steam,
+};
 
 /// Brings the games played on Steam into Loom.
 #[derive(Debug, Parser)]
@@ -39,7 +43,8 @@ struct Cli {
     api: Option<String>,
 }
 
-/// Sets up the spinner if it's the first run, and checks both logins.
+/// Sets up the spinner if it's the first run, and notes what was played since
+/// the last check.
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -71,6 +76,14 @@ fn main() {
         )),
     };
 
+    let mut state = match State::load(&cli.name) {
+        Ok(state) => state,
+        Err(error) => fail(&format!(
+            "failed to load {}: {error}",
+            state::path(&cli.name).display()
+        )),
+    };
+
     // The command line and the environment win over the configuration. Said
     // in the log, since the configuration shows another address.
     let api = cli.api.as_deref().unwrap_or(&config.loom.url);
@@ -84,7 +97,7 @@ fn main() {
     let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
     let steam = Steam::new(&config.steam.key);
 
-    // Check both logins.
+    // Check both logins, and get which game is open now.
     let health = loom
         .health()
         .unwrap_or_else(|error| fail(&error.to_string()));
@@ -101,7 +114,7 @@ fn main() {
         Err(error) => fail(&error.to_string()),
     };
     tracing::info!(
-        user,
+        user = user.name,
         source = health.source.unwrap_or_default(),
         thread = config.thread,
         timezone = timezone.name(),
@@ -109,8 +122,33 @@ fn main() {
         "Connected"
     );
 
-    // TODO: find what was played, and send it.
-    tracing::warn!("Bringing games isn't implemented yet");
+    // Find what was played since the last check, and in which days.
+    let playtimes = steam
+        .playtimes()
+        .unwrap_or_else(|error| fail(&error.to_string()));
+    let first = state.start.is_none();
+    state.note(&Check {
+        at: Utc::now(),
+        playing: user.playing,
+        playtimes: &playtimes,
+        interval: config.interval,
+        timezone,
+    });
+    state
+        .save(&cli.name)
+        .unwrap_or_else(|error| fail(&format!("failed to save the state: {error}")));
+    if first {
+        tracing::info!(
+            games = playtimes.len(),
+            "Noted how long each game was played; what you play from now on counts"
+        );
+    }
+
+    // TODO: send the days that are over.
+    tracing::warn!(
+        days = state.unsent.len(),
+        "Sending days isn't implemented yet"
+    );
 }
 
 /// Tells why the spinner can't go on, and exits.

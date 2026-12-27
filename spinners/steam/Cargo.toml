@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+chrono = { workspace = true, features = ["now", "serde"] }
+chrono-tz.workspace = true
 clap.workspace = true
 loom-client.workspace = true
 serde.workspace = true

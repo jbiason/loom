@@ -5,6 +5,7 @@
 
 use std::error::Error as _;
 
+use chrono::{DateTime, Utc};
 use loom_client::reqwest::{self, StatusCode, Url, blocking::Client, redirect};
 use serde::{Deserialize, de::DeserializeOwned};
 
@@ -53,6 +54,26 @@ pub struct Game {
     pub name: Option<String>,
 }
 
+/// A user, as their profile shows them.
+#[derive(Debug, PartialEq)]
+pub struct User {
+    pub name: String,
+
+    /// The game open now. Games that aren't from Steam don't count.
+    pub playing: Option<u32>,
+}
+
+/// How long a game was played, ever.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Playtime {
+    /// The game's number.
+    pub id: u32,
+    pub minutes: u32,
+
+    /// When it was last closed.
+    pub closed: DateTime<Utc>,
+}
+
 /// What Steam wraps most answers in.
 #[derive(Deserialize)]
 struct Answer<T> {
@@ -77,6 +98,32 @@ struct Players {
 #[derive(Deserialize)]
 struct Player {
     personaname: String,
+
+    /// The number of the game open now, if any. The ones that aren't from
+    /// Steam have much larger numbers than a game's.
+    gameid: Option<String>,
+}
+
+/// What `ClientGetLastPlayedTimes` answers.
+#[derive(Deserialize)]
+struct LastPlayed {
+    #[serde(default)]
+    games: Vec<GameTimes>,
+}
+
+/// A game in `ClientGetLastPlayedTimes`. There's more in each, such as the time
+/// played on each system.
+#[derive(Deserialize)]
+struct GameTimes {
+    appid: u32,
+
+    /// In minutes.
+    #[serde(default)]
+    playtime_forever: u32,
+
+    /// In seconds since 1970.
+    #[serde(default)]
+    last_playtime: i64,
 }
 
 /// What `GetRecentlyPlayedGames` answers. Without any games, or if the
@@ -119,14 +166,23 @@ impl Steam {
         Ok(found(answer))
     }
 
-    /// The name shown in the profile `id`, or `None` if there's no such
-    /// profile. It also checks the key.
-    pub fn user(&self, id: u64) -> Result<Option<String>, Error> {
+    /// The user with the profile `id`, or `None` if there's no such profile. It
+    /// also checks the key.
+    pub fn user(&self, id: u64) -> Result<Option<User>, Error> {
         let id = id.to_string();
         let answer: Answer<Players> =
             self.get("ISteamUser/GetPlayerSummaries/v2/", &[("steamids", &id)])?;
-        let player = answer.response.players.into_iter().next();
-        Ok(player.map(|player| player.personaname))
+        Ok(user(answer))
+    }
+
+    /// How long each game was played, ever, by the key's owner. Steam's own
+    /// programs use this method, which isn't documented.
+    pub fn playtimes(&self) -> Result<Vec<Playtime>, Error> {
+        let answer = self.get(
+            "IPlayerService/ClientGetLastPlayedTimes/v1/",
+            &[("min_last_played", "0")],
+        )?;
+        Ok(playtimes(answer))
     }
 
     /// The games that `id` played in the last two weeks, from the most played
@@ -161,6 +217,26 @@ impl Steam {
             _ => Ok(serde_json::from_str(&body)?),
         }
     }
+}
+
+/// The user in an answer of `GetPlayerSummaries`, if there's one.
+fn user(answer: Answer<Players>) -> Option<User> {
+    let player = answer.response.players.into_iter().next()?;
+    Some(User {
+        name: player.personaname,
+        playing: player.gameid.and_then(|id| id.parse().ok()),
+    })
+}
+
+/// The games in an answer of `ClientGetLastPlayedTimes`.
+fn playtimes(answer: Answer<LastPlayed>) -> Vec<Playtime> {
+    let games = answer.response.games.into_iter();
+    let playtimes = games.map(|game| Playtime {
+        id: game.appid,
+        minutes: game.playtime_forever,
+        closed: DateTime::from_timestamp(game.last_playtime, 0).unwrap_or_default(),
+    });
+    playtimes.collect()
 }
 
 /// The number in an answer of `ResolveVanityURL`, if it found the profile.
@@ -280,6 +356,46 @@ mod tests {
         let names: Vec<_> = games.iter().map(|game| game.name.as_deref()).collect();
         assert_eq!(names, [Some("No Nanny's Sky"), None]);
         assert!(read(r#"{"response": {"total_count": 0}}"#).is_empty());
+        assert!(read(r#"{"response": {}}"#).is_empty());
+    }
+
+    #[test]
+    fn reads_users() {
+        let read = |json| user(serde_json::from_str(json).unwrap());
+        let playing = |json| read(json).unwrap().playing;
+        assert_eq!(read(r#"{"response": {"players": []}}"#), None);
+        assert_eq!(
+            read(r#"{"response": {"players": [{"personaname": "Nanny", "gameid": "10"}]}}"#),
+            Some(User {
+                name: "Nanny".to_owned(),
+                playing: Some(10),
+            })
+        );
+        for json in [
+            r#"{"response": {"players": [{"personaname": "Nanny"}]}}"#,
+            // Not from Steam.
+            r#"{"response": {"players": [
+                {"personaname": "Nanny", "gameid": "15190414816125648896"}
+            ]}}"#,
+        ] {
+            assert_eq!(playing(json), None);
+        }
+    }
+
+    #[test]
+    fn reads_playtimes() {
+        let read = |json| playtimes(serde_json::from_str(json).unwrap());
+        let games = read(
+            r#"{"response": {"games": [
+                {"appid": 10, "last_playtime": 1798387200, "playtime_2weeks": 90,
+                 "playtime_forever": 600, "first_playtime": 1700000000},
+                {"appid": 20}
+            ]}}"#,
+        );
+        assert_eq!(games.len(), 2);
+        assert_eq!((games[0].id, games[0].minutes), (10, 600));
+        assert_eq!(games[0].closed.to_rfc3339(), "2026-12-27T16:00:00+00:00");
+        assert_eq!(games[1].minutes, 0);
         assert!(read(r#"{"response": {}}"#).is_empty());
     }
 

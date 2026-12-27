@@ -85,7 +85,7 @@ fn ask_profile(steam: &Steam) -> Result<Option<(u64, Vec<Game>)>, Error> {
         return Ok(None);
     };
     let games = steam.recent(id)?;
-    println!("  Connected, as {user:?}.");
+    println!("  Connected, as {:?}.", user.name);
     Ok(Some((id, games)))
 }
 
