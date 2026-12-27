@@ -1,0 +1,18 @@
+What Loom's programs include from others, and the licenses. It's the same list for
+all of them: not every program has everything here. The Rust standard library is
+apart, in RUST-LICENSES.html.
+
+{{#each licenses}}
+{{#if (ne id "AGPL-3.0-or-later")}}
+================================================================================
+{{{name}}}
+
+Used by:
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}
+{{/each}}
+
+{{{text}}}
+
+{{/if}}
+{{/each}}

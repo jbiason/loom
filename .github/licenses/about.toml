@@ -1,0 +1,23 @@
+# Which licenses the libraries may have, for `cargo-about`: it stops if one of
+# them has another. All of these can be used in an AGPL program. With several to
+# choose from, a library gets the first one of this list.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "ISC",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Zlib",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+    # Loom's own. `about.hbs` leaves it out: it's the archive's `LICENSE`.
+    "AGPL-3.0-or-later",
+]
+
+# Only what goes into the programs of a release.
+targets = ["x86_64-unknown-linux-musl"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# Libraries whose license files `cargo-about` can't tell by itself, but knows.
+workarounds = ["ring", "rustls"]

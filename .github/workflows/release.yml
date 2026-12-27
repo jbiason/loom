@@ -57,6 +57,8 @@ jobs:
       TARGET: x86_64-unknown-linux-musl
       CC_x86_64_unknown_linux_musl: musl-gcc
       PLATFORM: linux-x86_64
+      ABOUT_VERSION: 0.9.3
+      ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,6 +83,35 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "PROGRAMS=$programs" >> "$GITHUB_ENV"
 
+      # Most of the libraries ask for their license to go with the programs. This
+      # stops if one has a license that isn't in `about.toml`.
+      - name: Collect the licenses
+        run: |
+          about="cargo-about-$ABOUT_VERSION-x86_64-unknown-linux-musl"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/about.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-about/releases/download/$ABOUT_VERSION/$about.tar.gz"
+          echo "$ABOUT_SHA256  $RUNNER_TEMP/about.tar.gz" | sha256sum --check
+          tar --extract --gzip --file "$RUNNER_TEMP/about.tar.gz" --directory "$RUNNER_TEMP"
+
+          # Offline, so it only depends on the libraries themselves.
+          cargo fetch --locked
+          licenses="$RUNNER_TEMP/THIRD-PARTY-LICENSES.txt"
+          "$RUNNER_TEMP/$about/cargo-about" generate --workspace --frozen --fail \
+            --config .github/licenses/about.toml --output-file "$licenses" .github/licenses/about.hbs
+
+          # What isn't a Rust library. htmx's license doesn't ask for anything.
+          add() {
+            printf '%080d\n%s\n\n' 0 "$1" | tr 0 = >> "$licenses"
+            cat "$2" >> "$licenses"
+            echo >> "$licenses"
+          }
+          vendor=loom/src/ui/static_files/vendor
+          add "Leaflet, for Loom's maps" "$vendor/leaflet-LICENSE"
+          add "Pico CSS, for Loom's pages" "$vendor/pico-LICENSE.md"
+          add "musl, the C library" /usr/share/doc/musl-dev/copyright
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" \
+            "$RUNNER_TEMP/RUST-LICENSES.html"
+
       - name: Build
         run: cargo build --release --workspace --locked --target "$TARGET"
 
@@ -93,7 +124,8 @@ jobs:
             folder="$1-$VERSION-$PLATFORM"
             shift
             mkdir "$RUNNER_TEMP/$folder"
-            cp LICENSE "$RUNNER_TEMP/$folder/"
+            cp LICENSE "$RUNNER_TEMP/THIRD-PARTY-LICENSES.txt" "$RUNNER_TEMP/RUST-LICENSES.html" \
+              "$RUNNER_TEMP/$folder/"
             for program in "$@"; do
               cp "target/$TARGET/release/$program" "$RUNNER_TEMP/$folder/"
             done
