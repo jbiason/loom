@@ -1,0 +1,182 @@
+//! What Loom shows for a movie or an episode. Nothing here uses the network or
+//! the disk.
+
+use chrono::SecondsFormat;
+use loom_client::markdown;
+
+use crate::{
+    cinemeta::{Episode, Info, is_imdb},
+    state::Watch,
+    stremio::Kind,
+};
+
+/// The id of the entry in Loom. It has the date, since what's watched again
+/// has another entry.
+pub fn id(watch: &Watch) -> String {
+    let at = watch.at.to_rfc3339_opts(SecondsFormat::Secs, true);
+    format!("{}@{at}", watch.video)
+}
+
+/// The page on IMDb: for an episode, the one of its series.
+pub fn link(watch: &Watch) -> Option<String> {
+    is_imdb(&watch.title).then(|| format!("https://www.imdb.com/title/{}/", watch.title))
+}
+
+/// The title in bold and the summary, in Markdown, with what `info` has.
+/// `None` if there's no title.
+pub fn text(watch: &Watch, info: Option<&Info>) -> Option<String> {
+    let name = info
+        .and_then(|info| filled(Some(&info.name)))
+        .or_else(|| filled(Some(&watch.name)))?;
+    let (title, summary) = match watch.kind {
+        Kind::Series => {
+            let episode =
+                info.and_then(|info| info.videos.iter().find(|video| video.id == watch.video));
+            let title = match episode_title(watch, episode) {
+                Some(episode) => format!("{name}: {episode}"),
+                None => name.to_owned(),
+            };
+            (title, episode.and_then(|one| one.description.as_ref()))
+        }
+        Kind::Movie | Kind::Other => {
+            let title = match info.and_then(|info| filled(info.year.as_ref())) {
+                Some(year) => format!("{name} ({year})"),
+                None => name.to_owned(),
+            };
+            (title, info.and_then(|info| info.description.as_ref()))
+        }
+    };
+
+    let title = markdown::escape(markdown::collapse(&title).trim(), Some('*'));
+    let mut text = format!("**{title}**");
+    if let Some(summary) = filled(summary) {
+        text.push_str("\n\n");
+        text.push_str(&markdown::line(summary));
+    }
+    Some(text)
+}
+
+/// An episode's number and name, such as "S02E02 Grilled", or what is known of
+/// them.
+fn episode_title(watch: &Watch, episode: Option<&Episode>) -> Option<String> {
+    let number = match episode.and_then(|episode| episode.season.zip(episode.episode)) {
+        Some((season, number)) => Some(format!("S{season:02}E{number:02}")),
+        None => number(watch),
+    };
+    let name = episode.and_then(|episode| filled(episode.name.as_ref()));
+    match (number, name) {
+        (Some(number), Some(name)) => Some(format!("{number} {name}")),
+        (number, name) => number.or(name.map(str::to_owned)),
+    }
+}
+
+/// An episode's number, from its id. It's usually the one of the series, the
+/// season and the number ("tt0903747:2:2"), or without the season.
+fn number(watch: &Watch) -> Option<String> {
+    let rest = watch.video.strip_prefix(&watch.title)?.strip_prefix(':')?;
+    let parts: Result<Vec<u32>, _> = rest.split(':').map(str::parse).collect();
+    match parts.ok()?.as_slice() {
+        [season, number] => Some(format!("S{season:02}E{number:02}")),
+        [number] => Some(format!("E{number:02}")),
+        _ => None,
+    }
+}
+
+/// A text that isn't blank.
+fn filled(text: Option<&String>) -> Option<&str> {
+    text.map(|text| text.trim()).filter(|text| !text.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn watch(kind: Kind, name: &str, title: &str, video: &str) -> Watch {
+        Watch {
+            kind,
+            title: title.to_owned(),
+            name: name.to_owned(),
+            video: video.to_owned(),
+            at: "2026-12-27T21:40:05.135Z".parse().unwrap(),
+        }
+    }
+
+    fn info(name: &str, year: Option<&str>, description: &str) -> Info {
+        Info {
+            name: name.to_owned(),
+            year: year.map(str::to_owned),
+            description: Some(description.to_owned()),
+            videos: vec![Episode {
+                id: "tt0903747:2:2".to_owned(),
+                name: Some("Grilled".to_owned()),
+                season: Some(2),
+                episode: Some(2),
+                description: Some("Walt and Jesse\nfind themselves...".to_owned()),
+            }],
+        }
+    }
+
+    #[test]
+    fn writes_a_movie() {
+        let watch = watch(Kind::Movie, "Dune", "tt1160419", "tt1160419");
+        let info = info("Dune", Some("2021"), "Paul Atreides arrives...");
+        assert_eq!(
+            text(&watch, Some(&info)).unwrap(),
+            "**Dune (2021)**\n\nPaul Atreides arrives..."
+        );
+        assert_eq!(id(&watch), "tt1160419@2026-12-27T21:40:05Z");
+        assert_eq!(
+            link(&watch).unwrap(),
+            "https://www.imdb.com/title/tt1160419/"
+        );
+    }
+
+    #[test]
+    fn writes_an_episode() {
+        let info = info("Breaking Bad", Some("2008–2013"), "A chemistry teacher...");
+        let grilled = watch(Kind::Series, "Breaking Bad", "tt0903747", "tt0903747:2:2");
+        assert_eq!(
+            text(&grilled, Some(&info)).unwrap(),
+            "**Breaking Bad: S02E02 Grilled**\n\nWalt and Jesse find themselves..."
+        );
+        assert_eq!(
+            link(&grilled).unwrap(),
+            "https://www.imdb.com/title/tt0903747/"
+        );
+        // The summary of the series isn't the episode's.
+        let unknown = watch(Kind::Series, "Breaking Bad", "tt0903747", "tt0903747:0:12");
+        assert_eq!(
+            text(&unknown, Some(&info)).unwrap(),
+            "**Breaking Bad: S00E12**"
+        );
+    }
+
+    #[test]
+    fn leaves_out_what_is_missing() {
+        let text = |kind, name, video| text(&watch(kind, name, "x:1", video), None);
+        assert_eq!(text(Kind::Movie, "Dune", "x:1").unwrap(), "**Dune**");
+        assert_eq!(text(Kind::Movie, " ", "x:1"), None);
+        assert_eq!(
+            text(Kind::Series, "Some Series", "x:1:3:14").unwrap(),
+            "**Some Series: S03E14**"
+        );
+        assert_eq!(
+            text(Kind::Series, "Some Series", "x:1:5").unwrap(),
+            "**Some Series: E05**"
+        );
+        assert_eq!(
+            text(Kind::Series, "Some Series", "x:1:finale").unwrap(),
+            "**Some Series**"
+        );
+        assert_eq!(link(&watch(Kind::Movie, "Dune", "x:1", "x:1")), None);
+    }
+
+    #[test]
+    fn escapes_names() {
+        let watch = watch(Kind::Movie, "*batteries not_ [included]", "x:1", "x:1");
+        assert_eq!(
+            text(&watch, None).unwrap(),
+            r"**\*batteries not\_ \[included\]**"
+        );
+    }
+}

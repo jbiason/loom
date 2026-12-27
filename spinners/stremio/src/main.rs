@@ -6,12 +6,12 @@
 //! first run with a new name asks for what it needs in the terminal
 //! (`setup`); the next ones start right away.
 //!
-//! For now, it only finds what was watched and notes it in the state, without
-//! sending it.
+//! For now, it checks once and exits.
 
 mod cinemeta;
 mod compare;
 mod config;
+mod knot;
 mod setup;
 mod state;
 mod stremio;
@@ -33,6 +33,7 @@ use crate::{
     config::Config,
     state::{Lock, State},
     stremio::Stremio,
+    sync::Destination,
 };
 
 /// Brings the movies and episodes watched in Stremio into Loom.
@@ -115,11 +116,12 @@ fn main() {
             error => error.to_string(),
         })
     });
+    let source = health.source.unwrap_or_default();
     let changes = stremio
         .changes(&config.stremio.key)
         .unwrap_or_else(|error| fail(&error.to_string()));
     tracing::info!(
-        source = health.source.unwrap_or_default(),
+        source,
         thread = config.thread,
         interval = config.interval,
         titles = changes.len(),
@@ -164,6 +166,9 @@ fn main() {
         }
         state.note(title, changed, found);
     }
+
+    // Save it before sending anything, so that stopping halfway loses nothing
+    // and sends nothing twice.
     if let Err(error) = state.save(&cli.name) {
         fail(&format!(
             "failed to save {}: {error}",
@@ -172,9 +177,18 @@ fn main() {
     }
     if first {
         tracing::info!("Noted what was watched until now; what comes next will be brought");
-    } else {
-        tracing::info!(pending = state.pending.len(), "Up to date");
     }
+
+    // Send what was found, and what was left from before.
+    let destination = Destination {
+        loom: &loom,
+        source: &source,
+        thread: &config.thread,
+    };
+    if let Err(error) = destination.send_pending(&cli.name, &mut state, &cinemeta) {
+        fail(&error.to_string());
+    }
+    tracing::info!(pending = state.pending.len(), "Up to date");
 }
 
 /// Tells why the spinner can't go on, and exits.

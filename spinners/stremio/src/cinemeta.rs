@@ -99,7 +99,7 @@ impl Cinemeta {
 }
 
 /// Whether an id is from IMDb. It's also safe to put in an address.
-fn is_imdb(id: &str) -> bool {
+pub fn is_imdb(id: &str) -> bool {
     id.strip_prefix("tt")
         .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }

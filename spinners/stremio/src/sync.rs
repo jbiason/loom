@@ -1,13 +1,28 @@
-//! Finding what was watched, and keeping the state up to date.
+//! Finding what was watched and sending it to Loom, keeping track of what is
+//! left to send.
 
-use chrono::Utc;
+use std::io;
+
+use chrono::{SecondsFormat, Utc};
+use loom_client::{Entry, Loom};
 
 use crate::{
     cinemeta::{self, Cinemeta},
-    compare,
+    compare, knot,
     state::{State, Watch},
     stremio::{Kind, Playback, Title},
 };
+
+/// Why sending stopped. What wasn't sent is still pending in the state.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Loom(#[from] loom_client::Error),
+    #[error(transparent)]
+    Cinemeta(#[from] cinemeta::Error),
+    #[error("failed to save the state: {0}")]
+    State(#[from] io::Error),
+}
 
 /// What was watched of `title` since it was noted in `state`, which isn't
 /// changed. Fails if Cinemeta can't be asked for the episodes of a series.
@@ -71,4 +86,66 @@ pub fn find(
             at,
         })
         .collect())
+}
+
+/// Where what was watched goes.
+pub struct Destination<'a> {
+    pub loom: &'a Loom,
+    /// The spinner's, from `Loom::health`.
+    pub source: &'a str,
+    pub thread: &'a str,
+}
+
+impl Destination<'_> {
+    /// Sends what is pending in the state of `name`, from the oldest, saving
+    /// the state after each one. What Loom refuses stays pending, without
+    /// stopping the others.
+    pub fn send_pending(
+        &self,
+        name: &str,
+        state: &mut State,
+        cinemeta: &Cinemeta,
+    ) -> Result<(), Error> {
+        for watch in state.pending.clone() {
+            let info = cinemeta.info(watch.kind, &watch.title)?;
+            let done = match knot::text(&watch, info.as_ref()) {
+                Some(text) => self.send(&watch, &text)?,
+                None => {
+                    tracing::warn!(video = watch.video, "Left out, as it has no title");
+                    true
+                }
+            };
+            if done {
+                state.pending.retain(|pending| *pending != watch);
+                state.save(name)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends an entry. Returns whether Loom took it: refusing it isn't an
+    /// error, since others may work; Loom not working is.
+    fn send(&self, watch: &Watch, content: &str) -> Result<bool, Error> {
+        let id = knot::id(watch);
+        let link = knot::link(watch);
+        let entry = Entry {
+            occurred_at: &watch.at.to_rfc3339_opts(SecondsFormat::Secs, true),
+            thread: self.thread,
+            content,
+            attachments: &[],
+            location: None,
+            source_url: link.as_deref(),
+        };
+        match self.loom.put(self.source, &id, &entry) {
+            Ok(_) => tracing::info!(id, name = watch.name, "Sent to Loom"),
+            Err(error @ loom_client::Error::Refused { status, .. })
+                if !status.is_server_error() =>
+            {
+                tracing::warn!(id, name = watch.name, %error, "Loom refused it; trying again later");
+                return Ok(false);
+            }
+            Err(error) => return Err(error.into()),
+        }
+        Ok(true)
+    }
 }
