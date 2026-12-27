@@ -102,13 +102,17 @@ don't need another address. You can write Markdown in the email.
    your first filter, which tells which emails go to which thread.
 3. Leave it running. When started again, it goes on from where it stopped.
 
-**A filter has a thread, and a keyword, a folder, or both.** With the keyword
-`travels`, these emails go to its thread:
+**A filter has a thread, and a keyword, a folder, or both.** One filter with the
+keyword `travels` works in both of these ways, and you choose one each time you
+write:
 
-- one sent to `you+travels@example.com`, if your mail service takes a `+` in
-  the address;
-- one with `@travels` anywhere in the subject, which is left out of the
-  heading.
+- send the email to `you+travels@example.com`, if your mail service takes a `+`
+  in the address;
+- or put `@travels` anywhere in the subject. It's left out of the heading.
+
+Upper and lower case don't matter. If an email has two keywords, the one in the
+address wins. Keywords only count in the inbox: if your mail service moves the
+emails with a `+` to a folder by itself, add a filter for that folder.
 
 With a folder, every email in it goes to the thread, whether you or a rule of
 your mail service put it there. A filter for the folder `INBOX` takes the

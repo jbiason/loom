@@ -139,17 +139,17 @@ fn start_listening(cli: &Cli) -> Result<(), String> {
             source: &source,
         };
         let mut counts = Counts::default();
+        tracing::info!("Checking for new emails");
         let sent = sync
             .send_keywords(&mut mailbox, &mut state, &mut counts)
             .and_then(|()| sync.send_folders(&mut mailbox, &mut state, &mut counts));
-        if counts.any() {
-            tracing::info!(
-                sent = counts.sent,
-                ignored = counts.ignored,
-                refused = counts.refused,
-                "Sent to Loom"
-            );
-        }
+        tracing::info!(
+            found = counts.found(),
+            sent = counts.sent,
+            ignored = counts.ignored(),
+            refused = counts.refused,
+            "Checked the mailbox"
+        );
         if or_wait(sent, cli, &config)?.is_none() {
             continue;
         }

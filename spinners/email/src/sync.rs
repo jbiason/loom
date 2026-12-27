@@ -54,20 +54,26 @@ pub struct Sync<'a> {
     pub source: &'a str,
 }
 
-/// How many emails were sent, or not.
+/// What a check found.
 #[derive(Debug, Default)]
 pub struct Counts {
+    /// The emails looked at, by folder and number, since the inbox may be read
+    /// twice.
+    found: BTreeSet<(String, u32)>,
     pub sent: usize,
-    /// No filter is for them, or they were sent before.
-    pub ignored: usize,
     /// Loom refused them. They're kept to try again.
     pub refused: usize,
 }
 
 impl Counts {
-    /// Whether there was anything for Loom.
-    pub fn any(&self) -> bool {
-        self.sent + self.refused > 0
+    /// The new emails, and the ones that were pending.
+    pub fn found(&self) -> usize {
+        self.found.len()
+    }
+
+    /// The ones that no filter is for, or that were sent before.
+    pub fn ignored(&self) -> usize {
+        self.found().saturating_sub(self.sent + self.refused)
     }
 }
 
@@ -202,6 +208,7 @@ impl Sync<'_> {
             .retain(|uid| emails.iter().any(|email| email.uid == *uid));
 
         for email in &emails {
+            counts.found.insert((place.folder().to_owned(), email.uid));
             let outcome = self.handle(place, email, mailbox, state)?;
             let position = self::position(place, state);
             position.last = position.last.max(email.uid);
@@ -220,11 +227,11 @@ impl Sync<'_> {
             if outcome != Outcome::Ignored {
                 state.save(self.name)?;
             }
-            *match outcome {
-                Outcome::Sent => &mut counts.sent,
-                Outcome::Ignored => &mut counts.ignored,
-                Outcome::Refused => &mut counts.refused,
-            } += 1;
+            match outcome {
+                Outcome::Sent => counts.sent += 1,
+                Outcome::Ignored => {}
+                Outcome::Refused => counts.refused += 1,
+            }
         }
         let position = self::position(place, state);
         position.checked = state::today();
@@ -294,6 +301,8 @@ impl Sync<'_> {
             tracing::debug!(folder, uid, id, "Sent before; left out");
             return Ok(Outcome::Ignored);
         }
+        let subject = &email.subject;
+        tracing::info!(subject, id, thread = filter.thread, %by, "Found an email");
         let (Some(date), Some(whole)) = (email.date, mailbox.whole(uid)?) else {
             tracing::warn!(
                 folder,
