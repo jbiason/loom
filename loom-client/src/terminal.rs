@@ -6,7 +6,11 @@ use std::{
     process,
 };
 
-use crate::{Error, Health, Login, Loom, spinner::config::LoomConfig};
+use crate::{
+    Error, Health, Login, Loom,
+    spinner::config::LoomConfig,
+    timezone::{self, Timezone},
+};
 
 /// Asks for Loom's API address, offering `default`, and the token, until
 /// they work. Returns them with what Loom answered.
@@ -30,6 +34,36 @@ pub fn ask_loom(default: &str) -> (LoomConfig, Health) {
                     break;
                 }
             }
+        }
+    }
+}
+
+/// Asks for the timezone that tells where days start and end, showing what
+/// Loom's (`loom`) and the system's are, so that a wrong one is noticed.
+pub fn ask_timezone(loom: &str) -> Timezone {
+    println!("Where days start and end, by the timezone of:");
+    println!("  (1) Loom, now {loom}");
+    println!("  (2) this system, now {}", timezone::system().name());
+    println!("  (3) another one");
+    loop {
+        let timezone = match ask_choice("Timezone", 3, 1) {
+            1 => Timezone::Loom,
+            2 => Timezone::System,
+            _ => ask_named_timezone(),
+        };
+        match timezone.current(loom) {
+            Ok(_) => return timezone,
+            Err(error) => println!("  Error: {error}."),
+        }
+    }
+}
+
+/// Asks for a timezone's name until it's a known one.
+fn ask_named_timezone() -> Timezone {
+    loop {
+        match timezone::parse(&ask("Its name (such as Europe/Berlin): ")) {
+            Ok(timezone) => return Timezone::Named(timezone),
+            Err(error) => println!("  Error: {error}."),
         }
     }
 }

@@ -3411,6 +3411,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "spinner-steam"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "loom-client",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "spinner-stremio"
 version = "0.1.0"
 dependencies = [

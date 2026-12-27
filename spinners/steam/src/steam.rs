@@ -1,0 +1,299 @@
+//! Steam's Web API, with the user's own key.
+//!
+//! The key goes in the address of each request, so addresses must never show
+//! in the log or in errors.
+
+use std::error::Error as _;
+
+use loom_client::reqwest::{self, StatusCode, Url, blocking::Client, redirect};
+use serde::{Deserialize, de::DeserializeOwned};
+
+const API: &str = "https://api.steampowered.com";
+
+/// What `ResolveVanityURL` answers in `success` when it found the profile.
+const FOUND: u32 = 1;
+
+/// How many digits the number of a profile has. A name can be all digits too,
+/// but not that many are expected in one.
+const ID_DIGITS: usize = 17;
+
+/// Why a request to Steam failed.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// It didn't answer, or not in full.
+    #[error("can't reach Steam: {0}")]
+    Unreachable(String),
+    #[error("wrong or revoked Steam API key")]
+    WrongKey,
+
+    /// It answered with an error. `429` is for too many requests.
+    #[error("Steam answered {0}")]
+    Refused(StatusCode),
+
+    /// It answered with something that can't be read.
+    #[error("can't understand Steam's answer: {0}")]
+    Unreadable(#[from] serde_json::Error),
+}
+
+/// How the user gave their profile.
+#[derive(Debug, PartialEq)]
+pub enum Profile {
+    /// By its number.
+    Id(u64),
+
+    /// By the name chosen for its address, which Steam knows the number of.
+    Name(String),
+}
+
+/// A game, as Steam names it.
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct Game {
+    #[serde(rename = "appid")]
+    pub id: u32,
+    pub name: Option<String>,
+}
+
+/// What Steam wraps most answers in.
+#[derive(Deserialize)]
+struct Answer<T> {
+    response: T,
+}
+
+/// What `ResolveVanityURL` answers.
+#[derive(Deserialize)]
+struct Resolved {
+    success: u32,
+    steamid: Option<String>,
+}
+
+/// What `GetPlayerSummaries` answers. A profile that doesn't exist isn't in
+/// it.
+#[derive(Deserialize)]
+struct Players {
+    players: Vec<Player>,
+}
+
+/// A user's profile.
+#[derive(Deserialize)]
+struct Player {
+    personaname: String,
+}
+
+/// What `GetRecentlyPlayedGames` answers. Without any games, or if the
+/// profile hides them, the list is missing.
+#[derive(Deserialize)]
+struct Games {
+    #[serde(default)]
+    games: Vec<Game>,
+}
+
+/// Steam's API, with the key in every request.
+pub struct Steam {
+    client: Client,
+    key: String,
+}
+
+impl Steam {
+    /// The API, with the user's `key`. Nothing is sent yet.
+    pub fn new(key: &str) -> Self {
+        let client = loom_client::http_client()
+            // The API has none, and following one would tell the other server
+            // the address this came from, with the key.
+            .redirect(redirect::Policy::none())
+            .build()
+            .expect("the client's settings are valid");
+        Self {
+            client,
+            key: key.to_owned(),
+        }
+    }
+
+    /// The number of `profile`, or `None` if Steam knows none by that name. A
+    /// number is returned as it is, without asking Steam.
+    pub fn id(&self, profile: &Profile) -> Result<Option<u64>, Error> {
+        let name = match profile {
+            Profile::Id(id) => return Ok(Some(*id)),
+            Profile::Name(name) => name,
+        };
+        let answer = self.get("ISteamUser/ResolveVanityURL/v1/", &[("vanityurl", name)])?;
+        Ok(found(answer))
+    }
+
+    /// The name shown in the profile `id`, or `None` if there's no such
+    /// profile. It also checks the key.
+    pub fn user(&self, id: u64) -> Result<Option<String>, Error> {
+        let id = id.to_string();
+        let answer: Answer<Players> =
+            self.get("ISteamUser/GetPlayerSummaries/v2/", &[("steamids", &id)])?;
+        let player = answer.response.players.into_iter().next();
+        Ok(player.map(|player| player.personaname))
+    }
+
+    /// The games that `id` played in the last two weeks, from the most played
+    /// in them.
+    pub fn recent(&self, id: u64) -> Result<Vec<Game>, Error> {
+        let id = id.to_string();
+        let answer: Answer<Games> = self.get(
+            "IPlayerService/GetRecentlyPlayedGames/v1/",
+            &[("steamid", &id)],
+        )?;
+        Ok(answer.response.games)
+    }
+
+    /// Calls a method of the API, and reads its answer.
+    fn get<T: DeserializeOwned>(
+        &self,
+        method: &str,
+        parameters: &[(&str, &str)],
+    ) -> Result<T, Error> {
+        let mut url = Url::parse(API).expect("the address is valid");
+        url.set_path(method);
+        url.query_pairs_mut()
+            .append_pair("key", &self.key)
+            .extend_pairs(parameters);
+        let response = self.client.get(url).send().map_err(unreachable)?;
+        let status = response.status();
+        let body = response.text().map_err(unreachable)?;
+        tracing::debug!(method, %status, bytes = body.len(), "Asked Steam");
+        match status {
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Error::WrongKey),
+            status if !status.is_success() => Err(Error::Refused(status)),
+            _ => Ok(serde_json::from_str(&body)?),
+        }
+    }
+}
+
+/// The number in an answer of `ResolveVanityURL`, if it found the profile.
+fn found(answer: Answer<Resolved>) -> Option<u64> {
+    let Resolved { success, steamid } = answer.response;
+    steamid.filter(|_| success == FOUND)?.parse().ok()
+}
+
+/// The error for a request that got no answer that can be read. `reqwest`'s
+/// message only says that it failed; what happened (a name not found, a bad
+/// certificate) is in the errors behind it. It also has the address, which is
+/// left out, as it has the key.
+fn unreachable(error: reqwest::Error) -> Error {
+    let error = error.without_url();
+    let mut reason = error.source();
+    while let Some(next) = reason.and_then(|error| error.source()) {
+        reason = Some(next);
+    }
+    Error::Unreachable(reason.map_or_else(|| error.to_string(), |reason| reason.to_string()))
+}
+
+/// Reads a profile as the user gives it: its address, or only the number or
+/// the name at its end.
+pub fn parse_profile(answer: &str) -> Result<Profile, String> {
+    let invalid = || format!("{answer:?} isn't a Steam profile");
+    let (_, address) = answer.split_once("://").unwrap_or(("", answer));
+    let mut parts = address
+        .split(['/', '?', '#'])
+        .filter(|part| !part.is_empty());
+    let first = parts.next().ok_or_else(invalid)?;
+    // Without a site, it's only the end of the address.
+    if !first.contains('.') {
+        return match parts.next() {
+            None if first.len() == ID_DIGITS => {
+                Ok(first.parse().map_or_else(|_| named(first), Profile::Id))
+            }
+            None => Ok(named(first)),
+            Some(_) => Err(invalid()),
+        };
+    }
+    if !matches!(first, "steamcommunity.com" | "www.steamcommunity.com") {
+        return Err(invalid());
+    }
+    match (parts.next(), parts.next()) {
+        (Some("profiles"), Some(id)) => id.parse().map(Profile::Id).map_err(|_| invalid()),
+        (Some("id"), Some(name)) => Ok(named(name)),
+        _ => Err(invalid()),
+    }
+}
+
+/// A profile given by its name.
+fn named(name: &str) -> Profile {
+    Profile::Name(name.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: u64 = 76_561_197_960_265_729;
+
+    #[test]
+    fn reads_profiles() {
+        for answer in [
+            "76561197960265729",
+            "https://steamcommunity.com/profiles/76561197960265729",
+            "steamcommunity.com/profiles/76561197960265729/games/?tab=all",
+        ] {
+            assert_eq!(parse_profile(answer), Ok(Profile::Id(ID)), "{answer}");
+        }
+        for answer in [
+            "nanny",
+            "https://steamcommunity.com/id/nanny/",
+            "http://www.steamcommunity.com/id/nanny?l=english",
+        ] {
+            assert_eq!(parse_profile(answer), Ok(named("nanny")), "{answer}");
+        }
+        assert_eq!(parse_profile("2048"), Ok(named("2048")));
+        for answer in [
+            "",
+            "https://",
+            "id/nanny",
+            "https://steamcommunity.com/",
+            "https://steamcommunity.com/id/",
+            "https://steamcommunity.com/profiles/nanny",
+            "https://example.com/id/nanny",
+        ] {
+            assert!(parse_profile(answer).is_err(), "{answer}");
+        }
+    }
+
+    #[test]
+    fn reads_the_number_of_a_name() {
+        let read = |json| found(serde_json::from_str(json).unwrap());
+        assert_eq!(
+            read(r#"{"response": {"steamid": "76561197960265729", "success": 1}}"#),
+            Some(ID)
+        );
+        assert_eq!(
+            read(r#"{"response": {"success": 42, "message": "No match"}}"#),
+            None
+        );
+    }
+
+    #[test]
+    fn reads_games() {
+        let read = |json| -> Vec<Game> {
+            let answer: Answer<Games> = serde_json::from_str(json).unwrap();
+            answer.response.games
+        };
+        let games = read(
+            r#"{"response": {"total_count": 2, "games": [
+                {"appid": 10, "name": "No Nanny's Sky", "playtime_2weeks": 90},
+                {"appid": 20, "playtime_2weeks": 5}
+            ]}}"#,
+        );
+        let names: Vec<_> = games.iter().map(|game| game.name.as_deref()).collect();
+        assert_eq!(names, [Some("No Nanny's Sky"), None]);
+        assert!(read(r#"{"response": {"total_count": 0}}"#).is_empty());
+        assert!(read(r#"{"response": {}}"#).is_empty());
+    }
+
+    #[test]
+    fn errors_do_not_have_the_key() {
+        // Nothing listens on that port.
+        let error = loom_client::http_client()
+            .build()
+            .unwrap()
+            .get("http://127.0.0.1:1/?key=SECRET")
+            .send()
+            .unwrap_err();
+        assert!(error.to_string().contains("SECRET"));
+        let error = unreachable(error);
+        assert!(!format!("{error} {error:?}").contains("SECRET"));
+    }
+}

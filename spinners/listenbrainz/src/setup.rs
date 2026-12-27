@@ -6,8 +6,8 @@
 
 use chrono::{NaiveDate, Utc};
 use loom_client::{
-    terminal::{ask, ask_choice, ask_default, ask_loom},
-    timezone::{self, Timezone},
+    terminal::{ask, ask_choice, ask_default, ask_loom, ask_timezone},
+    timezone,
 };
 use spinner_listenbrainz::listenbrainz::{self, DEFAULT_API, DEFAULT_SITE, ListenBrainz};
 
@@ -121,36 +121,6 @@ fn ask_url(question: &str, default: Option<&str>) -> String {
         };
         match listenbrainz::parse_url(&answer) {
             Ok(url) => return url,
-            Err(error) => println!("  Error: {error}."),
-        }
-    }
-}
-
-/// Asks for the timezone, showing what Loom's (`loom`) and the system's are,
-/// so that a wrong one is noticed.
-fn ask_timezone(loom: &str) -> Timezone {
-    println!("Where days start and end, by the timezone of:");
-    println!("  (1) Loom, now {loom}");
-    println!("  (2) this system, now {}", timezone::system().name());
-    println!("  (3) another one");
-    loop {
-        let timezone = match ask_choice("Timezone", 3, 1) {
-            1 => Timezone::Loom,
-            2 => Timezone::System,
-            _ => ask_named_timezone(),
-        };
-        match timezone.current(loom) {
-            Ok(_) => return timezone,
-            Err(error) => println!("  Error: {error}."),
-        }
-    }
-}
-
-/// Asks for a timezone's name until it's a known one.
-fn ask_named_timezone() -> Timezone {
-    loop {
-        match timezone::parse(&ask("Its name (such as Europe/Berlin): ")) {
-            Ok(timezone) => return Timezone::Named(timezone),
             Err(error) => println!("  Error: {error}."),
         }
     }

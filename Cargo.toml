@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["loom", "loom-client", "spinners/activitypub", "spinners/email", "spinners/listenbrainz", "spinners/stremio", "spools/dayone", "spools/listenbrainz"]
+members = ["loom", "loom-client", "spinners/activitypub", "spinners/email", "spinners/listenbrainz", "spinners/steam", "spinners/stremio", "spools/dayone", "spools/listenbrainz"]
 
 [workspace.package]
 version = "0.1.0"
