@@ -52,6 +52,22 @@ pub fn ask(question: &str) -> String {
     }
 }
 
+/// Asks to choose between 1 and `last`, offering `default`, until it's one
+/// of them.
+pub fn ask_choice(question: &str, last: u8, default: u8) -> u8 {
+    loop {
+        match ask_default(question, &default.to_string()).parse() {
+            Ok(choice) if (1..=last).contains(&choice) => return choice,
+            _ => println!("  Error: answer a number from 1 to {last}."),
+        }
+    }
+}
+
+/// Asks a question once. A blank answer is `None`.
+pub fn ask_optional(question: &str) -> Option<String> {
+    Some(read_answer(question)).filter(|answer| !answer.is_empty())
+}
+
 /// Asks for a password once. Spaces around it are part of it.
 pub fn ask_password(question: &str) -> String {
     read_line(question)

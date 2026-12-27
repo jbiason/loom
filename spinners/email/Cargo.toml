@@ -1,0 +1,21 @@
+[package]
+name = "spinner-email"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
+chrono = { workspace = true, features = ["serde"] }
+clap.workspace = true
+futures-util = { version = "0.3.34", default-features = false }
+loom-client.workspace = true
+rustls-platform-verifier = "0.7.1"
+serde.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "rt", "time"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

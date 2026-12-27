@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["loom", "loom-client", "spinners/activitypub", "spinners/listenbrainz", "spools/dayone", "spools/listenbrainz"]
+members = ["loom", "loom-client", "spinners/activitypub", "spinners/email", "spinners/listenbrainz", "spools/dayone", "spools/listenbrainz"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,7 +16,9 @@ iana-time-zone = "0.1.65"
 loom-client = { path = "loom-client" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sha2 = "0.11.3"
 thiserror = "2.0.21"
+tokio = "1.54.1"
 toml = "1.2.3"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter"] }

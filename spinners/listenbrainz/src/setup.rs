@@ -5,7 +5,7 @@
 //! until everything does, so a conversation cut short leaves nothing behind.
 
 use chrono::{NaiveDate, Utc};
-use loom_client::terminal::{ask, ask_default, ask_loom};
+use loom_client::terminal::{ask, ask_choice, ask_default, ask_loom};
 use spinner_listenbrainz::{
     listenbrainz::{self, DEFAULT_API, DEFAULT_SITE, ListenBrainz},
     timezone::{self, Timezone},
@@ -161,16 +161,5 @@ fn ask_what() -> (bool, bool) {
         1 => (true, false),
         2 => (false, true),
         _ => (true, true),
-    }
-}
-
-/// Asks to choose between 1 and `last`, offering `default`, until it's one
-/// of them.
-fn ask_choice(question: &str, last: u8, default: u8) -> u8 {
-    loop {
-        match ask_default(question, &default.to_string()).parse() {
-            Ok(choice) if (1..=last).contains(&choice) => return choice,
-            _ => println!("  Error: answer a number from 1 to {last}."),
-        }
     }
 }
