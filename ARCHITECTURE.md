@@ -551,8 +551,8 @@ what stops it. The modules:
 - `main`: the steps, one after another, with the loop.
 - `setup`: the conversations in the terminal: the first run, and `--login`,
   which only gets a new login from Stremio.
-- `config`: the configuration file: the thread, Loom's address and token, and
-  Stremio's key.
+- `config`: the configuration file: the thread, whether to bring what's marked
+  by hand, Loom's address and token, and Stremio's key.
 - `state`: how each title was at the last check, and what is left to send.
 - `stremio`: Stremio's API.
 - `cinemeta`: Cinemeta, Stremio's public service with the summaries and the
@@ -588,7 +588,13 @@ Finding what was watched:
 
 - **Stremio only has how things are now,** not a history: for each title, the
   date it was last watched and some counters. So the spinner compares them with
-  the ones of the last check, in the state. The first check only notes them.
+  the ones of the last check, in the state.
+- **The first run asks whether to bring what was watched before** (`past`, in
+  the state). If so, the first check compares every title with nothing watched;
+  if not, it only notes them. The episodes of a series all get the only date
+  there is, and what was watched more than once is found once. The answer is in
+  the state so that losing that file means starting from now: bringing
+  everything again would undo the changes made in Loom.
 - **The date only says that something happened.** It's the same for a whole
   series, and it also changes when a title is opened for a moment. The counters
   tell the rest.
@@ -596,6 +602,14 @@ Finding what was watched:
   the player sets `flaggedWatched`. For a series, an episode marked by hand
   isn't counted in `timesWatched`. If both things happen between two checks,
   the episodes closest to the current one are taken as the ones played.
+- **What's marked by hand is only brought with `marked`,** in the
+  configuration, which the first run asks about. It's off by default since
+  marking may mean "I saw this years ago", with no way to tell, and marking a
+  season makes an entry for each episode. A movie gets the date it was marked.
+  An episode gets the time of the check that found it, as Stremio only moves
+  the series' date to when the episode came out, if that's later. Marking a
+  whole series at once brings nothing: Stremio only counts it in
+  `timesWatched`, without marking the episodes.
 - **A movie watched again isn't counted by Stremio,** but the time played grows.
   When one is found, the state gets how much that has to be for the next time
   (`again_at`): what was left to play, and then 70% of the duration.
@@ -607,7 +621,7 @@ Finding what was watched:
   (`flate2`), in the order of the series' episodes. The list comes from
   Cinemeta, and may have grown since: the text has the last episode watched and
   its place, which tell how much the bits moved. Without the list, only the
-  last episode is found.
+  last episode played is found, and none marked by hand.
 
 Sending:
 

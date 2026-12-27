@@ -166,7 +166,7 @@ fn main() {
         };
 
         // Compare them with how they were, to find what was watched. The first
-        // time, there's nothing to compare with, so only note how they are.
+        // time, that's all of it, or nothing, as chosen in the first run.
         let first = state.start.is_none();
         if first {
             state.start = Some(Utc::now());
@@ -175,16 +175,12 @@ fn main() {
             let Some(&changed) = changes.get(&title.id) else {
                 continue;
             };
-            let found = if first {
-                Vec::new()
-            } else {
-                match sync::find(&title, &state, &cinemeta) {
-                    Ok(found) => found,
-                    // Not noted, so the next check finds the same.
-                    Err(error) => {
-                        tracing::warn!(name = title.name, %error, "Failed; trying again later");
-                        continue;
-                    }
+            let found = match sync::find(&title, &state, config.marked, &cinemeta) {
+                Ok(found) => found,
+                // Not noted, so the next check finds the same.
+                Err(error) => {
+                    tracing::warn!(name = title.name, %error, "Failed; trying again later");
+                    continue;
                 }
             };
             for watch in &found {
@@ -198,7 +194,7 @@ fn main() {
         if or_wait(state.save(&cli.name), &cli, interval).is_none() {
             continue;
         }
-        if first {
+        if first && !state.past {
             tracing::info!("Noted what was watched until now; what comes next will be brought");
         }
 

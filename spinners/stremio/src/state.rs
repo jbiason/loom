@@ -20,8 +20,13 @@ use crate::{
 #[derive(Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct State {
-    /// When the first check was. What was watched before isn't brought.
+    /// When the first check was. What was watched before is only brought with
+    /// `past`.
     pub start: Option<DateTime<Utc>>,
+
+    /// Whether to bring what was watched before the first check too, as chosen
+    /// in the first run.
+    pub past: bool,
 
     /// What was found but isn't in Loom yet, from the oldest.
     pub pending: Vec<Watch>,

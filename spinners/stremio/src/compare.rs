@@ -1,8 +1,9 @@
 //! Finding what was watched between two checks, by how Stremio's counters
 //! changed. Nothing here uses the network or the disk.
 //!
-//! What was marked as watched by hand doesn't count. Stremio doesn't say what
-//! was, but doing it changes fewer of the counters than playing.
+//! What was played and what was marked as watched by hand are found apart.
+//! Stremio doesn't say which is which, but marking changes fewer of the counters
+//! than playing.
 
 use std::collections::BTreeSet;
 
@@ -19,6 +20,11 @@ pub fn movie(before: &Playback, again_at: Option<u64>, now: &Playback) -> bool {
     let first = before.flagged_watched == 0;
     let again = again_at.is_some_and(|total| now.overall_time_watched > total);
     now.flagged_watched == 1 && (first || again)
+}
+
+/// Whether a movie was marked as watched by hand, without having been played.
+pub fn movie_marked(before: &Playback, now: &Playback) -> bool {
+    now.flagged_watched == 0 && before.times_watched == 0 && now.times_watched > 0
 }
 
 /// How much of a movie has to be played, ever, to count as watched again: what
@@ -79,6 +85,26 @@ pub fn series(before: &Playback, now: &Playback, list: &[Episode]) -> Vec<String
     found
         .into_iter()
         .map(|index| list[index].id.clone())
+        .collect()
+}
+
+/// The ids of the episodes of a series that were marked as watched by hand, in
+/// the order of `list`: the ones newly marked that aren't in `played`, which is
+/// what `series` found. None if the list isn't known.
+///
+/// Marking the whole series at once doesn't mark its episodes, so it finds none.
+pub fn series_marked(
+    before: &Playback,
+    now: &Playback,
+    list: &[Episode],
+    played: &[String],
+) -> Vec<String> {
+    let (Some(old), Some(all)) = (marked(before, list), marked(now, list)) else {
+        return Vec::new();
+    };
+    all.difference(&old)
+        .map(|&index| list[index].id.clone())
+        .filter(|id| !played.contains(id))
         .collect()
 }
 
@@ -282,6 +308,17 @@ mod tests {
     }
 
     #[test]
+    fn finds_all_of_a_series_never_seen() {
+        let marked = ["tt1:1:1", "tt1:1:2", "tt1:2:4"];
+        let nothing = User(Playback::default());
+        let watched = User::watched(&marked, "tt1:2:5");
+        assert_eq!(watched.since(&nothing), marked);
+        // One of them twice, and Stremio doesn't tell which.
+        let twice = watched.finish("tt1:1:1");
+        assert_eq!(twice.since(&nothing), marked);
+    }
+
+    #[test]
     fn leaves_out_what_was_not_watched() {
         let before = User::watched(&["tt1:1:1"], "tt1:1:2");
         let opened = before.clone().play("tt1:1:2", 100);
@@ -300,6 +337,23 @@ mod tests {
         assert_eq!(marked.finish("tt1:1:4").since(&before), ["tt1:1:4"]);
         let marked = before.clone().finish("tt1:1:2").mark(&["tt1:3:1"]);
         assert_eq!(marked.since(&before), ["tt1:1:2"]);
+    }
+
+    #[test]
+    fn finds_episodes_marked_by_hand() {
+        let before = User::watched(&["tt1:1:1"], "tt1:1:2");
+        let marked = |after: &User| {
+            let played = after.since(&before);
+            series_marked(&before.0, &after.0, &list(), &played)
+        };
+        assert_eq!(marked(&before), [""; 0]);
+        let season = before.clone().mark(&["tt1:2:1", "tt1:2:2"]);
+        assert_eq!(marked(&season), ["tt1:2:1", "tt1:2:2"]);
+        // The one that was played isn't among them.
+        assert_eq!(marked(&before.clone().finish("tt1:1:2")), [""; 0]);
+        let both = before.clone().finish("tt1:1:2").mark(&["tt1:3:1"]);
+        assert_eq!(marked(&both), ["tt1:3:1"]);
+        assert_eq!(series_marked(&before.0, &season.0, &[], &[]), [""; 0]);
     }
 
     #[test]
@@ -386,6 +440,9 @@ mod tests {
             ..new.clone()
         };
         assert!(!movie(&new, None, &marked));
+        assert!(movie_marked(&new, &marked));
+        assert!(!movie_marked(&marked, &marked));
+        assert!(!movie_marked(&marked, &new));
 
         // At 75%, and then with the rest of it.
         let first = Playback {
@@ -396,6 +453,8 @@ mod tests {
             ..marked.clone()
         };
         assert!(movie(&marked, None, &first));
+        assert!(!movie_marked(&marked, &first));
+        assert!(!movie_marked(&new, &first));
         let total = again_at(&first);
         assert_eq!(total, Some(1700));
         let ended = Playback {

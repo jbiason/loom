@@ -43,35 +43,49 @@ impl Error {
 }
 
 /// What was watched of `title` since it was noted in `state`, which isn't
-/// changed. Fails if Cinemeta can't be asked for the episodes of a series.
+/// changed; with `marked`, also what was marked as watched by hand. Fails if
+/// Cinemeta can't be asked for the episodes of a series.
 pub fn find(
     title: &Title,
     state: &State,
+    marked: bool,
     cinemeta: &Cinemeta,
 ) -> Result<Vec<Watch>, cinemeta::Error> {
     let now = &title.state;
     tracing::debug!(id = title.id, name = title.name, ?now, "A title changed");
     let seen = state.titles.get(&title.id);
-    // One that Stremio didn't have at the last check may still be old, such
-    // as from another account.
-    if seen.is_none() && now.last_watched <= state.start {
+    // In the first check, every title is from before it. Later, one that
+    // Stremio didn't have at the last check may still be, such as from another
+    // account.
+    let past = seen.is_none() && now.last_watched <= state.start;
+    if past && !state.past {
         return Ok(Vec::new());
     }
     let nothing = Playback::default();
     let before = seen.map_or(&nothing, |seen| &seen.playback);
 
-    let videos = match title.kind {
+    let watch = |video: String, at| Watch {
+        kind: title.kind,
+        title: title.id.clone(),
+        name: title.name.clone(),
+        video,
+        at,
+    };
+    let at = now.last_watched.unwrap_or_else(Utc::now);
+    match title.kind {
         Kind::Movie => {
             let again_at = seen.and_then(|seen| seen.again_at);
-            if compare::movie(before, again_at, now) {
-                vec![title.id.clone()]
-            } else {
-                Vec::new()
-            }
+            let found = compare::movie(before, again_at, now)
+                || marked && compare::movie_marked(before, now);
+            Ok(found
+                .then(|| watch(title.id.clone(), at))
+                .into_iter()
+                .collect())
         }
         Kind::Series => {
             let played = compare::played(before, now);
-            if played == 0 {
+            let look_for_marked = marked && now.watched != before.watched;
+            if played == 0 && !look_for_marked {
                 return Ok(Vec::new());
             }
             let list = cinemeta
@@ -88,22 +102,27 @@ pub fn find(
                     "Can't tell all the episodes that were watched"
                 );
             }
-            videos
+            let by_hand = if look_for_marked {
+                if list.is_empty() {
+                    tracing::warn!(
+                        id = title.id,
+                        name = title.name,
+                        "Can't tell which episodes were marked by hand, if any"
+                    );
+                }
+                compare::series_marked(before, now, &list, &videos)
+            } else {
+                Vec::new()
+            };
+            // The series' date isn't when they were marked: that was since the
+            // last check, unless they're from before the first one.
+            let marked_at = if past { at } else { Utc::now() };
+            let videos = videos.into_iter().map(|video| watch(video, at));
+            let by_hand = by_hand.into_iter().map(|video| watch(video, marked_at));
+            Ok(videos.chain(by_hand).collect())
         }
-        Kind::Other => Vec::new(),
-    };
-
-    let at = now.last_watched.unwrap_or_else(Utc::now);
-    Ok(videos
-        .into_iter()
-        .map(|video| Watch {
-            kind: title.kind,
-            title: title.id.clone(),
-            name: title.name.clone(),
-            video,
-            at,
-        })
-        .collect())
+        Kind::Other => Ok(Vec::new()),
+    }
 }
 
 /// Where what was watched goes.
@@ -173,5 +192,71 @@ impl Destination<'_> {
             Err(error) => return Err(error.into()),
         }
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Movies don't need anything from Cinemeta, so nothing here is sent.
+
+    /// A movie last watched before `state`'s start, with these counters.
+    fn movie(times_watched: u64, flagged_watched: u64) -> Title {
+        Title {
+            id: "tt1160419".to_owned(),
+            name: "Dune".to_owned(),
+            kind: Kind::Movie,
+            state: Playback {
+                last_watched: Some("2026-12-20T21:40:00Z".parse().unwrap()),
+                times_watched,
+                flagged_watched,
+                overall_time_watched: 100 * flagged_watched,
+                duration: 100,
+                ..Playback::default()
+            },
+        }
+    }
+
+    /// The state after a first check that found nothing.
+    fn state(past: bool) -> State {
+        State {
+            start: Some("2026-12-27T12:00:00Z".parse().unwrap()),
+            past,
+            ..State::default()
+        }
+    }
+
+    #[test]
+    fn brings_the_past_only_if_asked() {
+        let cinemeta = Cinemeta::new();
+        let found = find(&movie(1, 1), &state(false), false, &cinemeta).unwrap();
+        assert_eq!(found, []);
+
+        let mut state = state(true);
+        let found = find(&movie(1, 1), &state, false, &cinemeta).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].video, "tt1160419");
+        assert_eq!(Some(found[0].at), movie(1, 1).state.last_watched);
+
+        // Once noted, it isn't found again.
+        state.note(movie(1, 1), 5, found);
+        let found = find(&movie(1, 1), &state, false, &cinemeta).unwrap();
+        assert_eq!(found, []);
+    }
+
+    #[test]
+    fn brings_what_was_marked_only_if_asked() {
+        let cinemeta = Cinemeta::new();
+        let mut state = state(false);
+        state.note(movie(0, 0), 5, Vec::new());
+        let found = |marked| find(&movie(1, 0), &state, marked, &cinemeta).unwrap();
+        assert_eq!(found(false), []);
+        assert_eq!(found(true).len(), 1);
+
+        // Turning it on later doesn't bring what was marked until then.
+        state.note(movie(1, 0), 6, Vec::new());
+        let found = find(&movie(1, 0), &state, true, &cinemeta).unwrap();
+        assert_eq!(found, []);
     }
 }

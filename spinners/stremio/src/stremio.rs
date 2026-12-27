@@ -84,7 +84,8 @@ pub enum Kind {
 #[serde(rename_all = "camelCase")]
 pub struct Playback {
     /// It also changes when the title is only opened for a moment, and when a
-    /// movie is marked by hand.
+    /// movie is marked by hand. Marking an episode may only move it to when
+    /// that episode came out.
     #[serde(default, deserialize_with = "read_date")]
     pub last_watched: Option<DateTime<Utc>>,
 

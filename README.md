@@ -252,16 +252,25 @@ to be logged in to it where you watch.
    spinner-stremio stremio
    ```
 
-   The first time, it asks for the token and the thread to put the knots in. It
-   also gives you an address to open in the browser, to log in to Stremio.
-3. Leave it running. It brings what you watch from then on, not from before:
-   Stremio doesn't keep a history. When started again, it brings what you
-   watched while it was off. It checks every 15 minutes. To change that, set
-   `interval`, in minutes, in its configuration, or use `--interval 30`.
+   The first time, it asks for the token, the thread to put the knots in, and
+   whether to bring what you already watched and what you mark by hand. It also
+   gives you an address to open in the browser, to log in to Stremio.
+3. Leave it running. When started again, it brings what you watched while it
+   was off. It checks every 15 minutes. To change that, set `interval`, in
+   minutes, in its configuration, or use `--interval 30`.
 
-**Something counts as watched after 70% of it,** as in Stremio. What you mark as
-watched by hand isn't brought, and neither are live channels, YouTube channels
-and what you play in another player.
+**What you already watched comes without its history,** since Stremio doesn't
+keep one: each movie and episode gets one knot, even if you watched it more than
+once, and all the episodes of a series get the date you last watched it.
+
+**Something counts as watched after 70% of it,** as in Stremio. Live channels,
+YouTube channels and what you play in another player aren't brought.
+
+**What you mark as watched by hand** isn't brought either, unless you say so in
+the first run, or set `marked = true` in the configuration and start the spinner
+again. It then brings what you mark from that point on, with the date you marked
+it. Marking a season ties a knot for each episode, but marking a whole series at
+once ties none, since Stremio doesn't mark its episodes then.
 
 Watching something again ties another knot. Each knot is sent once, so the
 changes you make to it are safe.

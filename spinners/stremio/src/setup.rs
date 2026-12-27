@@ -14,6 +14,7 @@ use loom_client::terminal::{ask_default, ask_loom, ask_optional};
 
 use crate::{
     config::{self, Config, StremioConfig},
+    state::{self, State},
     stremio::{Error, Link, Stremio},
 };
 
@@ -28,21 +29,46 @@ const ASK_EVERY: Duration = Duration::from_secs(3);
 const LINK_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 /// Asks for everything `name` needs, and saves it: how to log in to Loom and
-/// to Stremio, and the thread.
+/// to Stremio, the thread, and whether to bring what was watched already and
+/// what's marked by hand.
 pub fn first_run(name: &str, api: Option<&str>, stremio: &Stremio) -> Result<Config, String> {
     println!("No configuration for {name:?} yet; let's make one.");
     let (loom, _) = ask_loom(api.unwrap_or(DEFAULT_LOOM));
     let key = log_in(stremio);
     let thread = ask_default("Thread", "Watched");
+    let state = State {
+        past: ask_past(),
+        ..State::default()
+    };
+    let marked = ask_yes("Bring what you mark as watched by hand too?", "n");
 
     let config = Config {
         thread,
         interval: config::default_interval(),
+        marked,
         loom,
         stremio: StremioConfig { key },
     };
+    // The configuration goes last: once it's there, the first run is over.
+    state
+        .save(name)
+        .map_err(|error| format!("failed to save {}: {error}", state::path(name).display()))?;
     save(name, &config)?;
     Ok(config)
+}
+
+/// Asks whether to bring what was watched before the first run too.
+fn ask_past() -> bool {
+    println!("Stremio only knows when you last watched each series, so all the episodes you");
+    println!("already watched of one would get that date.");
+    ask_yes("Bring what you already watched?", "y")
+}
+
+/// Asks a yes or no question, offering `default` ("y" or "n"). Anything but a
+/// yes is a no.
+fn ask_yes(question: &str, default: &str) -> bool {
+    let answer = ask_default(&format!("{question} (y/n)"), default);
+    matches!(answer.as_str(), "y" | "Y" | "yes")
 }
 
 /// Gets a new key from Stremio, and saves it in the configuration of `name`.

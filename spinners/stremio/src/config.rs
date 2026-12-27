@@ -28,6 +28,11 @@ pub struct Config {
     /// How many minutes to wait between checks.
     #[serde(default = "default_interval")]
     pub interval: NonZeroU32,
+
+    /// Whether to bring what's marked as watched by hand too, not only what's
+    /// played.
+    #[serde(default)]
+    pub marked: bool,
     pub loom: LoomConfig,
     pub stremio: StremioConfig,
 }
@@ -71,6 +76,7 @@ mod tests {
         let config = Config {
             thread: "Watched \"quoted\"".to_owned(),
             interval: NonZeroU32::new(30).unwrap(),
+            marked: true,
             loom: LoomConfig {
                 url: "http://127.0.0.1:8081".to_owned(),
                 token: "loom_sp_1".to_owned(),
@@ -97,5 +103,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config.interval, default_interval());
+        assert!(!config.marked);
     }
 }
