@@ -14,6 +14,10 @@ const API: &str = "https://api.steampowered.com";
 /// What `ResolveVanityURL` answers in `success` when it found the profile.
 const FOUND: u32 = 1;
 
+/// What the page that refuses a wrong key has. Without it, the same status may
+/// only be for now.
+const WRONG_KEY: &str = "key=";
+
 /// How many digits the number of a profile has. A name can be all digits too,
 /// but not that many are expected in one.
 const ID_DIGITS: usize = 17;
@@ -30,6 +34,14 @@ pub enum Error {
     /// It answered with an error. `429` is for too many requests.
     #[error("Steam answered {0}")]
     Refused(StatusCode),
+
+    #[error("Steam doesn't know that profile")]
+    NoProfile,
+
+    /// It answered with no games at all. It does that for a wrong key too, in
+    /// this method, so it can't be told from an account without any.
+    #[error("Steam tells no games played")]
+    NoPlaytimes,
 
     /// It answered with something that can't be read.
     #[error("can't understand Steam's answer: {0}")]
@@ -196,34 +208,38 @@ impl Steam {
         }
     }
 
-    /// The number of `profile`, or `None` if Steam knows none by that name. A
-    /// number is returned as it is, without asking Steam.
-    pub fn id(&self, profile: &Profile) -> Result<Option<u64>, Error> {
+    /// The number of `profile`. If that's how it was given, it's returned as it
+    /// is, without asking Steam.
+    pub fn id(&self, profile: &Profile) -> Result<u64, Error> {
         let name = match profile {
-            Profile::Id(id) => return Ok(Some(*id)),
+            Profile::Id(id) => return Ok(*id),
             Profile::Name(name) => name,
         };
         let answer = self.get("ISteamUser/ResolveVanityURL/v1/", &[("vanityurl", name)])?;
-        Ok(found(answer))
+        found(answer).ok_or(Error::NoProfile)
     }
 
-    /// The user with the profile `id`, or `None` if there's no such profile. It
-    /// also checks the key.
-    pub fn user(&self, id: u64) -> Result<Option<User>, Error> {
+    /// The user with the profile `id`. It also checks the key.
+    pub fn user(&self, id: u64) -> Result<User, Error> {
         let id = id.to_string();
         let answer: Answer<Players> =
             self.get("ISteamUser/GetPlayerSummaries/v2/", &[("steamids", &id)])?;
-        Ok(user(answer))
+        user(answer).ok_or(Error::NoProfile)
     }
 
     /// How long each game was played, ever, by the key's owner. Steam's own
-    /// programs use this method, which isn't documented.
+    /// programs use this method, which isn't documented. Having none is an
+    /// error: noting that would make every game look new later.
     pub fn playtimes(&self) -> Result<Vec<Playtime>, Error> {
         let answer = self.get(
             "IPlayerService/ClientGetLastPlayedTimes/v1/",
             &[("min_last_played", "0")],
         )?;
-        Ok(playtimes(answer))
+        let playtimes = playtimes(answer);
+        if playtimes.is_empty() {
+            return Err(Error::NoPlaytimes);
+        }
+        Ok(playtimes)
     }
 
     /// The games that `id` played in the last two weeks, from the most played
@@ -279,11 +295,10 @@ impl Steam {
         parameters: &[(&str, &str)],
     ) -> Result<T, Error> {
         let (status, body) = self.ask(method, parameters)?;
-        match status {
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Error::WrongKey),
-            status if !status.is_success() => Err(Error::Refused(status)),
-            _ => Ok(serde_json::from_str(&body)?),
+        if status.is_success() {
+            return Ok(serde_json::from_str(&body)?);
         }
+        Err(refused(status, &body))
     }
 
     /// Calls a method of the API, and returns its answer, whatever it is.
@@ -302,6 +317,16 @@ impl Steam {
         let body = response.text().map_err(unreachable)?;
         tracing::debug!(method, %status, bytes = body.len(), "Asked Steam");
         Ok((status, body))
+    }
+}
+
+/// The error for an answer that has one.
+fn refused(status: StatusCode, body: &str) -> Error {
+    let login = matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN);
+    if login && body.contains(WRONG_KEY) {
+        Error::WrongKey
+    } else {
+        Error::Refused(status)
     }
 }
 
@@ -533,6 +558,20 @@ mod tests {
             ]
         );
         assert!(read(r#"{"playerstats": {"success": true}}"#).is_empty());
+    }
+
+    #[test]
+    fn tells_a_wrong_key_from_other_errors() {
+        let page = "<h1>Forbidden</h1>Access is denied. Retrying will not help. \
+                    Please verify your <pre>key=</pre> parameter.";
+        let forbidden = StatusCode::FORBIDDEN;
+        assert!(matches!(refused(forbidden, page), Error::WrongKey));
+        assert!(matches!(
+            refused(forbidden, "<h1>Access Denied</h1>"),
+            Error::Refused(_)
+        ));
+        let down = StatusCode::SERVICE_UNAVAILABLE;
+        assert!(matches!(refused(down, "key="), Error::Refused(_)));
     }
 
     #[test]

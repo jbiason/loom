@@ -4,7 +4,8 @@
 //! Each account has a name ("steam"), given in the command line, with a
 //! configuration and a state of its own, so one process runs for each. The
 //! first run with a new name asks for what it needs in the terminal (`setup`);
-//! the next ones start right away.
+//! the next ones start right away. It keeps running, and checks what was played
+//! from time to time.
 
 mod config;
 mod knot;
@@ -16,7 +17,9 @@ mod sync;
 
 use std::{
     io::{self, IsTerminal},
-    process,
+    num::NonZeroU32,
+    process, thread,
+    time::Duration,
 };
 
 use chrono::Utc;
@@ -44,10 +47,19 @@ struct Cli {
     /// if it has no scheme.
     #[arg(long, env = "LOOM_API_ADDR")]
     api: Option<String>,
+
+    /// How many minutes to wait between checks, instead of the configured
+    /// ones.
+    #[arg(long, value_name = "MINUTES")]
+    interval: Option<NonZeroU32>,
+
+    /// Check once and exit, instead of keeping running.
+    #[arg(long)]
+    once: bool,
 }
 
-/// Sets up the spinner if it's the first run, notes what was played since the
-/// last check, and sends the days that are over.
+/// Sets up the spinner if it's the first run, and brings what was played to
+/// Loom.
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -100,69 +112,124 @@ fn main() {
     let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
     let steam = Steam::new(&config.steam.key);
 
-    // Check both logins, and get which game is open now.
-    let health = loom
-        .health()
-        .unwrap_or_else(|error| fail(&error.to_string()));
-    let timezone = config
-        .timezone
-        .current(&health.timezone)
-        .unwrap_or_else(|error| fail(&error));
-    let user = match steam.user(config.steam.id) {
-        Ok(Some(user)) => user,
-        Ok(None) => fail(&format!(
-            "Steam doesn't know the profile {}",
-            config.steam.id
-        )),
-        Err(error) => fail(&error.to_string()),
-    };
-    let source = health.source.unwrap_or_default();
-    tracing::info!(
-        user = user.name,
-        source,
-        thread = config.thread,
-        timezone = timezone.name(),
-        ignored = config.ignore.len(),
-        "Connected"
-    );
+    let interval = cli.interval.unwrap_or(config.interval);
+    let mut started = false;
 
-    // Find what was played since the last check, and in which days. It's saved
-    // before sending anything, so that stopping halfway loses nothing.
-    let playtimes = steam
-        .playtimes()
-        .unwrap_or_else(|error| fail(&error.to_string()));
-    let first = state.start.is_none();
-    state.note(&Check {
-        at: Utc::now(),
-        playing: user.playing,
-        playtimes: &playtimes,
-        interval: config.interval,
-        timezone,
-    });
-    state
-        .save(&cli.name)
-        .unwrap_or_else(|error| fail(&format!("failed to save the state: {error}")));
-    if first {
-        tracing::info!(
-            games = playtimes.len(),
-            "Noted how long each game was played; what you play from now on counts"
-        );
+    loop {
+        // Check both logins, and get which game is open now. Loom's timezone
+        // may have changed.
+        let Some(health) = or_wait(loom.health(), &cli, interval) else {
+            continue;
+        };
+        let timezone = config
+            .timezone
+            .current(&health.timezone)
+            .unwrap_or_else(|error| fail(&error));
+        let Some(user) = or_wait(steam.user(config.steam.id), &cli, interval) else {
+            continue;
+        };
+        let source = health.source.unwrap_or_default();
+        if !started {
+            started = true;
+            tracing::info!(
+                user = user.name,
+                source,
+                thread = config.thread,
+                timezone = timezone.name(),
+                ignored = config.ignore.len(),
+                interval,
+                "Started"
+            );
+        }
+
+        // Find what was played since the last check, and in which days. It's
+        // saved before sending anything, so that stopping halfway loses
+        // nothing.
+        let Some(playtimes) = or_wait(steam.playtimes(), &cli, interval) else {
+            continue;
+        };
+        let first = state.start.is_none();
+        state.note(&Check {
+            at: Utc::now(),
+            playing: user.playing,
+            playtimes: &playtimes,
+            interval,
+            timezone,
+        });
+        if or_wait(state.save(&cli.name), &cli, interval).is_none() {
+            continue;
+        }
+        if first {
+            tracing::info!(
+                games = playtimes.len(),
+                "Noted how long each game was played; what you play from now on counts"
+            );
+        }
+
+        // Send the days that are over, and the ones that changed since.
+        let sync = Sync {
+            name: &cli.name,
+            config: &config,
+            loom: &loom,
+            source: &source,
+            steam: &steam,
+            timezone,
+        };
+        if or_wait(sync.send_days(&mut state, Utc::now()), &cli, interval).is_none() {
+            continue;
+        }
+        tracing::info!(unsent = state.unsent.len(), "Up to date");
+
+        // Wait for the next check.
+        if cli.once {
+            break;
+        }
+        wait(interval);
     }
+}
 
-    // Send the days that are over.
-    let sync = Sync {
-        name: &cli.name,
-        config: &config,
-        loom: &loom,
-        source: &source,
-        steam: &steam,
-        timezone,
+/// The value of a step that worked. If it didn't, waits for the next check
+/// and returns `None`, to start over: what failed may be back by then. Exits
+/// instead if the user has to do something, or with `--once`.
+fn or_wait<T, E: Into<sync::Error>>(
+    result: Result<T, E>,
+    cli: &Cli,
+    interval: NonZeroU32,
+) -> Option<T> {
+    let error = match result {
+        Ok(value) => return Some(value),
+        Err(error) => error.into(),
     };
-    sync.send_days(&mut state, Utc::now())
-        .unwrap_or_else(|error| fail(&error.to_string()));
-    tracing::info!(unsent = state.unsent.len(), "Up to date");
+    if cli.once || error.needs_user() {
+        fail(&message(&error, &cli.name));
+    }
+    tracing::warn!(%error, minutes = interval, "Failed; trying again later");
+    wait(interval);
+    None
+}
 
-    // TODO: keep running, and check again from time to time.
+/// Sleeps until the next check.
+fn wait(interval: NonZeroU32) {
+    thread::sleep(Duration::from_secs(u64::from(interval.get()) * 60));
+}
+
+/// What to tell the user about an error: what to do, for a login that stopped
+/// working.
+fn message(error: &sync::Error, name: &str) -> String {
+    let path = config::path(name);
+    match error {
+        sync::Error::Loom(loom_client::Error::WrongToken) => format!(
+            "Loom doesn't take the token of {name:?} anymore; make a new one in Loom, in \
+             Settings > Spinners, and put it in {}",
+            path.display()
+        ),
+        sync::Error::Steam(steam::Error::WrongKey) => format!(
+            "Steam doesn't take the key of {name:?} anymore; make a new one at {}, and put it in {}",
+            setup::KEY_PAGE,
+            path.display()
+        ),
+        error => error.to_string(),
+    }
 }
 
 /// Tells why the spinner can't go on, and exits.

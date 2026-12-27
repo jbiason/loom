@@ -30,6 +30,20 @@ pub enum Error {
     State(#[from] io::Error),
 }
 
+impl Error {
+    /// Whether it needs the user: trying again later wouldn't help.
+    pub fn needs_user(&self) -> bool {
+        match self {
+            Self::Loom(error) => matches!(
+                error,
+                loom_client::Error::WrongToken | loom_client::Error::WrongAccount
+            ),
+            Self::Steam(error) => matches!(error, steam::Error::WrongKey),
+            Self::State(_) => true,
+        }
+    }
+}
+
 /// Both sides, for bringing days from one to the other.
 pub struct Sync<'a> {
     /// The account's name in the command line.
@@ -162,7 +176,7 @@ fn stops(error: &steam::Error) -> bool {
     match error {
         steam::Error::Unreachable(_) | steam::Error::WrongKey => true,
         steam::Error::Refused(status) => *status == StatusCode::TOO_MANY_REQUESTS,
-        steam::Error::Unreadable(_) => false,
+        steam::Error::NoProfile | steam::Error::NoPlaytimes | steam::Error::Unreadable(_) => false,
     }
 }
 

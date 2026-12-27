@@ -16,7 +16,7 @@ use crate::{
 const DEFAULT_LOOM: &str = "http://127.0.0.1:8081";
 
 /// Where users get their API key.
-const KEY_PAGE: &str = "https://steamcommunity.com/dev/apikey";
+pub const KEY_PAGE: &str = "https://steamcommunity.com/dev/apikey";
 
 /// Asks for everything `name` needs, and saves it: how to log in to Loom and
 /// to Steam, the timezone, the games to leave out, and the thread.
@@ -55,8 +55,7 @@ fn ask_steam() -> (SteamConfig, Vec<Game>) {
         let steam = Steam::new(&key);
         loop {
             match ask_profile(&steam) {
-                Ok(Some((id, games))) => return (SteamConfig { key, id }, games),
-                Ok(None) => println!("  Error: Steam doesn't know that profile."),
+                Ok((id, games)) => return (SteamConfig { key, id }, games),
                 // Only this one is about the key.
                 Err(error @ Error::WrongKey) => {
                     println!("  Error: {error}.");
@@ -69,24 +68,19 @@ fn ask_steam() -> (SteamConfig, Vec<Game>) {
 }
 
 /// Asks for the user's profile once, and shows its name, so that a wrong one
-/// is noticed. Returns its number and the games played in the last two weeks,
-/// or `None` if there's no such profile.
-fn ask_profile(steam: &Steam) -> Result<Option<(u64, Vec<Game>)>, Error> {
+/// is noticed. Returns its number and the games played in the last two weeks.
+fn ask_profile(steam: &Steam) -> Result<(u64, Vec<Game>), Error> {
     let profile = loop {
         match parse_profile(&ask("Your Steam profile (its address, or its number): ")) {
             Ok(profile) => break profile,
             Err(error) => println!("  Error: {error}."),
         }
     };
-    let Some(id) = steam.id(&profile)? else {
-        return Ok(None);
-    };
-    let Some(user) = steam.user(id)? else {
-        return Ok(None);
-    };
+    let id = steam.id(&profile)?;
+    let user = steam.user(id)?;
     let games = steam.recent(id)?;
     println!("  Connected, as {:?}.", user.name);
-    Ok(Some((id, games)))
+    Ok((id, games))
 }
 
 /// Shows the games played in the last two weeks, and asks which ones to leave
