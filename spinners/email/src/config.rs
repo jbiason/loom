@@ -74,9 +74,13 @@ pub enum Encryption {
 /// both.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Filter {
+    /// The thread's name in Loom.
     pub thread: String,
-    /// `mtae` is for `you+mtae@example.com`, and for `@mtae` in the subject.
+    /// The word that marks an email for the thread, either in its subject,
+    /// after an `@`, or in the address it's sent to, after a `+`. It's kept
+    /// without them.
     pub keyword: Option<String>,
+    /// The folder whose emails go to the thread, by its readable name.
     pub folder: Option<String>,
     /// The folder's emails from before this day are ignored.
     pub since: Option<NaiveDate>,
