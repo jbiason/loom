@@ -8,7 +8,6 @@ license.workspace = true
 chrono = { workspace = true, features = ["now", "serde"] }
 chrono-tz.workspace = true
 clap.workspace = true
-iana-time-zone.workspace = true
 loom-client.workspace = true
 serde.workspace = true
 serde_json.workspace = true

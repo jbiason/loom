@@ -5,13 +5,10 @@
 
 use std::{fs, io, num::NonZeroU32};
 
-use loom_client::spinner::config::write_private;
 pub use loom_client::spinner::config::{LoomConfig, parse_name, path};
+use loom_client::{spinner::config::write_private, timezone::Timezone};
 use serde::{Deserialize, Serialize};
-use spinner_listenbrainz::{
-    listenbrainz::{DEFAULT_API, DEFAULT_SITE},
-    timezone::Timezone,
-};
+use spinner_listenbrainz::listenbrainz::{DEFAULT_API, DEFAULT_SITE};
 
 /// Errors from the configuration file.
 #[derive(Debug, thiserror::Error)]

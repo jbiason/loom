@@ -5,11 +5,11 @@
 //! until everything does, so a conversation cut short leaves nothing behind.
 
 use chrono::{NaiveDate, Utc};
-use loom_client::terminal::{ask, ask_choice, ask_default, ask_loom};
-use spinner_listenbrainz::{
-    listenbrainz::{self, DEFAULT_API, DEFAULT_SITE, ListenBrainz},
+use loom_client::{
+    terminal::{ask, ask_choice, ask_default, ask_loom},
     timezone::{self, Timezone},
 };
+use spinner_listenbrainz::listenbrainz::{self, DEFAULT_API, DEFAULT_SITE, ListenBrainz};
 
 use crate::{
     config::{self, Config, ListenBrainzConfig},

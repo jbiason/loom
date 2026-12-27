@@ -7,13 +7,16 @@
 //! re-exported here.
 //!
 //! It also has what the spinners would otherwise repeat: their files
-//! (`spinner`), asking questions (`terminal`), and writing text and HTML as
-//! Markdown (`markdown`, `html`).
+//! (`spinner`), asking questions (`terminal`), when days start and end
+//! (`timezone`, `days`), and writing text and HTML as Markdown (`markdown`,
+//! `html`).
 
+pub mod days;
 pub mod html;
 pub mod markdown;
 pub mod spinner;
 pub mod terminal;
+pub mod timezone;
 
 use std::time::Duration;
 

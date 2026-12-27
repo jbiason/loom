@@ -2059,8 +2059,11 @@ dependencies = [
 name = "loom-client"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "chrono-tz",
  "etcetera",
  "html5gum",
+ "iana-time-zone",
  "reqwest",
  "rustls",
  "serde",
@@ -3397,7 +3400,6 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "clap",
- "iana-time-zone",
  "loom-client",
  "serde",
  "serde_json",

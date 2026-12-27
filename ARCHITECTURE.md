@@ -57,7 +57,9 @@ The repository is a Cargo workspace:
   didn't answer), stop (the login is wrong), or leave that entry out (Loom
   refused it). It also has what the spinners share: where their files are,
   writing them, and the lock (`spinner`), asking questions in the terminal
-  (`terminal`), and writing text and HTML as Markdown (`markdown`, `html`).
+  (`terminal`), the timezone the user chose (`timezone`), when days start, end
+  and can be sent (`days`), and writing text and HTML as Markdown (`markdown`,
+  `html`).
   `html5gum` splits the HTML into tags and text, as a SAX parser would;
   `html5ever` would bring 12 more crates, for building a page's tree.
 - `spinners/activitypub`: the spinner for Mastodon and Pixelfed
@@ -470,8 +472,8 @@ the first run, Loom's address, the lock, the files, `--interval`, and what stops
 it.
 
 Its [spool](#listenbrainz-spool-listenbrainz) has to make the same entries, so
-`day`, `listenbrainz` and `timezone` are in a library (`lib`) that both use.
-They aren't in `loom-client`, since no other program needs them. The modules:
+`day` and `listenbrainz` are in a library (`lib`) that both use. They aren't in
+`loom-client`, since no other program needs them. The modules:
 
 - `main`: the steps, one after another, with the loop.
 - `setup`: the conversation in the terminal: the first run, and `--from`,
@@ -479,11 +481,10 @@ They aren't in `loom-client`, since no other program needs them. The modules:
 - `config`: the configuration file: the thread, what to bring, the timezone,
   the token of both Loom and ListenBrainz, and their addresses.
 - `state`: how far the import got.
-- `timezone`: the timezone the user chose, and what it stands for now.
 - `listenbrainz`: ListenBrainz's API.
 - `sync`: bringing days to Loom, keeping the state up to date.
-- `day`: when days start and end, which plays are repeats, and the text. It has
-  nothing specific to ListenBrainz.
+- `day`: which songs belong to each day, which plays are repeats, and the text.
+  It has nothing specific to ListenBrainz.
 
 Some details:
 

@@ -4,7 +4,7 @@ use std::io;
 
 use chrono::{DateTime, Days, NaiveDate, SecondsFormat, Utc};
 use chrono_tz::Tz;
-use loom_client::Loom;
+use loom_client::{Loom, days};
 use spinner_listenbrainz::{
     day::{self, Play},
     listenbrainz::{self, ListenBrainz},
@@ -97,7 +97,7 @@ impl Sync<'_> {
     /// day, since they can arrive much later.
     pub fn send_loved(&self, state: &mut State) -> Result<(), Error> {
         let site = &self.config.listenbrainz.site;
-        let from = day::start(self.start, self.timezone);
+        let from = days::start(self.start, self.timezone);
         let loved = self.listenbrainz.loved(self.user, from, site)?;
         for (day, loved) in day::split(loved, self.timezone).range(..=self.last) {
             let known = state.loved.get(day).copied().unwrap_or_default();
@@ -123,8 +123,8 @@ impl Sync<'_> {
     /// The songs played from the start of `first` to the end of `last`, each
     /// play once.
     fn plays(&self, first: NaiveDate, last: NaiveDate) -> Result<Vec<Play>, Error> {
-        let from = day::start(first, self.timezone);
-        let until = day::end(last, self.timezone);
+        let from = days::start(first, self.timezone);
+        let until = days::end(last, self.timezone);
         let plays = self.listenbrainz.plays(self.user, from, until)?;
         Ok(day::without_repeats(plays))
     }
@@ -138,7 +138,7 @@ impl Sync<'_> {
                 &format!("plays-{day}"),
                 newest.at,
                 &day::plays_text(plays),
-                &listenbrainz::plays_page(site, self.user, day::end(day, self.timezone)),
+                &listenbrainz::plays_page(site, self.user, days::end(day, self.timezone)),
             )?
         } else {
             tracing::info!(%day, "No songs played");

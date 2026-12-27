@@ -21,11 +21,8 @@ use std::{
 
 use chrono::{NaiveDate, Utc};
 use clap::Parser;
-use loom_client::{Login, Loom};
-use spinner_listenbrainz::{
-    day,
-    listenbrainz::{self, ListenBrainz},
-};
+use loom_client::{Login, Loom, days};
+use spinner_listenbrainz::listenbrainz::{self, ListenBrainz};
 use tracing_subscriber::EnvFilter;
 
 use crate::{
@@ -145,7 +142,7 @@ fn main() {
             .unwrap_or_else(|error| fail(&error));
 
         // Only go on if there's a new day, or if the last check failed.
-        let last = day::last_ready(Utc::now(), timezone);
+        let last = days::last_ready(Utc::now(), timezone);
         if checked == Some(last) {
             tracing::debug!(%last, "No new day yet");
             wait(interval);

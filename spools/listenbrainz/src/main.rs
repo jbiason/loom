@@ -21,14 +21,14 @@ use chrono::{DateTime, NaiveDate, SecondsFormat};
 use chrono_tz::Tz;
 use clap::{Parser, builder::NonEmptyStringValueParser};
 use loom_client::{
-    Login, Loom,
+    Login, Loom, days,
     terminal::{ask_default, ask_password},
+    timezone,
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use spinner_listenbrainz::{
     day::{self, Play},
     listenbrainz::{self, DEFAULT_SITE},
-    timezone,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -255,7 +255,7 @@ fn send(
         source_url: Some(&listenbrainz::plays_page(
             DEFAULT_SITE,
             user,
-            day::end(day, timezone),
+            days::end(day, timezone),
         )),
     };
     loom.put(SOURCE, &format!("plays-{day}"), &entry)

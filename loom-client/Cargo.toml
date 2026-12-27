@@ -5,8 +5,11 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+chrono.workspace = true
+chrono-tz.workspace = true
 etcetera.workspace = true
 html5gum = "0.9"
+iana-time-zone.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true

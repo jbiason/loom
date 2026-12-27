@@ -1,4 +1,5 @@
-//! The timezone that tells which day a song belongs to: plays come in UTC.
+//! The timezone that tells which day something belongs to, for the spinners
+//! whose services give times in UTC.
 
 use std::{fmt, str::FromStr};
 
