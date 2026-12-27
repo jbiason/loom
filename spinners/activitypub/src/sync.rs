@@ -67,7 +67,7 @@ enum Sent {
 }
 
 /// What happened to a post's file.
-enum Brought {
+enum CopiedFile {
     /// It's in Loom, with this attachment id.
     Attached(i32),
     /// It can't be downloaded: the text links to it.
@@ -198,12 +198,12 @@ impl Sync<'_> {
         let numbered = post.media_attachments.len() > 1;
         for (index, media) in post.media_attachments.iter().enumerate() {
             let name = media.file_name(numbered.then_some(index + 1));
-            match self.bring(&post.id, media, &name)? {
-                Brought::Attached(id) => attachments.push(id),
-                Brought::Linked => linked.push(media),
-                Brought::Skipped => {}
+            match self.copy_file(&post.id, media, &name)? {
+                CopiedFile::Attached(id) => attachments.push(id),
+                CopiedFile::Linked => linked.push(media),
+                CopiedFile::Skipped => {}
                 // Any file sent already is deleted by Loom after a day.
-                Brought::Failed => return Ok(Sent::Failed),
+                CopiedFile::Failed => return Ok(Sent::Failed),
             }
         }
         let content = post.content(self.server.host(), &linked);
@@ -242,10 +242,10 @@ impl Sync<'_> {
     /// One that can't be brought isn't an error: it's left as a link, for
     /// later, or, if Loom refuses it (it's over the limit, which only Loom
     /// knows), out of the post. Loom not working is.
-    fn bring(&self, id: &str, media: &Media, name: &str) -> Result<Brought, Error> {
+    fn copy_file(&self, id: &str, media: &Media, name: &str) -> Result<CopiedFile, Error> {
         let Some(url) = &media.url else {
             tracing::warn!(id, name, "A file has no address; left out");
-            return Ok(Brought::Skipped);
+            return Ok(CopiedFile::Skipped);
         };
         let file = match self.downloader.download(url) {
             Ok(file) => file,
@@ -256,20 +256,20 @@ impl Sync<'_> {
                     reason,
                     "Failed to download a file; trying the post again next time"
                 );
-                return Ok(Brought::Failed);
+                return Ok(CopiedFile::Failed);
             }
             Err(media::Error::Permanent(reason)) => {
                 tracing::warn!(id, url, reason, "Can't bring a file; left as a link");
-                return Ok(Brought::Linked);
+                return Ok(CopiedFile::Linked);
             }
         };
         match self.loom.upload(name, &file.content_type, file.content) {
-            Ok(attachment) => Ok(Brought::Attached(attachment)),
+            Ok(attachment) => Ok(CopiedFile::Attached(attachment)),
             Err(error @ loom_client::Error::Refused { status, .. })
                 if !status.is_server_error() =>
             {
                 tracing::error!(id, url, %error, "Loom refused a file; the post won't have it");
-                Ok(Brought::Skipped)
+                Ok(CopiedFile::Skipped)
             }
             Err(error) => Err(error.into()),
         }

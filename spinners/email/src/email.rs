@@ -5,12 +5,21 @@ use loom_client::{
     html::{self, LinkAs, Text},
     markdown,
 };
-use mail_parser::{AddressList, MessageParser, MessagePart};
+use mail_parser::{AddressList, MessageParser, MessagePart, PartKind, PartRole};
 
 /// The most lines a signature may have. More than that is something else,
 /// which came after a line that only looks like the start of one, or after
 /// the signature itself, such as a forwarded email.
 const SIGNATURE_LINES: usize = 10;
+
+/// The types of the files that email programs add by themselves, to prove who
+/// sent the email or to let others encrypt theirs.
+const KEY_TYPES: [&str; 4] = [
+    "application/pgp-signature",
+    "application/pgp-keys",
+    "application/pkcs7-signature",
+    "application/x-pkcs7-signature",
+];
 
 /// What tells whether to bring an email, and to which thread. All addresses
 /// are in lowercase.
@@ -69,8 +78,17 @@ impl Email {
 pub struct Body {
     /// As Markdown, without the signature.
     pub text: String,
-    /// How many files it has.
-    pub files: usize,
+    /// In the order they have in the email, signatures and keys left out.
+    pub files: Vec<File>,
+}
+
+/// A file in an email.
+#[derive(Debug, PartialEq)]
+pub struct File {
+    /// Empty if it has none.
+    pub name: String,
+    pub content_type: String,
+    pub content: Vec<u8>,
 }
 
 impl Body {
@@ -99,11 +117,46 @@ impl Body {
                     plain(&text, is_flowed(part))
                 })
             })
+            .map(|text| text.trim_matches('\n').to_owned())
             .filter(|text| !text.trim().is_empty())
             .collect();
         Self {
             text: without_signature(&texts.join("\n\n")).to_owned(),
-            files: message.attachments().count(),
+            // Not `attachments`: it leaves out images in the middle of the text.
+            files: message
+                .root()
+                .parts()
+                .filter(|part| matches!(part.role(), PartRole::Attachment | PartRole::MediaBody))
+                .map(|part| File::read(&part))
+                .filter(|file| !KEY_TYPES.contains(&file.content_type.as_str()))
+                .collect(),
+        }
+    }
+}
+
+impl File {
+    fn read(part: &MessagePart<'_>) -> Self {
+        let is_email = matches!(part.kind(), PartKind::Message(_));
+        let name = match part.attachment_name() {
+            Some(name) => name.trim().to_owned(),
+            None if is_email => "message.eml".to_owned(),
+            None => String::new(),
+        };
+        let sent_as = part
+            .content_type()
+            .and_then(|sent| Some(format!("{}/{}", sent.ctype(), sent.subtype()?)))
+            .map(|sent| sent.to_ascii_lowercase())
+            // Anything else can't be sent to Loom as a type.
+            .filter(|sent| sent.chars().all(|c| c.is_ascii_graphic()))
+            .filter(|sent| sent != "application/octet-stream");
+        Self {
+            // Some programs don't say what a file is.
+            content_type: sent_as.unwrap_or_else(|| {
+                let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
+                loom_client::content_type(extension).to_owned()
+            }),
+            content: part.decoded().into_owned(),
+            name,
         }
     }
 }
@@ -243,7 +296,69 @@ mod tests {
               Content-Disposition: attachment\r\n\r\nabc\r\n--x--\r\n",
         );
         assert_eq!(body.text, "The **tram** was full, *não*?");
-        assert_eq!(body.files, 1);
+        assert_eq!(
+            body.files,
+            [File {
+                name: "a.jpg".to_owned(),
+                content_type: "image/jpeg".to_owned(),
+                content: b"abc".to_vec(),
+            }]
+        );
+    }
+
+    #[test]
+    fn reads_files() {
+        let part = |headers: &str, content: &str| format!("--x\r\n{headers}\r\n\r\n{content}\r\n");
+        let email = [
+            "Content-Type: multipart/mixed; boundary=x\r\n\r\n".to_owned(),
+            part("Content-Type: text/plain", "Before"),
+            // In the middle of the text, as Apple Mail does.
+            part(
+                "Content-Type: IMAGE/PNG; name=\"=?utf-8?q?S=C3=A3o.png?=\"\r\n\
+                 Content-Disposition: inline\r\nContent-Transfer-Encoding: base64",
+                "AP8K",
+            ),
+            part("Content-Type: text/plain", "After"),
+            part(
+                "Content-Type: application/octet-stream\r\n\
+                 Content-Disposition: attachment; filename*=utf-8''caf%C3%A9.PDF",
+                "pdf",
+            ),
+            part(
+                "Content-Type: text/plain\r\n\
+                 Content-Disposition: attachment; filename=notes.txt",
+                "notes",
+            ),
+            part("Content-Type: message/rfc822", "Subject: Hi\r\n\r\nInner"),
+            part(
+                "Content-Type: caf\u{e9}/x\r\nContent-Disposition: attachment",
+                "?",
+            ),
+            part(
+                "Content-Type: application/pgp-keys; name=publickey.asc\r\n\
+                 Content-Disposition: attachment",
+                "key",
+            ),
+            part("Content-Type: application/pgp-signature", "signature"),
+            "--x--\r\n".to_owned(),
+        ];
+        let body = Body::read(email.concat().as_bytes());
+        assert_eq!(body.text, "Before\n\nAfter");
+        let files: Vec<_> = body
+            .files
+            .iter()
+            .map(|file| (&*file.name, &*file.content_type, &*file.content))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                ("São.png", "image/png", &b"\x00\xff\n"[..]),
+                ("café.PDF", "application/pdf", b"pdf"),
+                ("notes.txt", "text/plain", b"notes"),
+                ("message.eml", "message/rfc822", b"Subject: Hi\r\n\r\nInner"),
+                ("", "application/octet-stream", b"?"),
+            ]
+        );
     }
 
     #[test]

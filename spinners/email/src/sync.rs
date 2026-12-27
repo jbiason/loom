@@ -6,7 +6,7 @@ use loom_client::Loom;
 
 use crate::{
     config::{Config, Since},
-    email::{self, Body, Email},
+    email::{self, Body, Email, File},
     filter::{self, By, Reason, Route},
     mailbox::{self, INBOX, Mailbox, Start},
     state::{Position, State},
@@ -238,17 +238,13 @@ impl Sync<'_> {
             _ => email.subject.clone(),
         };
         let body = Body::read(&whole);
-        if body.files > 0 {
-            tracing::warn!(
-                id,
-                files = body.files,
-                "Bringing files isn't done yet; left out"
-            );
-        }
         let content = email::content(&subject, &body.text);
-        // Loom would refuse it every time. One with only files is worth
-        // trying again, for when they're brought.
-        if content.is_empty() && body.files == 0 {
+        let mut attachments = Vec::new();
+        for file in body.files {
+            attachments.extend(self.upload_file(&id, file)?);
+        }
+        // Loom would refuse it every time.
+        if content.is_empty() && attachments.is_empty() {
             tracing::warn!(folder, uid, id, "The email is empty; left out");
             return Ok(Outcome::Ignored);
         }
@@ -256,13 +252,14 @@ impl Sync<'_> {
             occurred_at: &date.to_rfc3339(),
             thread: &filter.thread,
             content: &content,
-            attachments: &[],
+            attachments: &attachments,
             location: None,
             source_url: None,
         };
         match self.loom.put(self.source, &id, &entry) {
             Ok(_) => {
-                tracing::info!(id, thread = filter.thread, %by, "Sent an email");
+                let files = attachments.len();
+                tracing::info!(id, thread = filter.thread, %by, files, "Sent an email");
                 state.sent.insert(id);
                 Ok(Outcome::Sent)
             }
@@ -271,6 +268,28 @@ impl Sync<'_> {
             {
                 tracing::warn!(id, %error, "Loom refused an email; trying again next time");
                 Ok(Outcome::Refused)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Uploads a file of the email `id`, and returns its attachment id. Loom
+    /// refusing it isn't an error: the email goes without it, since it would be
+    /// refused again (it's over the limit, which only Loom knows, or empty).
+    /// Loom not working is. The files already uploaded are then deleted by Loom
+    /// after a day, and uploaded again with the email.
+    fn upload_file(&self, id: &str, file: File) -> Result<Option<i32>, Error> {
+        match self
+            .loom
+            .upload(&file.name, &file.content_type, file.content)
+        {
+            Ok(attachment) => Ok(Some(attachment)),
+            Err(error @ loom_client::Error::Refused { status, .. })
+                if !status.is_server_error() =>
+            {
+                let name = file.name;
+                tracing::error!(id, name, %error, "Loom refused a file; the knot won't have it");
+                Ok(None)
             }
             Err(error) => Err(error.into()),
         }
