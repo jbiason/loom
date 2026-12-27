@@ -10,18 +10,36 @@ use crate::{
     cinemeta::{self, Cinemeta},
     compare, knot,
     state::{State, Watch},
-    stremio::{Kind, Playback, Title},
+    stremio::{self, Kind, Playback, Title},
 };
 
-/// Why sending stopped. What wasn't sent is still pending in the state.
+/// Why a check stopped. What was found is in the state, so the next one goes
+/// on from there.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
     Loom(#[from] loom_client::Error),
     #[error(transparent)]
+    Stremio(#[from] stremio::Error),
+    #[error(transparent)]
     Cinemeta(#[from] cinemeta::Error),
     #[error("failed to save the state: {0}")]
     State(#[from] io::Error),
+}
+
+impl Error {
+    /// Whether it needs the user: trying again later wouldn't help.
+    pub fn needs_user(&self) -> bool {
+        match self {
+            Self::Loom(error) => matches!(
+                error,
+                loom_client::Error::WrongToken | loom_client::Error::WrongAccount
+            ),
+            Self::Stremio(error) => matches!(error, stremio::Error::WrongKey),
+            Self::Cinemeta(_) => false,
+            Self::State(_) => true,
+        }
+    }
 }
 
 /// What was watched of `title` since it was noted in `state`, which isn't
@@ -98,8 +116,8 @@ pub struct Destination<'a> {
 
 impl Destination<'_> {
     /// Sends what is pending in the state of `name`, from the oldest, saving
-    /// the state after each one. What Loom refuses stays pending, without
-    /// stopping the others.
+    /// the state after each one. What Loom refuses, or Cinemeta can't answer
+    /// about, stays pending without stopping the others.
     pub fn send_pending(
         &self,
         name: &str,
@@ -107,7 +125,14 @@ impl Destination<'_> {
         cinemeta: &Cinemeta,
     ) -> Result<(), Error> {
         for watch in state.pending.clone() {
-            let info = cinemeta.info(watch.kind, &watch.title)?;
+            let info = match cinemeta.info(watch.kind, &watch.title) {
+                Ok(info) => info,
+                Err(error @ cinemeta::Error::Unreachable(_)) => return Err(error.into()),
+                Err(error) => {
+                    tracing::warn!(name = watch.name, %error, "Not sent; trying again later");
+                    continue;
+                }
+            };
             let done = match knot::text(&watch, info.as_ref()) {
                 Some(text) => self.send(&watch, &text)?,
                 None => {

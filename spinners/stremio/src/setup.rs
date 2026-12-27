@@ -1,4 +1,5 @@
-//! The conversation in the terminal in the first run with a new name.
+//! The conversations in the terminal: the first run with a new name, and
+//! logging in to Stremio again.
 //!
 //! An answer that doesn't work is asked for again, and nothing is saved
 //! until everything does, so a conversation cut short leaves nothing behind.
@@ -40,12 +41,25 @@ pub fn first_run(name: &str, api: Option<&str>, stremio: &Stremio) -> Result<Con
         loom,
         stremio: StremioConfig { key },
     };
+    save(name, &config)?;
+    Ok(config)
+}
+
+/// Gets a new key from Stremio, and saves it in the configuration of `name`.
+pub fn log_in_again(name: &str, config: &mut Config, stremio: &Stremio) -> Result<(), String> {
+    println!("Logging in to Stremio again, for {name:?}. For another account, use another name.");
+    config.stremio.key = log_in(stremio);
+    save(name, config)
+}
+
+/// Saves the configuration of `name`, and tells where it is.
+fn save(name: &str, config: &Config) -> Result<(), String> {
     let path = config::path(name);
     config
         .save(name)
         .map_err(|error| format!("failed to save {}: {error}", path.display()))?;
     println!("Saved to {}.", path.display());
-    Ok(config)
+    Ok(())
 }
 
 /// Shows links to log in to Stremio with, until the user approves one, and
