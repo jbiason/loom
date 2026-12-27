@@ -12,8 +12,10 @@ pub struct Model {
     /// The SHA-256 of the content, in lowercase hex.
     #[sea_orm(primary_key, auto_increment = false)]
     pub sha256: String,
+
     /// As sent with the first upload of this content.
     pub content_type: String,
+
     /// In bytes.
     pub size: i64,
     #[sea_orm(has_many)]

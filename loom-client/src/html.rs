@@ -13,8 +13,10 @@ use crate::markdown::{collapse, escape, escape_start, link};
 pub enum LinkAs {
     /// As it is, or just the address if that's also its text.
     Link,
+
     /// With another text.
     Named(String),
+
     /// Only its text, without the link.
     Text,
 }
@@ -29,6 +31,7 @@ pub enum Text {
     /// As it showed where it came from: what Markdown would take as formatting
     /// is escaped. Bold and italic are lost.
     Literal,
+
     /// As something typed for Loom, such as an email: it may have Markdown, so
     /// it isn't escaped, and bold and italic are written as Markdown too. A
     /// `<div>` is a line, not a paragraph, as in email programs, and the spaces
@@ -72,23 +75,32 @@ pub fn to_markdown(html: &str, text: Text, link_as: impl Fn(&str, &str) -> LinkA
 struct Writer<'a> {
     text_as: Text,
     link_as: &'a dyn Fn(&str, &str) -> LinkAs,
+
     /// The finished lines.
     lines: Vec<String>,
+
     /// The current line, already Markdown.
     line: String,
+
     /// Text not in `line` yet: escaping needs all of it together.
     text: String,
+
     /// The marks of the bold and italic open, and whether each is in `line`:
     /// it's written with the first text that comes after it.
     marks: Vec<(&'static str, bool)>,
+
     /// The link open, if any.
     link: Option<Link>,
+
     /// Whether it's inside a tag whose text isn't shown.
     hidden: bool,
+
     /// Whether it's inside a `<pre>` whose lines and spaces are kept.
     pre: bool,
+
     /// Whether the next line starts a paragraph.
     blank: bool,
+
     /// Whether the current line is a list's item.
     item: bool,
 }

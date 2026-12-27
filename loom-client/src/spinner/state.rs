@@ -19,6 +19,7 @@ pub fn path(name: &str) -> PathBuf {
 pub enum Lock {
     /// Locked, for as long as the file is open.
     Held(File),
+
     /// Another process has it.
     Taken,
 }

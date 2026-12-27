@@ -159,8 +159,10 @@ pub async fn attachment_row(
 pub struct PhotoQuestion {
     /// When, in UTC, as RFC 3339 (the `date` field of `add_entry`).
     date: Option<String>,
+
     /// Where, as "latitude, longitude" (its `location` field).
     location: Option<db::entry::Location>,
+
     /// When, as shown, in the configured timezone.
     shown_date: Option<String>,
 }

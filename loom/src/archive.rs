@@ -40,8 +40,10 @@ pub fn attachment(sha256: &str) -> String {
 pub struct Places {
     /// Loom's configuration file.
     pub loom: PathBuf,
+
     /// The directory of the spinners' configurations.
     pub spinners: PathBuf,
+
     /// The directory of the spinners' states.
     pub states: PathBuf,
 }
@@ -68,6 +70,7 @@ pub struct SpinnerFiles {
     /// The name it runs with, not the one it has in Loom.
     pub name: String,
     pub config: Vec<u8>,
+
     /// `None` if it has none yet.
     pub state: Option<Vec<u8>>,
 }
@@ -87,6 +90,7 @@ impl Settings {
 pub struct Journal {
     pub version: u32,
     pub threads: Vec<Thread>,
+
     /// From the first one saved.
     pub entries: Vec<Entry>,
     pub spinners: Vec<Spinner>,
@@ -102,8 +106,10 @@ pub struct Thread {
 #[derive(Deserialize, Serialize)]
 pub struct Entry {
     pub id: i32,
+
     /// In UTC, like all dates here, as in "2026-12-26T10:00:00Z".
     pub date: String,
+
     /// Its thread's name.
     pub thread: String,
     pub content: String,
@@ -129,6 +135,7 @@ pub struct Spinner {
     pub id: i32,
     pub name: String,
     pub source: String,
+
     /// The token's hash, so that the one in the spinner's configuration goes
     /// on working after an import. The token can't be found out from it.
     pub token_hash: Option<String>,

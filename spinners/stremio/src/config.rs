@@ -24,6 +24,7 @@ pub enum Error {
 pub struct Config {
     /// The thread the movies and episodes go into.
     pub thread: String,
+
     /// How many minutes to wait between checks.
     #[serde(default = "default_interval")]
     pub interval: NonZeroU32,

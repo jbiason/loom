@@ -43,8 +43,10 @@ use tokio::{
 #[derive(Clone)]
 pub struct Storage {
     root: PathBuf,
+
     /// Where the thumbnails are stored.
     thumbnails: PathBuf,
+
     /// Shared by uploads, exclusive for sweeps (see `lock_for_adding`).
     lock: Arc<RwLock<()>>,
 }

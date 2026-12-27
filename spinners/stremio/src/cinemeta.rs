@@ -14,6 +14,7 @@ pub enum Error {
     /// It didn't answer, or not in full.
     #[error("can't reach Cinemeta: {0}")]
     Unreachable(String),
+
     /// It answered with something this program doesn't know how to read.
     #[error("Cinemeta answered ({0}), but not as expected")]
     Unexpected(StatusCode),
@@ -23,10 +24,13 @@ pub enum Error {
 #[derive(Debug, Deserialize)]
 pub struct Info {
     pub name: String,
+
     /// Of a series, it's a range ("2008–2013").
     pub year: Option<String>,
+
     /// The summary, in English.
     pub description: Option<String>,
+
     /// The episodes of a series, in order (see `read`).
     #[serde(default)]
     pub videos: Vec<Episode>,
@@ -37,9 +41,11 @@ pub struct Episode {
     /// The series' id, the season and the number ("tt0903747:2:2").
     pub id: String,
     pub name: Option<String>,
+
     /// 0 for the specials.
     pub season: Option<u32>,
     pub episode: Option<u32>,
+
     /// The summary, in English.
     pub description: Option<String>,
 }

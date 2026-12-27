@@ -50,6 +50,7 @@ pub struct Sync<'a> {
     pub name: &'a str,
     pub config: &'a Config,
     pub loom: &'a Loom,
+
     /// What Loom knows the emails' entries by.
     pub source: &'a str,
 }
@@ -61,6 +62,7 @@ pub struct Counts {
     /// twice.
     found: BTreeSet<(String, u32)>,
     pub sent: usize,
+
     /// Loom refused them. They're kept to try again.
     pub refused: usize,
 }
@@ -80,6 +82,7 @@ impl Counts {
 /// How many emails `mark_since` found.
 pub struct Marked {
     pub emails: usize,
+
     /// How many of them were sent to Loom already.
     pub sent_before: usize,
 }
@@ -89,6 +92,7 @@ pub struct Marked {
 enum Place<'a> {
     /// The inbox, for emails with keywords.
     Keywords,
+
     /// The folder of a filter, which may be the inbox too.
     Folder(&'a str),
 }

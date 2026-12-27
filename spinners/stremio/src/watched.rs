@@ -32,6 +32,7 @@ pub enum Error {
     Base64(#[from] base64::DecodeError),
     #[error("its bits can't be read: {0}")]
     Zlib(#[from] io::Error),
+
     /// The bits are for another list than the one given.
     #[error("the last episode watched, {0:?}, isn't in the list")]
     UnknownEpisode(String),

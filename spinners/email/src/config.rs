@@ -21,6 +21,7 @@ pub enum Error {
     Parse(#[from] toml::de::Error),
     #[error("{0}")]
     Serialize(#[from] toml::ser::Error),
+
     /// It can be read, but makes no sense.
     #[error("{0}")]
     Invalid(String),
@@ -30,9 +31,11 @@ pub enum Error {
 pub struct Config {
     /// Whose emails to bring; any other is ignored.
     pub from: Vec<String>,
+
     /// The folder where emails in the inbox go after they're brought. Without
     /// one, they stay.
     pub archive: Option<String>,
+
     /// How many minutes to wait between checks for new emails.
     #[serde(default = "default_interval")]
     pub interval: NonZeroU32,
@@ -54,6 +57,7 @@ pub struct ImapConfig {
     pub server: String,
     pub port: u16,
     pub encryption: Encryption,
+
     /// The only certificate to trust, instead of the ones the system does.
     pub certificate: Option<Fingerprint>,
     pub username: String,
@@ -66,6 +70,7 @@ pub struct ImapConfig {
 pub enum Encryption {
     /// With the connection.
     Tls,
+
     /// When asked for, before logging in.
     StartTls,
 }
@@ -76,12 +81,15 @@ pub enum Encryption {
 pub struct Filter {
     /// The thread's name in Loom.
     pub thread: String,
+
     /// The word that marks an email for the thread, either in its subject,
     /// after an `@`, or in the address it's sent to, after a `+`. It's kept
     /// without them.
     pub keyword: Option<String>,
+
     /// The folder whose emails go to the thread, by its readable name.
     pub folder: Option<String>,
+
     /// Which of the folder's emails to bring; all of them, without it.
     pub since: Option<Since>,
 }
@@ -92,6 +100,7 @@ pub struct Filter {
 pub enum Since {
     /// The ones sent on this day or later.
     Day(NaiveDate),
+
     /// The ones that get to the folder after the filter is added, whenever
     /// they were sent: they may be moved there later.
     Now,

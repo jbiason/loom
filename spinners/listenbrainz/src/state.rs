@@ -23,13 +23,17 @@ pub struct State {
     /// The first day to bring: the last one that was ready in the first run,
     /// or an earlier one the user asked for.
     pub start: Option<NaiveDate>,
+
     /// The last day whose plays were handled: sent, refused by Loom, or
     /// without any.
     pub last: Option<NaiveDate>,
+
     /// The days whose plays Loom refused, to try again.
     pub refused: BTreeSet<NaiveDate>,
+
     /// How many plays each of the last days had when it was handled.
     pub plays: BTreeMap<NaiveDate, usize>,
+
     /// How many loved songs were sent for each day that has any.
     pub loved: BTreeMap<NaiveDate, usize>,
 }

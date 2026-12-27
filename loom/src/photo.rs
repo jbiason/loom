@@ -22,6 +22,7 @@ pub struct Info {
 pub struct Taken {
     /// The date and time, as the camera showed them.
     pub local: NaiveDateTime,
+
     /// The camera's offset from UTC, if the photo has it (most recent phones
     /// save it; older cameras don't).
     pub offset: Option<FixedOffset>,

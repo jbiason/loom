@@ -15,6 +15,7 @@ use crate::{
 pub enum Route<'a> {
     /// To the thread of this filter.
     Thread(&'a Filter, By),
+
     /// Nowhere.
     Ignored(Reason),
 }
@@ -31,12 +32,16 @@ pub enum By {
 #[derive(Debug, PartialEq)]
 pub enum Reason {
     NoSender,
+
     /// It's from someone who isn't accepted.
     Stranger(String),
+
     /// It's older than what its folder's filter takes.
     Before(NaiveDate),
+
     /// It has a keyword, but no filter does. It may be a typo.
     UnknownKeyword(String),
+
     /// It has nothing for a filter.
     NoFilter,
 }

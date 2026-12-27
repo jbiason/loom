@@ -39,9 +39,11 @@ pub enum Error {
     /// It didn't answer, or not as this API does.
     #[error("can't reach {url}: {reason}")]
     Unreachable { url: String, reason: String },
+
     /// The login expired or was revoked.
     #[error("the server doesn't take the login")]
     Unauthorized,
+
     /// It answered with another error.
     #[error("the server answered {status}: {message}")]
     Refused { status: StatusCode, message: String },

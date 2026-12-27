@@ -15,14 +15,17 @@ use super::{Error, attachment, file, thread};
 pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i32,
+
     /// When the entry happened, in UTC.
     pub date: DateTimeUtc,
     pub content: String,
     pub thread_id: i32,
+
     /// Where the entry happened, if known; both or neither (see
     /// `Model::location`).
     pub latitude: Option<f64>,
     pub longitude: Option<f64>,
+
     /// For entries sent through the API: the spool or spinner that sent it
     /// (such as "dayone"), the entry's id there, unique per source, and a
     /// link to the original, if it has one. All `None` for entries made in

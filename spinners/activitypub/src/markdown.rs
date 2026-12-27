@@ -10,6 +10,7 @@ use serde::Deserialize;
 pub struct Mention {
     /// The account's page, which the mention links to.
     pub url: String,
+
     /// `me` on the post's own server, `me@other.example` elsewhere.
     pub acct: String,
 }

@@ -28,6 +28,7 @@ const JPEG_QUALITY: u8 = 80;
 pub enum Kind {
     /// For most images.
     Jpeg,
+
     /// For images with transparent parts, which JPEG can't keep.
     Png,
 }

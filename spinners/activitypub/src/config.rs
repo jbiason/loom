@@ -24,9 +24,11 @@ pub enum Error {
 pub struct Config {
     /// The thread the posts go into.
     pub thread: String,
+
     /// Whether to bring the replies to other people too.
     #[serde(default)]
     pub replies: bool,
+
     /// How many minutes to wait between checks for new posts.
     #[serde(default = "default_interval")]
     pub interval: NonZeroU32,
@@ -44,8 +46,10 @@ pub struct ServerConfig {
     /// The server's address, such as `https://mastodon.social`.
     pub url: String,
     pub token: String,
+
     /// The account's id there, which never changes, unlike the username.
     pub account_id: String,
+
     /// Only to tell the user which account it is.
     pub username: String,
 }

@@ -27,13 +27,17 @@ const KEY_TYPES: [&str; 4] = [
 pub struct Email {
     /// Its number in the folder.
     pub uid: u32,
+
     /// Its `Message-ID`, which it keeps in any folder.
     pub id: Option<String>,
+
     /// Who it says it's from: usually one.
     pub from: Vec<String>,
+
     /// Who it was sent to, or delivered to.
     pub to: Vec<String>,
     pub subject: String,
+
     /// When it was sent, if it says so.
     pub date: Option<DateTime<FixedOffset>>,
 }
@@ -78,6 +82,7 @@ impl Email {
 pub struct Body {
     /// As Markdown, without the signature.
     pub text: String,
+
     /// In the order they have in the email, signatures and keys left out.
     pub files: Vec<File>,
 }

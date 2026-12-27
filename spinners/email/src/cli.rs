@@ -44,6 +44,7 @@ pub enum Command {
     /// Show or change which emails go to which thread.
     #[command(subcommand)]
     Filter(FilterCommand),
+
     /// Show or change whose emails are accepted.
     #[command(subcommand)]
     Sender(SenderCommand),
@@ -57,17 +58,20 @@ pub enum FilterCommand {
     /// Show the filters.
     #[command(override_usage = "spinner-email <NAME> filter list")]
     List,
+
     /// Add a filter, with a keyword, a folder, or both.
     #[command(
         override_usage = "spinner-email <NAME> filter add --thread <THREAD> <--keyword <KEYWORD>|--folder <FOLDER>> [OPTIONS]"
     )]
     Add(NewFilter),
+
     /// Remove a filter.
     #[command(override_usage = "spinner-email <NAME> filter remove <FILTER>")]
     Remove {
         /// The filter's keyword or folder.
         filter: String,
     },
+
     /// Show where the latest emails would go. Nothing is sent to Loom.
     #[command(override_usage = "spinner-email <NAME> filter test")]
     Test,
@@ -100,12 +104,14 @@ pub enum SenderCommand {
     /// Show the accepted senders.
     #[command(override_usage = "spinner-email <NAME> sender list")]
     List,
+
     /// Accept another sender.
     #[command(override_usage = "spinner-email <NAME> sender add <ADDRESS>")]
     Add {
         #[arg(value_parser = config::parse_address)]
         address: String,
     },
+
     /// Stop accepting a sender.
     #[command(override_usage = "spinner-email <NAME> sender remove <ADDRESS>")]
     Remove {

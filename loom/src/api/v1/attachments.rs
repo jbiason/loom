@@ -29,6 +29,7 @@ struct Uploaded {
     /// What to list in an entry's `attachments` to attach it.
     id: i32,
     sha256: String,
+
     /// The type it's stored with: the one sent, or, for content stored
     /// before, the one it was first uploaded with.
     content_type: String,

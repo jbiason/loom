@@ -22,8 +22,10 @@ const DEFAULT_API: &str = "http://127.0.0.1:8081";
 pub enum Start {
     /// The account's first post.
     All,
+
     /// The post at this address, included.
     Post(String),
+
     /// The next one posted.
     Now,
 }

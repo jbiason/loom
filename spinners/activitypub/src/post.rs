@@ -14,18 +14,23 @@ use crate::{
 #[derive(Debug, Deserialize)]
 pub struct Post {
     pub id: String,
+
     /// When it was posted, in RFC 3339.
     pub created_at: String,
     pub account: Account,
+
     /// When it was last edited, if it was.
     #[serde(default, deserialize_with = "lenient")]
     pub edited_at: Option<String>,
+
     /// Its page.
     #[serde(default, deserialize_with = "lenient")]
     pub url: Option<String>,
+
     /// In HTML.
     #[serde(default, deserialize_with = "lenient")]
     content: String,
+
     /// The content warning, as plain text.
     #[serde(default, deserialize_with = "lenient")]
     spoiler_text: String,
@@ -35,6 +40,7 @@ pub struct Post {
     in_reply_to_id: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
     in_reply_to_account_id: Option<String>,
+
     /// The post it boosts; only whether there's one matters.
     #[serde(default, deserialize_with = "lenient")]
     reblog: Option<serde_json::Value>,

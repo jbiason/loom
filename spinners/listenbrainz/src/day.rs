@@ -35,6 +35,7 @@ pub struct Love {
     pub at: DateTime<Utc>,
     pub artist: String,
     pub title: String,
+
     /// The song's page, if it has one.
     pub url: Option<String>,
 }

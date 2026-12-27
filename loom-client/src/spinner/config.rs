@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 pub struct LoomConfig {
     /// The API's address.
     pub url: String,
+
     /// From Loom's settings page.
     pub token: String,
 }

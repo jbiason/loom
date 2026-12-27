@@ -44,9 +44,11 @@ pub enum Error {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Config {
     pub account: AccountConfig,
+
     /// Optional; files without a `[display]` section use its defaults.
     #[serde(default)]
     pub display: DisplayConfig,
+
     /// Optional, like `display`.
     #[serde(default)]
     pub beads: BeadsConfig,
@@ -56,6 +58,7 @@ pub struct Config {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AccountConfig {
     pub username: String,
+
     /// The password hashed with Argon2id, in the `$argon2id$...` format,
     /// which includes the salt and the parameters.
     pub password_hash: String,
@@ -71,14 +74,17 @@ pub struct DisplayConfig {
     /// `"America/Sao_Paulo"`. Asked on the first run; the default is the
     /// system's timezone.
     pub timezone: String,
+
     /// How months are written in the timeline's headers, in chrono's
     /// `strftime` codes, e.g. `"%Y-%m"`. Not asked on the first run, which
     /// writes the default, `DEFAULT_MONTH_FORMAT`.
     pub month_format: String,
+
     /// How times are written, in the same codes, e.g. `"%-I:%M %p"` for
     /// "10:30 PM". Not asked on the first run, which writes the default,
     /// `DEFAULT_TIME_FORMAT`.
     pub time_format: String,
+
     /// The colors of the web UI. Not asked on the first run, which writes the
     /// default, `Theme::System`.
     pub theme: Theme,

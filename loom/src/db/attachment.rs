@@ -13,16 +13,20 @@ use super::{Error, file};
 pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i32,
+
     /// The entry it's attached to; `None` from the upload until the entry is
     /// saved.
     pub entry_id: Option<i32>,
+
     /// The file's content (see `file`).
     pub sha256: String,
+
     /// The file's name as uploaded, shown to people.
     pub name: String,
     pub created_at: DateTimeUtc,
     #[sea_orm(belongs_to, from = "sha256", to = "sha256")]
     pub file: BelongsTo<super::file::Entity>,
+
     /// `Option`, since `entry_id` is empty until the entry is saved.
     #[sea_orm(belongs_to, from = "entry_id", to = "id")]
     pub entry: BelongsTo<Option<super::entry::Entity>>,

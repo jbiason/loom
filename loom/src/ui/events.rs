@@ -61,6 +61,7 @@ pub(super) use crate::updates::{Update, Updates};
 struct EventsQuery {
     /// The id of the last entry saved among those on the page (the highest).
     after: Option<i32>,
+
     /// The only thread whose entries to send, if the page shows only one.
     thread: Option<i32>,
 }
@@ -248,6 +249,7 @@ async fn send_thread(
 struct Progress {
     /// The only thread whose entries are sent, if the page shows only one.
     thread: Option<i32>,
+
     /// The id of the last entry sent.
     last_id: Option<i32>,
 }

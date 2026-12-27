@@ -16,6 +16,7 @@ pub struct Media {
     /// `image`, `video`, `gifv`, `audio` or `unknown`.
     #[serde(rename = "type")]
     kind: String,
+
     /// Empty while the server still works on it.
     pub url: Option<String>,
 }
@@ -33,6 +34,7 @@ pub enum Error {
     /// The server has a problem, or didn't answer: it may work later.
     #[error("{0}")]
     Temporary(String),
+
     /// It would fail again: the file is gone, or not one.
     #[error("{0}")]
     Permanent(String),

@@ -45,6 +45,7 @@ const MAX_LINE: usize = 8 * 1024;
 pub enum Error {
     #[error("{0:?} isn't a server's name or IP address")]
     BadServer(String),
+
     /// The server didn't answer, or not in full. It may work later.
     #[error("can't reach the mail server: {0}")]
     Unreachable(#[from] io::Error),
@@ -55,9 +56,11 @@ pub enum Error {
     Untrusted(Rejected),
     #[error("the mail server refused the login: {0}")]
     WrongLogin(String),
+
     /// The server answered that it can't or won't.
     #[error("the mail server refused: {0}")]
     Refused(String),
+
     /// The server answered something that makes no sense.
     #[error("the mail server's answer can't be understood: {0}")]
     BadAnswer(String),
@@ -125,6 +128,7 @@ impl Connection {
 pub struct Folder {
     /// Its readable name, with those of the folders it's in.
     pub name: String,
+
     /// Whether the server marks it as the one for archived emails.
     pub is_archive: bool,
 }
@@ -153,8 +157,10 @@ pub fn find_folder(folders: &[Folder], name: &str) -> Result<String, String> {
 pub enum Start {
     /// The emails already there too.
     All,
+
     /// The ones that arrived on this day or later.
     Since(NaiveDate),
+
     /// Only new ones.
     Now,
 }

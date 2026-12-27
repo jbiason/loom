@@ -30,11 +30,13 @@ pub struct Sync<'a> {
     pub name: &'a str,
     pub config: &'a Config,
     pub loom: &'a Loom,
+
     /// What Loom knows the account's entries by.
     pub source: &'a str,
     pub server: &'a Server,
     pub downloader: &'a Downloader,
     pub account: &'a Account,
+
     /// The account's newest posts, to look for edits in.
     pub recent: &'a [Post],
 }
@@ -44,8 +46,10 @@ pub struct Sync<'a> {
 pub struct Counts {
     pub created: usize,
     pub replaced: usize,
+
     /// Left out: boosts, direct messages, replies to others.
     pub skipped: usize,
+
     /// Kept to try again.
     pub failed: usize,
 }
@@ -62,6 +66,7 @@ enum Sent {
     Created,
     Replaced,
     Skipped,
+
     /// Loom refused it, or a file of it can't be downloaded for now.
     Failed,
 }
@@ -70,10 +75,13 @@ enum Sent {
 enum CopiedFile {
     /// It's in Loom, with this attachment id.
     Attached(i32),
+
     /// It can't be downloaded: the text links to it.
     Linked,
+
     /// Loom doesn't take it: the post goes without it.
     Skipped,
+
     /// It couldn't be downloaded for now.
     Failed,
 }

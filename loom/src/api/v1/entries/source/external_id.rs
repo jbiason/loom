@@ -34,15 +34,19 @@ module_param!(pub external_id: String else bad_request);
 struct EntryBody {
     /// When it happened, in RFC 3339 (such as "2026-08-02T13:15:30Z").
     occurred_at: String,
+
     /// The thread's name; a thread that doesn't exist is created.
     thread: String,
+
     /// Markdown.
     content: String,
+
     /// The ids of uploads (see `attachments`); the full list, replacing
     /// what an entry sent before had.
     #[serde(default)]
     attachments: Vec<i32>,
     location: Option<LocationBody>,
+
     /// A link to the original.
     source_url: Option<String>,
 }

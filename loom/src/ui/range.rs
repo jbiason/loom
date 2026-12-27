@@ -9,8 +9,10 @@ use topcoat::router::HeaderMap;
 pub enum Range {
     /// All of it.
     Whole,
+
     /// The bytes from `first` to `last`, both included.
     Part { first: u64, last: u64 },
+
     /// A part that's past the end of the file.
     Outside,
 }

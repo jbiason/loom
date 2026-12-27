@@ -22,8 +22,10 @@ use crate::{
 pub struct State {
     /// When the first check was. What was watched before isn't brought.
     pub start: Option<DateTime<Utc>>,
+
     /// What was found but isn't in Loom yet, from the oldest.
     pub pending: Vec<Watch>,
+
     /// Every title Stremio has, by its id.
     pub titles: BTreeMap<String, Seen>,
 }
@@ -32,12 +34,16 @@ pub struct State {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Watch {
     pub kind: Kind,
+
     /// The id of the movie or the series.
     pub title: String,
+
     /// The name Stremio has for it.
     pub name: String,
+
     /// The id of the movie, again, or of the episode.
     pub video: String,
+
     /// When its title was last watched, as of the check that found it.
     pub at: DateTime<Utc>,
 }
@@ -47,6 +53,7 @@ pub struct Watch {
 pub struct Seen {
     /// When it had changed, as in `Stremio::changes`.
     pub changed: i64,
+
     /// For a movie that was watched, how much of it has to be played, ever, to
     /// count as watched again (see `compare::again_at`).
     pub again_at: Option<u64>,

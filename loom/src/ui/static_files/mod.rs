@@ -23,22 +23,29 @@ segment!(rename: "static");
 
 /// htmx 2.0.11, from the GitHub release (Zero-Clause BSD).
 const HTMX: &str = include_str!("vendor/htmx.min.js");
+
 /// htmx's SSE extension 2.2.4 (`htmx-ext-sse`), from npm (Zero-Clause BSD).
 const SSE: &str = include_str!("vendor/sse.min.js");
+
 /// Pico CSS 2.1.1, the classless version, from npm (`@picocss/pico`, MIT; the
 /// license is in `vendor/pico-LICENSE.md`).
 const PICO: &str = include_str!("vendor/pico.classless.min.css");
+
 /// Leaflet 1.9.4, for maps, from npm (`leaflet`, BSD-2-Clause; the license
 /// is in `vendor/leaflet-LICENSE`). Its CSS refers to a few images (marker
 /// icons, the layers control) that aren't served: Loom doesn't use them.
 const LEAFLET_JS: &str = include_str!("vendor/leaflet.js");
 const LEAFLET_CSS: &str = include_str!("vendor/leaflet.css");
+
 /// Loom's own script for maps, on top of Leaflet.
 const MAP: &str = include_str!("vendor/map.js");
+
 /// Loom's own script for the timeline.
 const LOOM_JS: &str = include_str!("vendor/loom.js");
+
 /// Loom's own styles, on top of Pico.
 const LOOM: &str = include_str!("vendor/loom.css");
+
 /// Loom's icon, for the browser's tab and the top bar.
 const ICON: &str = include_str!("vendor/icon.svg");
 

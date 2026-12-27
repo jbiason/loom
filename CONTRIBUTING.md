@@ -17,6 +17,10 @@ you. How Loom works, and why, is in [ARCHITECTURE.md](ARCHITECTURE.md).
   from.
 - **Use `tracing` for debugging too,** instead of a temporary `eprintln!`,
   and leave it in if it's useful.
+- **Docstrings have a blank line before them,** so it's clear which item each
+  one describes. The exception is the first item in a block, such as the first
+  field of a struct, which goes right after the `{`. `cargo fmt` accepts it
+  either way, so it won't fix this.
 
 ## Changes
 

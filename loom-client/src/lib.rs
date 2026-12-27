@@ -46,6 +46,7 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 pub enum Login {
     /// With the account, as spools do.
     Account { user: String, password: String },
+
     /// With a spinner's token, from Loom's settings page.
     Token(String),
 }
@@ -57,12 +58,15 @@ pub enum Error {
     /// request may work later.
     #[error("can't reach Loom at {api}: {error}")]
     Unreachable { api: String, error: reqwest::Error },
+
     /// Loom doesn't know the username and password.
     #[error("wrong username or password")]
     WrongAccount,
+
     /// Loom doesn't know the token: it's mistyped, replaced or revoked.
     #[error("wrong or revoked token")]
     WrongToken,
+
     /// Loom answered with another error, with its message. A `5xx` status is
     /// a problem in Loom; any other is one in the request, which would fail
     /// again.
@@ -75,9 +79,11 @@ pub enum Error {
 pub struct Health {
     /// Loom's version.
     pub version: String,
+
     /// The `source` a spinner's entries must be sent with; `None` for the
     /// account, which may use any.
     pub source: Option<String>,
+
     /// The timezone Loom shows dates in, as an IANA name such as
     /// "America/Sao_Paulo".
     pub timezone: String,
@@ -88,14 +94,18 @@ pub struct Health {
 pub struct Entry<'a> {
     /// When it happened, in RFC 3339.
     pub occurred_at: &'a str,
+
     /// The thread's name; Loom creates it if it doesn't exist.
     pub thread: &'a str,
+
     /// Markdown.
     pub content: &'a str,
+
     /// The ids of its uploads (see `Loom::upload`).
     pub attachments: &'a [i32],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub location: Option<Location>,
+
     /// A link to the original.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_url: Option<&'a str>,

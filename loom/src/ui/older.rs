@@ -23,6 +23,7 @@ use super::{
 struct OlderQuery {
     /// Where the part ends: the start of the oldest month shown, in RFC 3339.
     before: String,
+
     /// The only thread shown, if the page shows only one.
     thread: Option<i32>,
 }

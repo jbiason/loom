@@ -30,12 +30,15 @@ pub struct Sync<'a> {
     pub name: &'a str,
     pub config: &'a Config,
     pub loom: &'a Loom,
+
     /// What Loom knows the user's entries by.
     pub source: &'a str,
     pub listenbrainz: &'a ListenBrainz,
+
     /// The username on ListenBrainz.
     pub user: &'a str,
     pub timezone: Tz,
+
     /// The first and the last day to bring.
     pub start: NaiveDate,
     pub last: NaiveDate,

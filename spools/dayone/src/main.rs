@@ -58,6 +58,7 @@ struct Journal {
 #[serde(rename_all = "camelCase")]
 struct Entry {
     uuid: String,
+
     /// In UTC, RFC 3339.
     creation_date: String,
     #[serde(default)]
@@ -84,11 +85,13 @@ struct DayOneLocation {
 #[serde(rename_all = "camelCase")]
 struct Media {
     md5: String,
+
     /// The file's extension, such as "jpeg", "mov" or "pdf".
     #[serde(rename = "type")]
     kind: String,
     #[serde(default)]
     order_in_entry: i64,
+
     /// The original name, when Day One kept it.
     filename: Option<String>,
     pdf_name: Option<String>,

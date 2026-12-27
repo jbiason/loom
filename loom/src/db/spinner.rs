@@ -15,14 +15,18 @@ use crate::storage::hex;
 pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i32,
+
     /// As typed, shown to people.
     pub name: String,
+
     /// The `source` of the entries it sends, the only one it may use.
     #[sea_orm(unique)]
     pub source: String,
+
     /// The SHA-256 of its token (see `hash`); `None` once revoked.
     #[sea_orm(unique)]
     pub token_hash: Option<String>,
+
     /// When it last used the API, if ever.
     pub last_seen: Option<DateTimeUtc>,
 }

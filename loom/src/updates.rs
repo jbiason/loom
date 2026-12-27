@@ -28,6 +28,7 @@ pub enum Update {
         db::thread::Model,
         Vec<db::attachment::WithFile>,
     ),
+
     /// An entry was edited; it holds the entry as saved, its thread and
     /// attachments.
     EntryChanged(
@@ -35,12 +36,16 @@ pub enum Update {
         db::thread::Model,
         Vec<db::attachment::WithFile>,
     ),
+
     /// The entry with this id was deleted.
     EntryDeleted(i32),
+
     /// A thread was added.
     ThreadAdded(db::thread::Model),
+
     /// A thread was renamed or recolored; it holds the thread as saved.
     ThreadChanged(db::thread::Model),
+
     /// The thread with this id was deleted, after moving its entries to
     /// `moved_to`, or with them if there's none.
     ThreadDeleted {

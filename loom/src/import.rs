@@ -60,6 +60,7 @@ pub struct Import {
 /// An attachment that can't be imported.
 pub struct Lost {
     pub name: String,
+
     /// When its entry happened.
     pub date: DateTimeUtc,
     pub why: Why,
@@ -69,6 +70,7 @@ pub struct Lost {
 pub enum Why {
     /// The export doesn't have the file (it was already missing then).
     Missing,
+
     /// The file isn't what was attached: its hash is another.
     Damaged,
 }

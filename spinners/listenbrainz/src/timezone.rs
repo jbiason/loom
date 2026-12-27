@@ -13,8 +13,10 @@ pub enum Timezone {
     /// The one Loom shows dates in.
     #[default]
     Loom,
+
     /// The one of the system the spinner runs on.
     System,
+
     /// Always this one.
     Named(Tz),
 }

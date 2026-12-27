@@ -33,11 +33,13 @@ pub enum Error {
     /// It didn't answer, or not in full.
     #[error("can't reach Stremio: {0}")]
     Unreachable(String),
+
     /// It answered with something this program doesn't know how to read.
     #[error("Stremio answered ({0}), but not as expected; its API may have changed")]
     Unexpected(StatusCode),
     #[error("Stremio doesn't take this login")]
     WrongKey,
+
     /// It answered with another error.
     #[error("Stremio answered with an error: {message} ({code})")]
     Refused { code: i64, message: String },
@@ -48,6 +50,7 @@ pub enum Error {
 #[derive(Debug, Deserialize)]
 pub struct Link {
     pub link: String,
+
     /// What `Stremio::key` asks with.
     pub code: String,
 }
@@ -70,6 +73,7 @@ pub struct Title {
 pub enum Kind {
     Movie,
     Series,
+
     /// Live TV, a channel, or a type made up by an add-on.
     #[serde(other)]
     Other,
@@ -83,26 +87,34 @@ pub struct Playback {
     /// movie is marked by hand.
     #[serde(default, deserialize_with = "read_date")]
     pub last_watched: Option<DateTime<Utc>>,
+
     /// How many times it was watched: for a series, each episode counts. It
     /// also grows when the title is marked by hand.
     pub times_watched: u64,
+
     /// 1 once most of the current movie or episode was played. Marking it by
     /// hand doesn't change this.
     pub flagged_watched: u64,
+
     /// How much of the current movie or episode was played.
     pub time_watched: u64,
+
     /// How much of the title was played, ever. For a series, Stremio counts
     /// some of it twice.
     pub overall_time_watched: u64,
+
     /// Where the current movie or episode was left. It goes back to the start
     /// after the end.
     pub time_offset: u64,
+
     /// Of the current movie or episode.
     pub duration: u64,
+
     /// The current movie or episode. After the end of an episode, it's
     /// already the next one.
     #[serde(default, rename = "video_id", deserialize_with = "read_text")]
     pub video_id: Option<String>,
+
     /// Which episodes were watched (see `watched`). Movies may have
     /// something here too, without a meaning.
     #[serde(default, deserialize_with = "read_text")]

@@ -17,9 +17,11 @@ use serde::{Deserialize, Serialize};
 pub struct State {
     /// How far the inbox was read for emails with keywords.
     pub inbox: Option<Position>,
+
     /// How far each filter's folder was read, by its name. One for the inbox
     /// has its own, since it's added at another time than the keywords.
     pub folders: BTreeMap<String, Position>,
+
     /// The ids of the emails sent to Loom. An email is sent only once: it never
     /// changes, so sending it again could only undo what the user did in Loom.
     pub sent: BTreeSet<String>,
@@ -31,16 +33,20 @@ pub struct Position {
     /// Changes if the server numbers the folder's emails again
     /// (`UIDVALIDITY`), and then `last` means nothing.
     pub validity: u32,
+
     /// The number (UID) of the last email read; new ones have higher ones.
     pub last: u32,
+
     /// The day, in UTC, when everything in the folder was last read. If the
     /// emails are numbered again, reading goes on from there.
     #[serde(default = "today")]
     pub checked: NaiveDate,
+
     /// The numbers of the emails before `last` to try again: Loom refused
     /// them, or the user asked for them with `--from`.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub pending: BTreeSet<u32>,
+
     /// The numbers of the emails that Loom has, and are still to be archived.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub to_archive: BTreeSet<u32>,

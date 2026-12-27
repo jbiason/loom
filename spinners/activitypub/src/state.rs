@@ -16,8 +16,10 @@ pub struct State {
     /// The id of the last post handled; the ones after it are new. `None`
     /// to start from the account's first.
     pub last: Option<String>,
+
     /// The ids of posts up to `last` that still have to be sent.
     pub pending: Vec<String>,
+
     /// When each of the newest posts was last edited, by id, as of when it
     /// was handled: if the server has another date, it was edited since. Empty
     /// if it never was, since TOML has no null. Only posts handled are here,

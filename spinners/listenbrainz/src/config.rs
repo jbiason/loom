@@ -30,15 +30,19 @@ pub enum Error {
 pub struct Config {
     /// The thread the songs go into.
     pub thread: String,
+
     /// Whether to bring the songs played.
     #[serde(default = "on")]
     pub plays: bool,
+
     /// Whether to bring the songs loved.
     #[serde(default = "on")]
     pub loved: bool,
+
     /// Where days start and end.
     #[serde(default)]
     pub timezone: Timezone,
+
     /// How many minutes to wait between checks for a new day to bring.
     /// Sleeping until the day is ready instead would end late if the computer
     /// is suspended in the meantime.
@@ -61,9 +65,11 @@ pub fn default_interval() -> NonZeroU32 {
 pub struct ListenBrainzConfig {
     /// The user's token, from ListenBrainz's settings page.
     pub token: String,
+
     /// The API's address.
     #[serde(default = "default_api")]
     pub api: String,
+
     /// The site's address, for links.
     #[serde(default = "default_site")]
     pub site: String,

@@ -15,10 +15,12 @@ use crate::api::Caller;
 pub(super) struct Health {
     /// Loom's version.
     version: &'static str,
+
     /// The `source` the spinner logged in sends its entries as; missing for
     /// the account, which may use any.
     #[serde(skip_serializing_if = "Option::is_none")]
     source: Option<String>,
+
     /// The timezone Loom shows dates in, as an IANA name, for a spinner that
     /// has to tell which day something belongs to.
     timezone: &'static str,

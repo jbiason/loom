@@ -109,6 +109,7 @@ pub fn find(
 /// Where what was watched goes.
 pub struct Destination<'a> {
     pub loom: &'a Loom,
+
     /// The spinner's, from `Loom::health`.
     pub source: &'a str,
     pub thread: &'a str,

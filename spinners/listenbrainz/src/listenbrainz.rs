@@ -55,15 +55,18 @@ pub enum Error {
     /// It didn't answer, or not in full.
     #[error("can't reach ListenBrainz at {api}: {reason}")]
     Unreachable { api: String, reason: String },
+
     /// It answered with something else, such as a page.
     #[error("{api} answered ({status}), but not as ListenBrainz's API does")]
     NotTheApi { api: String, status: StatusCode },
+
     /// It asks for proof of being a browser, which is meant to keep programs
     /// out, so it's respected.
     #[error("{api} answered with a check for bots instead of data; try again later")]
     BotCheck { api: String },
     #[error("wrong or reset ListenBrainz token")]
     WrongToken,
+
     /// It answered with another error.
     #[error("{api} answered {status}: {message}")]
     Refused {
@@ -78,6 +81,7 @@ pub enum Error {
 struct Listen {
     /// In seconds since 1970.
     listened_at: i64,
+
     /// The song's id: with the time, it's unique for the user.
     recording_msid: String,
     track_metadata: Track,
@@ -97,10 +101,12 @@ struct Track {
 struct Feedback {
     /// When, in seconds since 1970.
     created: i64,
+
     /// The song's id: the first one as the player sent it, the second one in
     /// MusicBrainz. It has at least one of them.
     recording_msid: Option<String>,
     recording_mbid: Option<String>,
+
     /// Missing if ListenBrainz doesn't know the song.
     track_metadata: Option<Track>,
 }
@@ -110,6 +116,7 @@ pub struct ListenBrainz {
     client: Client,
     api: String,
     token: String,
+
     /// When the last request was made.
     last_request: Cell<Option<Instant>>,
 }
