@@ -5,7 +5,10 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+base64.workspace = true
+chrono = { workspace = true, features = ["serde"] }
 clap.workspace = true
+flate2 = "1.1.11"
 loom-client.workspace = true
 serde.workspace = true
 serde_json.workspace = true

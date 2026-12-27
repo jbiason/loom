@@ -3412,7 +3412,10 @@ dependencies = [
 name = "spinner-stremio"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
  "clap",
+ "flate2",
  "loom-client",
  "serde",
  "serde_json",

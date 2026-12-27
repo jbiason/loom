@@ -6,11 +6,14 @@
 //! first run with a new name asks for what it needs in the terminal
 //! (`setup`); the next ones start right away.
 //!
-//! For now, it only logs in to both sides.
+//! For now, it only reads what was watched, and shows it in the log with
+//! `RUST_LOG=spinner_stremio=debug`.
 
+mod cinemeta;
 mod config;
 mod setup;
 mod stremio;
+mod watched;
 
 use std::{
     io::{self, IsTerminal},
@@ -24,7 +27,11 @@ use loom_client::{
 };
 use tracing_subscriber::EnvFilter;
 
-use crate::{config::Config, stremio::Stremio};
+use crate::{
+    cinemeta::Cinemeta,
+    config::Config,
+    stremio::{Kind, Stremio},
+};
 
 /// Brings the movies and episodes watched in Stremio into Loom.
 #[derive(Debug, Parser)]
@@ -108,6 +115,60 @@ fn main() {
         titles = changes.len(),
         "Connected"
     );
+
+    // Get the titles, and what Cinemeta knows about the watched ones.
+    let ids: Vec<&str> = changes.keys().map(String::as_str).collect();
+    let titles = stremio
+        .titles(&config.stremio.key, &ids)
+        .unwrap_or_else(|error| fail(&error.to_string()));
+    let cinemeta = Cinemeta::new();
+    for title in &titles {
+        if title.kind == Kind::Other || title.state.times_watched == 0 {
+            continue;
+        }
+        let state = &title.state;
+        tracing::debug!(
+            id = title.id,
+            name = title.name,
+            last_watched = ?state.last_watched,
+            times_watched = state.times_watched,
+            flagged_watched = state.flagged_watched,
+            time_watched = state.time_watched,
+            overall_time_watched = state.overall_time_watched,
+            time_offset = state.time_offset,
+            duration = state.duration,
+            video_id = state.video_id,
+            watched = state.watched,
+            "Read a title"
+        );
+        let info = match cinemeta.info(title.kind, &title.id) {
+            Ok(Some(info)) => info,
+            Ok(None) => {
+                tracing::debug!(id = title.id, "Cinemeta doesn't know it");
+                continue;
+            }
+            Err(error) => fail(&error.to_string()),
+        };
+        tracing::debug!(
+            name = info.name,
+            year = info.year,
+            summary = info.description,
+            episodes = info.videos.len(),
+            "Got its information"
+        );
+        if title.kind == Kind::Series
+            && let Some(watched) = &state.watched
+        {
+            match watched::episodes(watched, &info.videos) {
+                Ok(episodes) => {
+                    for episode in episodes {
+                        tracing::debug!(?episode, "Watched");
+                    }
+                }
+                Err(error) => tracing::warn!(id = title.id, %error, "Can't tell its episodes"),
+            }
+        }
+    }
 }
 
 /// Tells why the spinner can't go on, and exits.

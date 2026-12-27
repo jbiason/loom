@@ -3,12 +3,13 @@
 
 use std::{collections::BTreeMap, error::Error as _};
 
+use chrono::{DateTime, Utc};
 use loom_client::reqwest::{
     self, StatusCode, Url,
     blocking::{Client, RequestBuilder},
 };
-use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::json;
+use serde::{Deserialize, Deserializer, de::DeserializeOwned};
+use serde_json::{Value, json};
 
 /// Where the account's data is.
 const API: &str = "https://api.strem.io/api";
@@ -49,6 +50,75 @@ pub struct Link {
     pub link: String,
     /// What `Stremio::key` asks with.
     pub code: String,
+}
+
+/// What Stremio knows about a title the user opened or added.
+#[derive(Debug, Deserialize)]
+pub struct Title {
+    /// From IMDb ("tt0903747"), or whatever the add-on it's from uses.
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: Kind,
+    pub state: Playback,
+}
+
+/// What a title is.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Movie,
+    Series,
+    /// Live TV, a channel, or a type made up by an add-on.
+    #[serde(other)]
+    Other,
+}
+
+/// How much of a title was played. The times are in milliseconds.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Playback {
+    /// It also changes when the title is only opened for a moment, and when a
+    /// movie is marked by hand.
+    #[serde(default, deserialize_with = "read_date")]
+    pub last_watched: Option<DateTime<Utc>>,
+    /// How many times it was watched: for a series, each episode counts. It
+    /// also grows when the title is marked by hand.
+    pub times_watched: u64,
+    /// 1 once most of the current movie or episode was played. Marking it by
+    /// hand doesn't change this.
+    pub flagged_watched: u64,
+    /// How much of the current movie or episode was played.
+    pub time_watched: u64,
+    /// How much of the title was played, ever. For a series, Stremio counts
+    /// some of it twice.
+    pub overall_time_watched: u64,
+    /// Where the current movie or episode was left. It goes back to the start
+    /// after the end.
+    pub time_offset: u64,
+    /// Of the current movie or episode.
+    pub duration: u64,
+    /// The current movie or episode. After the end of an episode, it's
+    /// already the next one.
+    #[serde(default, rename = "video_id", deserialize_with = "read_text")]
+    pub video_id: Option<String>,
+    /// Which episodes were watched (see `watched`). Movies may have
+    /// something here too, without a meaning.
+    #[serde(default, deserialize_with = "read_text")]
+    pub watched: Option<String>,
+}
+
+/// Reads a text that is null or empty when there's none.
+fn read_text<'de, D: Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
+    Ok(Option::deserialize(input)?.filter(|text: &String| !text.is_empty()))
+}
+
+/// Reads a date that is null or empty when there's none.
+fn read_date<'de, D: Deserializer<'de>>(input: D) -> Result<Option<DateTime<Utc>>, D::Error> {
+    read_text(input)?
+        .map(|date| date.parse().map_err(serde::de::Error::custom))
+        .transpose()
 }
 
 /// Every answer has one or the other, both with the status `200`.
@@ -111,6 +181,36 @@ impl Stremio {
         )
         .map(|changes: Vec<(String, i64)>| changes.into_iter().collect())
     }
+
+    /// The titles with these ids. One that can't be read is left out, with a
+    /// warning, so that it doesn't stop the others.
+    pub fn titles(&self, key: &str, ids: &[&str]) -> Result<Vec<Title>, Error> {
+        send(
+            self.client
+                .post(format!("{API}/datastoreGet"))
+                .json(&json!({
+                    "authKey": key,
+                    "collection": LIBRARY,
+                    "ids": ids,
+                    "all": false,
+                })),
+        )
+        .map(read_titles)
+    }
+}
+
+fn read_titles(titles: Vec<Value>) -> Vec<Title> {
+    titles
+        .into_iter()
+        .filter_map(|title| {
+            let id = title["_id"].as_str().unwrap_or_default().to_owned();
+            serde_json::from_value(title)
+                .inspect_err(|error| {
+                    tracing::warn!(id, %error, "Left out a title that can't be read");
+                })
+                .ok()
+        })
+        .collect()
 }
 
 /// The address of the link API's `path`, with the encoded `parameters`.
@@ -143,14 +243,18 @@ fn read<T: DeserializeOwned>(status: StatusCode, body: &str) -> Result<T, Error>
     }
 }
 
-/// `reqwest`'s message only says that a request failed; what happened (a name
-/// not found, a bad certificate) is in the errors behind it.
 fn unreachable(error: &reqwest::Error) -> Error {
+    Error::Unreachable(reason(error))
+}
+
+/// Why a request failed. `reqwest`'s message only says that it did; what
+/// happened (a name not found, a bad certificate) is in the errors behind it.
+pub fn reason(error: &reqwest::Error) -> String {
     let mut reason = error.source();
     while let Some(next) = reason.and_then(|error| error.source()) {
         reason = Some(next);
     }
-    Error::Unreachable(reason.map_or_else(|| error.to_string(), |reason| reason.to_string()))
+    reason.map_or_else(|| error.to_string(), |reason| reason.to_string())
 }
 
 #[cfg(test)]
@@ -185,5 +289,35 @@ mod tests {
         );
         let error = read("<html>");
         assert!(matches!(error, Error::Unexpected(_)), "{error:?}");
+    }
+
+    #[test]
+    fn reads_titles() {
+        let state = json!({
+            "lastWatched": "2026-12-26T23:58:35.135Z", "timesWatched": 3, "flaggedWatched": 0,
+            "timeWatched": 0, "overallTimeWatched": 16571180, "timeOffset": 1,
+            "duration": 2633631, "video_id": "tt10986410:4:5", "noNotif": false,
+            "watched": "tt10986410:4:4:47:eJxjYACCAgYAAOcAcQ==",
+        });
+        let mut unopened = state.clone();
+        unopened["lastWatched"] = json!("");
+        unopened["video_id"] = Value::Null;
+        unopened["watched"] = json!("");
+        let titles = read_titles(vec![
+            json!({"_id": "tt10986410", "name": "Ted Lasso", "type": "series", "state": state}),
+            json!({"_id": "broken", "name": "No state", "type": "movie"}),
+            json!({"_id": "x:1", "name": "Another", "type": "made up", "state": unopened}),
+        ]);
+
+        assert_eq!(titles.len(), 2);
+        assert_eq!(titles[0].kind, Kind::Series);
+        assert_eq!(
+            titles[0].state.last_watched,
+            Some("2026-12-26T23:58:35.135Z".parse().unwrap())
+        );
+        assert_eq!(titles[1].kind, Kind::Other);
+        assert_eq!(titles[1].state.last_watched, None);
+        assert_eq!(titles[1].state.video_id, None);
+        assert_eq!(titles[1].state.watched, None);
     }
 }
