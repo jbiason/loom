@@ -41,6 +41,9 @@ pub struct Position {
     /// them, or the user asked for them with `--from`.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub pending: BTreeSet<u32>,
+    /// The numbers of the emails that Loom has, and are still to be archived.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub to_archive: BTreeSet<u32>,
 }
 
 impl Position {
@@ -50,6 +53,7 @@ impl Position {
             last,
             checked: today(),
             pending: BTreeSet::new(),
+            to_archive: BTreeSet::new(),
         }
     }
 }
@@ -86,6 +90,7 @@ mod tests {
         let state = State {
             inbox: Some(Position {
                 pending: [9, 10].into(),
+                to_archive: [8].into(),
                 ..position.clone()
             }),
             folders: [("INBOX", position.clone()), ("Loom/São Paulo", position)]

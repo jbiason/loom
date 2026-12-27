@@ -1,8 +1,8 @@
 //! The mailbox, through IMAP. Its functions block, like the rest of the
 //! spinner: the async ones they use stay in here.
 //!
-//! Nothing here changes the mailbox: folders are opened with `EXAMINE`,
-//! which only reads.
+//! Only `move_emails` changes the mailbox. Anything else opens folders with
+//! `EXAMINE`, which only reads.
 
 use std::{io, time::Duration};
 
@@ -34,8 +34,8 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// How long it may take to send a whole email, which may have large files.
 const WHOLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
-/// How many emails' headers to ask for in one request.
-const HEADERS_AT_ONCE: usize = 200;
+/// How many emails to ask for the headers of, or to move, in one request.
+const EMAILS_AT_ONCE: usize = 200;
 
 /// The longest line taken before the encryption starts.
 const MAX_LINE: usize = 8 * 1024;
@@ -243,10 +243,9 @@ impl Mailbox {
         let Self { runtime, session } = self;
         let mut emails = Vec::new();
         // In parts, each with its own time to answer.
-        for uids in uids.chunks(HEADERS_AT_ONCE) {
-            let set: Vec<_> = uids.iter().map(u32::to_string).collect();
+        for uids in uids.chunks(EMAILS_AT_ONCE) {
             let fetched: Vec<_> = wait(runtime, async {
-                let fetched = session.uid_fetch(set.join(","), "(INTERNALDATE BODY.PEEK[HEADER])");
+                let fetched = session.uid_fetch(set(uids), "(INTERNALDATE BODY.PEEK[HEADER])");
                 Ok(fetched.await?.try_collect().await?)
             })?;
             emails.extend(fetched.iter().filter_map(|fetched| {
@@ -274,12 +273,62 @@ impl Mailbox {
             .map(<[u8]>::to_vec))
     }
 
+    /// Moves the emails with these numbers from `folder` to the folder `to`,
+    /// unless the server numbered them again since `validity`. The ones that
+    /// aren't there anymore are left out.
+    ///
+    /// It has to be a server for which `can_move` is true. No other email is
+    /// ever deleted, even if it's marked for that.
+    pub fn move_emails(
+        &mut self,
+        folder: &str,
+        validity: u32,
+        uids: &[u32],
+        to: &str,
+    ) -> Result<(), Error> {
+        let Self { runtime, session } = self;
+        let to = folder_name::encode(to);
+        let has_move = wait(runtime, async {
+            let can = session.capabilities().await?;
+            if !can.has_str("MOVE") && !can.has_str("UIDPLUS") {
+                return Err(Error::Refused("it can't move emails".to_owned()));
+            }
+            // Unlike `EXAMINE`, this lets it be changed.
+            let status = session.select(folder_name::encode(folder)).await?;
+            if status.uid_validity != Some(validity) {
+                return Err(Error::Refused("it numbered the emails again".to_owned()));
+            }
+            Ok(can.has_str("MOVE"))
+        })?;
+        for uids in uids.chunks(EMAILS_AT_ONCE) {
+            let set = set(uids);
+            wait(runtime, async {
+                if has_move {
+                    return Ok(session.uid_mv(&set, &to).await?);
+                }
+                session.uid_copy(&set, &to).await?;
+                let marked = session.uid_store(&set, "+FLAGS.SILENT (\\Deleted)").await?;
+                marked.try_collect::<Vec<_>>().await?;
+                let deleted = session.uid_expunge(&set).await?;
+                deleted.try_collect::<Vec<_>>().await?;
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
     /// Says goodbye to the server. That it fails doesn't matter.
     pub fn close(mut self) {
         if let Err(error) = wait(&self.runtime, async { Ok(self.session.logout().await?) }) {
             tracing::debug!(%error, "Failed to log out");
         }
     }
+}
+
+/// Emails' numbers, as commands take them.
+fn set(uids: &[u32]) -> String {
+    let uids: Vec<_> = uids.iter().map(u32::to_string).collect();
+    uids.join(",")
 }
 
 /// Opens a folder, only for reading, and returns its `UIDVALIDITY`, and the

@@ -205,6 +205,11 @@ impl Config {
         for address in &mut self.from {
             *address = parse_address(address)?;
         }
+        if let Some(archive) = &self.archive
+            && archive.eq_ignore_ascii_case(INBOX)
+        {
+            return Err("`archive` is the inbox, where the emails are already".to_owned());
+        }
         let mut keywords = HashSet::new();
         let mut folders = HashSet::new();
         for filter in &mut self.filters {
@@ -335,6 +340,9 @@ mod tests {
     fn refuses_what_makes_no_sense() {
         let nobody = LEAST.replace("\"You@Example.com\"", "");
         assert!(matches!(Config::read(&nobody), Err(Error::Invalid(_))));
+
+        let archive = format!("archive = \"Inbox\"\n{LEAST}");
+        assert!(matches!(Config::read(&archive), Err(Error::Invalid(_))));
 
         let filter = |fields: &str| format!("[[filters]]\nthread = \"A\"\n{fields}\n");
         assert!(error(&filter("")).contains("no keyword and no folder"));

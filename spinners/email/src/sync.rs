@@ -210,6 +210,11 @@ impl Sync<'_> {
             } else {
                 position.pending.remove(&email.uid);
             }
+            // The other folders are how the user organized their emails.
+            if outcome == Outcome::Sent && place.folder() == INBOX && self.config.archive.is_some()
+            {
+                position.to_archive.insert(email.uid);
+            }
             // Going over an ignored one again is harmless, so it's not worth a
             // write.
             if outcome != Outcome::Ignored {
@@ -226,6 +231,37 @@ impl Sync<'_> {
         if *position != before {
             state.save(self.name)?;
         }
+        self.archive(place, mailbox, state)
+    }
+
+    /// Archives the emails of a place that Loom has, also the ones left from
+    /// before. If the mail server refuses, they stay for the next check.
+    fn archive(
+        &self,
+        place: Place<'_>,
+        mailbox: &mut Mailbox,
+        state: &mut State,
+    ) -> Result<(), Error> {
+        let position = position(place, state);
+        let uids: Vec<_> = position.to_archive.iter().copied().collect();
+        if uids.is_empty() {
+            return Ok(());
+        }
+        let emails = uids.len();
+        // Without a folder, the user doesn't want them archived anymore.
+        if let Some(archive) = &self.config.archive {
+            match mailbox.move_emails(place.folder(), position.validity, &uids, archive) {
+                Ok(()) => tracing::info!(emails, folder = archive, "Archived"),
+                Err(error @ mailbox::Error::Refused(_)) => {
+                    let folder = archive;
+                    tracing::warn!(emails, folder, %error, "Can't archive; trying again next time");
+                    return Ok(());
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        position.to_archive.clear();
+        state.save(self.name)?;
         Ok(())
     }
 
