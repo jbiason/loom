@@ -56,7 +56,7 @@ The repository is a Cargo workspace:
   didn't answer), stop (the login is wrong), or leave that entry out (Loom
   refused it). It also has what the spinners share: where their files are,
   writing them, and the lock (`spinner`), asking questions in the terminal
-  (`terminal`), and writing text as Markdown (`markdown`).
+  (`terminal`), and writing text and HTML as Markdown (`markdown`, `html`).
 - `spinners/activitypub`: the spinner for Mastodon and Pixelfed
   (`spinner-activitypub`).
 - `spinners/listenbrainz`: the spinner for ListenBrainz
@@ -285,7 +285,8 @@ their files. `--once` checks once and exits. Its modules:
 - `sync`: sending posts to Loom, keeping the state up to date.
 - `post`: a post's fields, which posts to bring, and their text.
 - `media`: a post's files, and downloading them.
-- `markdown`: the posts' HTML to Markdown.
+- `markdown`: the posts' HTML to Markdown, with their mentions and hashtags.
+  The conversion itself is in `loom-client` (`html`).
 
 Some details:
 

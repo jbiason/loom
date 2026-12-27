@@ -7,9 +7,10 @@
 //! re-exported here.
 //!
 //! It also has what the spinners would otherwise repeat: their files
-//! (`spinner`), asking questions (`terminal`), and writing text as Markdown
-//! (`markdown`).
+//! (`spinner`), asking questions (`terminal`), and writing text and HTML as
+//! Markdown (`markdown`, `html`).
 
+pub mod html;
 pub mod markdown;
 pub mod spinner;
 pub mod terminal;
