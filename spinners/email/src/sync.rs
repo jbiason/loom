@@ -1,7 +1,8 @@
 //! Sending emails to Loom, keeping track of how far it got.
 
-use std::io;
+use std::{collections::BTreeSet, io, iter};
 
+use chrono::NaiveDate;
 use loom_client::Loom;
 
 use crate::{
@@ -9,7 +10,7 @@ use crate::{
     email::{self, Body, Email, File},
     filter::{self, By, Reason, Route},
     mailbox::{self, INBOX, Mailbox, Start},
-    state::{Position, State},
+    state::{self, Position, State},
 };
 
 /// Why sending stopped. What was sent until then is in the state, so the
@@ -22,10 +23,25 @@ pub enum Error {
     Mailbox(#[from] mailbox::Error),
     #[error("failed to save the state: {0}")]
     State(#[from] io::Error),
-    #[error(
-        "the mail server numbered the emails in {0:?} again, and going on from there isn't done yet"
-    )]
-    Renumbered(String),
+}
+
+impl Error {
+    /// Whether it needs the user: trying again later wouldn't help.
+    pub fn needs_user(&self) -> bool {
+        match self {
+            Self::Loom(error) => matches!(
+                error,
+                loom_client::Error::WrongToken | loom_client::Error::WrongAccount
+            ),
+            Self::Mailbox(error) => matches!(
+                error,
+                mailbox::Error::BadServer(_)
+                    | mailbox::Error::Untrusted(_)
+                    | mailbox::Error::WrongLogin(_)
+            ),
+            Self::State(_) => true,
+        }
+    }
 }
 
 /// How to send emails.
@@ -46,6 +62,20 @@ pub struct Counts {
     pub ignored: usize,
     /// Loom refused them. They're kept to try again.
     pub refused: usize,
+}
+
+impl Counts {
+    /// Whether there was anything for Loom.
+    pub fn any(&self) -> bool {
+        self.sent + self.refused > 0
+    }
+}
+
+/// How many emails `mark_since` found.
+pub struct Marked {
+    pub emails: usize,
+    /// How many of them were sent to Loom already.
+    pub sent_before: usize,
 }
 
 /// What to read.
@@ -72,6 +102,13 @@ impl Place<'_> {
             Self::Folder(folder) => folder,
         }
     }
+
+    /// Whether an email that matched a filter by `by` is this place's. The inbox
+    /// is read twice, each from its own position: for keywords, and for its own
+    /// filter, if it has one. Each leaves the other's.
+    fn takes(&self, by: By) -> bool {
+        (by == By::Folder) == matches!(self, Self::Folder(_))
+    }
 }
 
 impl Sync<'_> {
@@ -97,11 +134,15 @@ impl Sync<'_> {
         counts: &mut Counts,
     ) -> Result<(), Error> {
         let filters = &self.config.filters;
+        let known = state.folders.len();
         // One without a filter anymore starts over if it gets another.
         state.folders.retain(|folder, _| {
             let mut folders = filters.iter().filter_map(|filter| filter.folder.as_ref());
             folders.any(|known| known == folder)
         });
+        if state.folders.len() != known {
+            state.save(self.name)?;
+        }
         for filter in filters {
             let Some(folder) = filter.folder.as_deref() else {
                 continue;
@@ -140,9 +181,9 @@ impl Sync<'_> {
         Ok(())
     }
 
-    /// Sends the new emails of a place, from the oldest, and the ones Loom
-    /// refused before: whenever it stops, all the ones before the last handled
-    /// were too.
+    /// Sends the pending emails of a place and the new ones, from the oldest:
+    /// whenever it stops, all the ones before the last
+    /// handled were too.
     fn send(
         &self,
         place: Place<'_>,
@@ -150,17 +191,14 @@ impl Sync<'_> {
         state: &mut State,
         counts: &mut Counts,
     ) -> Result<(), Error> {
-        let folder = place.folder();
+        let new = open(place, mailbox, state)?;
         let position = position(place, state);
-        let (validity, new) = mailbox.open_folder(folder, position.last)?;
-        if validity != position.validity {
-            return Err(Error::Renumbered(folder.to_owned()));
-        }
-        let uids: Vec<_> = position.refused.iter().copied().chain(new).collect();
+        let before = position.clone();
+        let uids: Vec<_> = position.pending.iter().copied().chain(new).collect();
         let emails = mailbox.headers(&uids)?;
         // The ones deleted in the meantime can't be tried again.
         position
-            .refused
+            .pending
             .retain(|uid| emails.iter().any(|email| email.uid == *uid));
 
         for email in &emails {
@@ -168,9 +206,9 @@ impl Sync<'_> {
             let position = self::position(place, state);
             position.last = position.last.max(email.uid);
             if outcome == Outcome::Refused {
-                position.refused.insert(email.uid);
+                position.pending.insert(email.uid);
             } else {
-                position.refused.remove(&email.uid);
+                position.pending.remove(&email.uid);
             }
             // Going over an ignored one again is harmless, so it's not worth a
             // write.
@@ -183,7 +221,11 @@ impl Sync<'_> {
                 Outcome::Refused => &mut counts.refused,
             } += 1;
         }
-        state.save(self.name)?;
+        let position = self::position(place, state);
+        position.checked = state::today();
+        if *position != before {
+            state.save(self.name)?;
+        }
         Ok(())
     }
 
@@ -199,11 +241,7 @@ impl Sync<'_> {
         let folder = place.folder();
         let uid = email.uid;
         let (filter, by) = match filter::route(self.config, folder, email) {
-            // The inbox is read twice, each from its own position: for keywords,
-            // and for its own filter, if it has one. Each leaves the other's.
-            Route::Thread(_, by) if (by == By::Folder) != matches!(place, Place::Folder(_)) => {
-                return Ok(Outcome::Ignored);
-            }
+            Route::Thread(_, by) if !place.takes(by) => return Ok(Outcome::Ignored),
             Route::Thread(filter, by) => (filter, by),
             Route::Ignored(reason @ Reason::UnknownKeyword(_)) => {
                 tracing::warn!(folder, uid, %reason, "Ignored an email; is its keyword a typo?");
@@ -215,10 +253,7 @@ impl Sync<'_> {
             }
         };
 
-        let id = match &email.id {
-            Some(id) => id.clone(),
-            None => format!("{folder}-{}-{uid}", position(place, state).validity),
-        };
+        let id = id(email, place, state);
         if state.sent.contains(&id) {
             tracing::debug!(folder, uid, id, "Sent before; left out");
             return Ok(Outcome::Ignored);
@@ -293,6 +328,120 @@ impl Sync<'_> {
             }
             Err(error) => Err(error.into()),
         }
+    }
+}
+
+/// Marks the emails since `day` that the filters take to be sent, also the ones
+/// sent before. Nothing is saved.
+///
+/// The new ones aren't marked, nor the ones in a folder that wasn't read yet:
+/// the next check gets to them.
+pub fn mark_since(
+    day: NaiveDate,
+    config: &Config,
+    mailbox: &mut Mailbox,
+    state: &mut State,
+) -> Result<Marked, Error> {
+    if state.inbox.is_none() {
+        state.inbox = Some(mailbox.position(INBOX, Start::Now)?);
+    }
+    let folders: Vec<_> = config
+        .filters
+        .iter()
+        .filter_map(|filter| filter.folder.as_deref())
+        .filter(|folder| state.folders.contains_key(*folder))
+        .collect();
+    let mut found = BTreeSet::new();
+    for place in iter::once(Place::Keywords).chain(folders.into_iter().map(Place::Folder)) {
+        match mark_place(place, day, config, mailbox, state) {
+            Ok(ids) => found.extend(ids),
+            Err(Error::Mailbox(error @ mailbox::Error::Refused(_))) => {
+                let folder = place.folder();
+                tracing::warn!(folder, %error, "Can't read a folder; going on with the others");
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    // Only now, since the same email may be in several folders.
+    let sent_before = found.iter().filter(|id| state.sent.remove(*id)).count();
+    Ok(Marked {
+        emails: found.len(),
+        sent_before,
+    })
+}
+
+/// Marks the emails of a place for `mark_since`, and returns their ids.
+fn mark_place(
+    place: Place<'_>,
+    day: NaiveDate,
+    config: &Config,
+    mailbox: &mut Mailbox,
+    state: &mut State,
+) -> Result<Vec<String>, Error> {
+    let folder = place.folder();
+    open(place, mailbox, state)?;
+    // The server goes by the day they arrived, in its own timezone.
+    let start = mailbox.position(folder, Start::Since(day_before(day)))?;
+    let (_, mut uids) = mailbox.open_folder(folder, start.last)?;
+    let last = position(place, state).last;
+    uids.retain(|uid| *uid <= last);
+
+    let mut ids = Vec::new();
+    for email in mailbox.headers(&uids)? {
+        let Route::Thread(filter, by) = filter::route(config, folder, &email) else {
+            continue;
+        };
+        let is_older = email.date.is_none_or(|date| date.date_naive() < day);
+        if is_older || !place.takes(by) {
+            continue;
+        }
+        let id = id(&email, place, state);
+        // The user didn't want the ones that were there before the filter.
+        if by == By::Folder && filter.since == Some(Since::Now) && !state.sent.contains(&id) {
+            continue;
+        }
+        position(place, state).pending.insert(email.uid);
+        ids.push(id);
+    }
+    Ok(ids)
+}
+
+/// Opens a place's folder and returns the numbers of its new emails. If the
+/// server numbered them again, these are the ones since the folder was last
+/// read, as the ones sent already are left out later.
+fn open(place: Place<'_>, mailbox: &mut Mailbox, state: &mut State) -> Result<Vec<u32>, Error> {
+    let folder = place.folder();
+    let position = position(place, state);
+    let (validity, new) = mailbox.open_folder(folder, position.last)?;
+    if validity == position.validity {
+        return Ok(new);
+    }
+    let day = day_before(position.checked);
+    tracing::warn!(
+        folder,
+        since = %day,
+        pending = position.pending.len(),
+        "The mail server numbered the emails in a folder again; looking at the latest ones, \
+         without the ones pending"
+    );
+    *position = mailbox.position(folder, Start::Since(day))?;
+    Ok(mailbox.open_folder(folder, position.last)?.1)
+}
+
+fn day_before(day: NaiveDate) -> NaiveDate {
+    day.pred_opt().unwrap_or(day)
+}
+
+/// What Loom knows an email by.
+fn id(email: &Email, place: Place<'_>, state: &mut State) -> String {
+    match &email.id {
+        Some(id) => id.clone(),
+        None => format!(
+            "{}-{}-{}",
+            place.folder(),
+            position(place, state).validity,
+            email.uid
+        ),
     }
 }
 

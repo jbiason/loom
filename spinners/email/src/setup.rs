@@ -1,4 +1,5 @@
-//! The conversation in the terminal: the first run with a new name.
+//! The conversations in the terminal: the first run with a new name, and
+//! bringing emails again with `--from`.
 //!
 //! An answer that doesn't work is asked for again, and nothing is saved
 //! until everything does, so a conversation cut short leaves nothing behind.
@@ -10,6 +11,7 @@ use crate::{
     config::{self, Config, Encryption, Filter, ImapConfig, Since},
     mailbox::{self, Connection, Folder, INBOX, Mailbox, Start},
     state::{self, State},
+    sync,
 };
 
 /// Loom's API address when none is given.
@@ -54,6 +56,40 @@ pub fn first_run(name: &str, api: Option<&str>) -> Result<Config, String> {
         }
     }
     Ok(config)
+}
+
+/// Marks the emails since `day` in `state` to be sent again, and saves it, or
+/// returns `None` if the user doesn't want to go on.
+pub fn start_again(
+    name: &str,
+    day: NaiveDate,
+    config: &Config,
+    mut state: State,
+) -> Result<Option<State>, String> {
+    let mut mailbox = Mailbox::open(&config.imap).map_err(|error| error.to_string())?;
+    let marked = sync::mark_since(day, config, &mut mailbox, &mut state)
+        .map_err(|error| error.to_string())?;
+    mailbox.close();
+    if marked.emails == 0 {
+        println!("There are no emails since {day} to send again; going on with new ones.");
+        return Ok(Some(state));
+    }
+
+    println!("Emails since {day} to send to Loom: {}.", marked.emails);
+    if marked.sent_before > 0 {
+        println!(
+            "Of those, sent before: {}. Changes made to",
+            marked.sent_before
+        );
+        println!("their knots in Loom are lost, and the ones deleted there come back.");
+    }
+    if !ask_yes("Go on?") {
+        return Ok(None);
+    }
+    state
+        .save(name)
+        .map_err(|error| format!("failed to save {}: {error}", state::path(name).display()))?;
+    Ok(Some(state))
 }
 
 /// Asks for the mail server until it answers, then for the login until it

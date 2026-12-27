@@ -112,10 +112,9 @@ impl FromStr for Since {
     fn from_str(text: &str) -> Result<Self, String> {
         match text {
             "now" => Ok(Self::Now),
-            day => day
-                .parse()
+            day => parse_day(day)
                 .map(Self::Day)
-                .map_err(|_| format!("{day:?} isn't a day (such as 2026-12-01) or `now`")),
+                .map_err(|error| format!("{error} or `now`")),
         }
     }
 }
@@ -132,6 +131,12 @@ impl From<Since> for String {
     fn from(since: Since) -> Self {
         since.to_string()
     }
+}
+
+/// Reads a day.
+pub fn parse_day(day: &str) -> Result<NaiveDate, String> {
+    day.parse()
+        .map_err(|_| format!("{day:?} isn't a day (such as 2026-12-01)"))
 }
 
 /// Checks a keyword, given with or without its `@`, and returns it in

@@ -1,5 +1,6 @@
 //! The command line.
 
+use chrono::NaiveDate;
 use clap::{ArgGroup, Args, Parser, Subcommand};
 
 use crate::config::{self, Since};
@@ -17,6 +18,11 @@ pub struct Cli {
     /// if it has no scheme.
     #[arg(long, env = "LOOM_API_ADDR")]
     pub api: Option<String>,
+
+    /// Bring the emails since a day, such as 2026-12-01, also the ones brought
+    /// before, and then go on as usual.
+    #[arg(long, value_name = "DAY", value_parser = config::parse_day)]
+    pub from: Option<NaiveDate>,
 
     /// Check once and exit, instead of every few minutes.
     #[arg(long)]

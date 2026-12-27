@@ -6,6 +6,7 @@ use std::{
     fs, io,
 };
 
+use chrono::{NaiveDate, Utc};
 use loom_client::spinner::config::write_private;
 pub use loom_client::spinner::state::{Lock, lock, path};
 use serde::{Deserialize, Serialize};
@@ -32,9 +33,14 @@ pub struct Position {
     pub validity: u32,
     /// The number (UID) of the last email read; new ones have higher ones.
     pub last: u32,
-    /// The numbers of the emails that Loom refused, to try again.
+    /// The day, in UTC, when everything in the folder was last read. If the
+    /// emails are numbered again, reading goes on from there.
+    #[serde(default = "today")]
+    pub checked: NaiveDate,
+    /// The numbers of the emails before `last` to try again: Loom refused
+    /// them, or the user asked for them with `--from`.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub refused: BTreeSet<u32>,
+    pub pending: BTreeSet<u32>,
 }
 
 impl Position {
@@ -42,9 +48,15 @@ impl Position {
         Self {
             validity,
             last,
-            refused: BTreeSet::new(),
+            checked: today(),
+            pending: BTreeSet::new(),
         }
     }
+}
+
+/// Today, in UTC.
+pub fn today() -> NaiveDate {
+    Utc::now().date_naive()
 }
 
 impl State {
@@ -73,7 +85,7 @@ mod tests {
         let position = Position::new(7, 11);
         let state = State {
             inbox: Some(Position {
-                refused: [9, 10].into(),
+                pending: [9, 10].into(),
                 ..position.clone()
             }),
             folders: [("INBOX", position.clone()), ("Loom/São Paulo", position)]

@@ -4,7 +4,8 @@
 //! Each mailbox has a name ("personal"), given in the command line, with a
 //! configuration and a state of its own, so one process runs for each. The
 //! first run with a new name asks for what it needs in the terminal
-//! (`setup`); the next ones start right away. The commands (`commands`) change
+//! (`setup`); the next ones start right away. It keeps running, and looks for
+//! new emails every few minutes. The commands (`commands`) change
 //! the configuration, also while the spinner is running.
 
 mod cli;
@@ -21,7 +22,8 @@ mod tls;
 
 use std::{
     io::{self, IsTerminal},
-    process,
+    process, thread,
+    time::Duration,
 };
 
 use clap::Parser;
@@ -30,6 +32,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::{
     cli::{Cli, Command, FilterCommand, SenderCommand},
+    config::Config,
     mailbox::Mailbox,
     state::{Lock, State},
     sync::{Counts, Sync},
@@ -47,7 +50,7 @@ fn main() {
 
     let name = &cli.name;
     let done = match &cli.command {
-        None => start_listening(name, cli.api.as_deref(), cli.once),
+        None => start_listening(&cli),
         Some(Command::Filter(action)) => match action {
             FilterCommand::List => commands::filter_list(name),
             FilterCommand::Add(filter) => commands::filter_add(name, filter),
@@ -66,8 +69,11 @@ fn main() {
     }
 }
 
-/// Brings the emails, after asking for the configuration if `name` has none.
-fn start_listening(name: &str, api: Option<&str>, once: bool) -> Result<(), String> {
+/// Brings the emails, now and every few minutes, after asking for the
+/// configuration if there's none.
+fn start_listening(cli: &Cli) -> Result<(), String> {
+    let name = &cli.name;
+
     // Held until the end: two processes would send the same emails, and
     // overwrite each other's state.
     let _lock = match state::lock(name) {
@@ -77,65 +83,158 @@ fn start_listening(name: &str, api: Option<&str>, once: bool) -> Result<(), Stri
     };
 
     // Without a configuration, this is the first run: ask for it.
-    let config = match config::load(name)? {
+    let mut config = match config::load(name)? {
         Some(config) => config,
-        None if io::stdin().is_terminal() => setup::first_run(name, api)?,
         None => {
-            return Err(format!(
-                "{name:?} has no configuration yet; run it in a terminal"
-            ));
+            need_terminal(&format!("{name:?} has no configuration yet"))?;
+            setup::first_run(name, cli.api.as_deref())?
         }
     };
-
     let mut state = State::load(name)
         .map_err(|error| format!("failed to load {}: {error}", state::path(name).display()))?;
 
-    // The command line and the environment win over the configuration. Said
-    // in the log, since the configuration shows another address.
-    let api = api.unwrap_or(&config.loom.url);
-    if api != config.loom.url {
-        tracing::info!(
-            api,
-            configured = config.loom.url,
-            "Using another address for Loom than the configured one"
-        );
+    // Send the emails since a day again, if asked to.
+    if let Some(day) = cli.from {
+        need_terminal("--from asks before going on")?;
+        state = match setup::start_again(name, day, &config, state)? {
+            Some(state) => state,
+            None => return Ok(()),
+        };
     }
 
-    // Check both logins.
-    let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
-    let health = loom.health().map_err(|error| error.to_string())?;
-    let mut mailbox = Mailbox::open(&config.imap).map_err(|error| error.to_string())?;
-    let source = health.source.unwrap_or_default();
-    tracing::info!(
-        server = config.imap.server,
-        username = config.imap.username,
-        source,
-        "Started"
-    );
+    let mut started = false;
+    loop {
+        // Read the configuration again, since the commands may have changed it.
+        config = reload(name, config);
 
-    // Send the emails with keywords, which are in the inbox, and then the ones
-    // in the filters' folders.
-    let sync = Sync {
-        name,
-        config: &config,
-        loom: &loom,
-        source: &source,
+        // Check both logins. The command line and the environment win over
+        // Loom's configured address.
+        let api = cli.api.as_deref().unwrap_or(&config.loom.url);
+        let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
+        let Some(health) = or_wait(loom.health(), cli, &config)? else {
+            continue;
+        };
+        let Some(mut mailbox) = or_wait(Mailbox::open(&config.imap), cli, &config)? else {
+            continue;
+        };
+        let source = health.source.unwrap_or_default();
+        if !started {
+            started = true;
+            tracing::info!(
+                loom = api,
+                server = config.imap.server,
+                username = config.imap.username,
+                source,
+                interval = config.interval,
+                "Started"
+            );
+        }
+
+        // Send the emails with keywords, which are in the inbox, and then the
+        // ones in the filters' folders.
+        let sync = Sync {
+            name,
+            config: &config,
+            loom: &loom,
+            source: &source,
+        };
+        let mut counts = Counts::default();
+        let sent = sync
+            .send_keywords(&mut mailbox, &mut state, &mut counts)
+            .and_then(|()| sync.send_folders(&mut mailbox, &mut state, &mut counts));
+        if counts.any() {
+            tracing::info!(
+                sent = counts.sent,
+                ignored = counts.ignored,
+                refused = counts.refused,
+                "Sent to Loom"
+            );
+        }
+        if or_wait(sent, cli, &config)?.is_none() {
+            continue;
+        }
+        mailbox.close();
+
+        // Wait for the next check.
+        if cli.once {
+            return Ok(());
+        }
+        wait(&config);
+    }
+}
+
+/// The configuration as it is now, or the last one that worked if the file has
+/// a mistake.
+fn reload(name: &str, last: Config) -> Config {
+    match config::load(name) {
+        Ok(Some(config)) => {
+            if config != last {
+                tracing::info!("The configuration changed");
+            }
+            config
+        }
+        Ok(None) => {
+            tracing::warn!("The configuration is gone; going on with the last one");
+            last
+        }
+        Err(error) => {
+            tracing::warn!(error, "Going on with the last configuration that worked");
+            last
+        }
+    }
+}
+
+/// The value of a step that worked. If it didn't, waits for the next check
+/// and returns `None`, to start over: Loom or the mail server may be back by
+/// then. It's an error instead if the user has to do something, or with
+/// `--once`.
+fn or_wait<T, E: Into<sync::Error>>(
+    result: Result<T, E>,
+    cli: &Cli,
+    config: &Config,
+) -> Result<Option<T>, String> {
+    let error = match result {
+        Ok(value) => return Ok(Some(value)),
+        Err(error) => error.into(),
     };
-    let mut counts = Counts::default();
-    let sent = sync
-        .send_keywords(&mut mailbox, &mut state, &mut counts)
-        .and_then(|()| sync.send_folders(&mut mailbox, &mut state, &mut counts));
-    tracing::info!(
-        sent = counts.sent,
-        ignored = counts.ignored,
-        refused = counts.refused,
-        "Checked the mailbox"
-    );
-    sent.map_err(|error| error.to_string())?;
-    mailbox.close();
-
-    if !once {
-        tracing::warn!("Checking every few minutes isn't done yet; stopping, as with --once");
+    if cli.once || error.needs_user() {
+        return Err(message(&error, &cli.name));
     }
-    Ok(())
+    tracing::warn!(%error, minutes = config.interval, "Failed; trying again later");
+    wait(config);
+    Ok(None)
+}
+
+/// Sleeps until the next check.
+fn wait(config: &Config) {
+    thread::sleep(Duration::from_secs(u64::from(config.interval.get()) * 60));
+}
+
+/// What to tell the user about an error: what to do, for one that needs them.
+fn message(error: &sync::Error, name: &str) -> String {
+    let path = config::path(name);
+    let path = path.display();
+    match error {
+        sync::Error::Loom(loom_client::Error::WrongToken) => format!(
+            "Loom doesn't take the token of {name:?} anymore; make a new one in Loom, in \
+             Settings > Spinners, and put it in {path}"
+        ),
+        sync::Error::Mailbox(mailbox::Error::WrongLogin(_)) => {
+            format!("{error}; the username and password are in {path}")
+        }
+        sync::Error::Mailbox(mailbox::Error::Untrusted(_)) => {
+            format!("{error}; if you trust it, put that as `certificate`, under [imap], in {path}")
+        }
+        error => error.to_string(),
+    }
+}
+
+/// An error if there's no terminal to ask in (as when run as a service), with
+/// `why` one is needed.
+fn need_terminal(why: &str) -> Result<(), String> {
+    if io::stdin().is_terminal() {
+        Ok(())
+    } else {
+        Err(format!("{why}; run it in a terminal"))
+    }
 }

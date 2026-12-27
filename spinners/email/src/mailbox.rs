@@ -108,6 +108,10 @@ impl Connection {
                 .login(username, password)
                 .await
                 .map_err(|(error, _)| match error.into() {
+                    // It can't check logins for now (RFC 5530).
+                    Error::Refused(answer) if answer.contains("[UNAVAILABLE]") => {
+                        Error::Refused(answer)
+                    }
                     Error::Refused(answer) => Error::WrongLogin(answer),
                     error => error,
                 })
