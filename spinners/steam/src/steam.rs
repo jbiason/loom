@@ -74,6 +74,18 @@ pub struct Playtime {
     pub closed: DateTime<Utc>,
 }
 
+/// An achievement that was unlocked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Achievement {
+    pub name: String,
+
+    /// The ones that games keep secret may not have it.
+    pub description: Option<String>,
+
+    /// When it was unlocked.
+    pub at: DateTime<Utc>,
+}
+
 /// What Steam wraps most answers in.
 #[derive(Deserialize)]
 struct Answer<T> {
@@ -126,7 +138,36 @@ struct GameTimes {
     last_playtime: i64,
 }
 
-/// What `GetRecentlyPlayedGames` answers. Without any games, or if the
+/// What `GetPlayerAchievements` answers.
+#[derive(Deserialize)]
+struct Stats {
+    playerstats: Achievements,
+}
+
+/// The achievements of a game, unlocked or not. Some games have none.
+#[derive(Deserialize)]
+struct Achievements {
+    #[serde(default)]
+    achievements: Vec<GameAchievement>,
+}
+
+/// An achievement in `GetPlayerAchievements`.
+#[derive(Deserialize)]
+struct GameAchievement {
+    /// The name that the game's code has for it.
+    apiname: String,
+
+    /// 1 if it was unlocked.
+    achieved: u32,
+
+    /// In seconds since 1970.
+    #[serde(default)]
+    unlocktime: i64,
+    name: Option<String>,
+    description: Option<String>,
+}
+
+/// What `GetRecentlyPlayedGames` and `GetOwnedGames` answer. Without any games, or if the
 /// profile hides them, the list is missing.
 #[derive(Deserialize)]
 struct Games {
@@ -196,12 +237,61 @@ impl Steam {
         Ok(answer.response.games)
     }
 
+    /// The games that `id` has. Some that were played aren't there, such as the
+    /// ones someone else shares.
+    pub fn owned(&self, id: u64) -> Result<Vec<Game>, Error> {
+        let id = id.to_string();
+        let answer: Answer<Games> = self.get(
+            "IPlayerService/GetOwnedGames/v1/",
+            &[
+                ("steamid", &id),
+                ("include_appinfo", "1"),
+                ("include_played_free_games", "1"),
+            ],
+        )?;
+        Ok(answer.response.games)
+    }
+
+    /// The achievements that `id` unlocked in a game, from the first. There are
+    /// none if the game has none, or if Steam refuses to tell, as it does for a
+    /// game marked as private.
+    pub fn achievements(&self, id: u64, game: u32) -> Result<Vec<Achievement>, Error> {
+        let (id, number) = (id.to_string(), game.to_string());
+        let (status, body) = self.ask(
+            "ISteamUserStats/GetPlayerAchievements/v1/",
+            &[("steamid", &id), ("appid", &number), ("l", "english")],
+        )?;
+        match status {
+            StatusCode::TOO_MANY_REQUESTS => Err(Error::Refused(status)),
+            status if status.is_client_error() => {
+                tracing::debug!(game, %status, "Steam tells no achievements");
+                Ok(Vec::new())
+            }
+            status if !status.is_success() => Err(Error::Refused(status)),
+            _ => Ok(unlocked(serde_json::from_str(&body)?)),
+        }
+    }
+
     /// Calls a method of the API, and reads its answer.
     fn get<T: DeserializeOwned>(
         &self,
         method: &str,
         parameters: &[(&str, &str)],
     ) -> Result<T, Error> {
+        let (status, body) = self.ask(method, parameters)?;
+        match status {
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Error::WrongKey),
+            status if !status.is_success() => Err(Error::Refused(status)),
+            _ => Ok(serde_json::from_str(&body)?),
+        }
+    }
+
+    /// Calls a method of the API, and returns its answer, whatever it is.
+    fn ask(
+        &self,
+        method: &str,
+        parameters: &[(&str, &str)],
+    ) -> Result<(StatusCode, String), Error> {
         let mut url = Url::parse(API).expect("the address is valid");
         url.set_path(method);
         url.query_pairs_mut()
@@ -211,12 +301,29 @@ impl Steam {
         let status = response.status();
         let body = response.text().map_err(unreachable)?;
         tracing::debug!(method, %status, bytes = body.len(), "Asked Steam");
-        match status {
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Error::WrongKey),
-            status if !status.is_success() => Err(Error::Refused(status)),
-            _ => Ok(serde_json::from_str(&body)?),
-        }
+        Ok((status, body))
     }
+}
+
+/// The achievements unlocked in an answer of `GetPlayerAchievements`, from the
+/// first.
+fn unlocked(answer: Stats) -> Vec<Achievement> {
+    let all = answer.playerstats.achievements.into_iter();
+    let mut unlocked: Vec<_> = all
+        .filter(|one| one.achieved == 1)
+        .map(|one| Achievement {
+            name: filled(one.name).unwrap_or(one.apiname),
+            description: filled(one.description),
+            at: DateTime::from_timestamp(one.unlocktime, 0).unwrap_or_default(),
+        })
+        .collect();
+    unlocked.sort_by_key(|one| one.at);
+    unlocked
+}
+
+/// A text that isn't blank.
+fn filled(text: Option<String>) -> Option<String> {
+    text.filter(|text| !text.trim().is_empty())
 }
 
 /// The user in an answer of `GetPlayerSummaries`, if there's one.
@@ -397,6 +504,35 @@ mod tests {
         assert_eq!(games[0].closed.to_rfc3339(), "2026-12-27T16:00:00+00:00");
         assert_eq!(games[1].minutes, 0);
         assert!(read(r#"{"response": {}}"#).is_empty());
+    }
+
+    #[test]
+    fn reads_the_achievements_unlocked() {
+        let read = |json| unlocked(serde_json::from_str(json).unwrap());
+        let achievements = read(
+            r#"{"playerstats": {"gameName": "No Nanny's Sky", "success": true, "achievements": [
+                {"apiname": "A", "achieved": 1, "unlocktime": 1798387260,
+                 "name": "Bedtime", "description": ""},
+                {"apiname": "B", "achieved": 0, "unlocktime": 0,
+                 "name": "Overtime", "description": "Work late."},
+                {"apiname": "C", "achieved": 1, "unlocktime": 1798387200,
+                 "name": "Day One", "description": "Get hired."},
+                {"apiname": "D", "achieved": 1, "unlocktime": 1798387320}
+            ]}}"#,
+        );
+        let texts: Vec<_> = achievements
+            .iter()
+            .map(|one| (one.name.as_str(), one.description.as_deref()))
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                ("Day One", Some("Get hired.")),
+                ("Bedtime", None),
+                ("D", None)
+            ]
+        );
+        assert!(read(r#"{"playerstats": {"success": true}}"#).is_empty());
     }
 
     #[test]

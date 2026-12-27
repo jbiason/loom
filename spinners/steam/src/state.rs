@@ -59,12 +59,13 @@ pub struct Total {
 /// What was played in a day.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Day {
-    /// When the last game stopped being played, in that day.
-    pub until: DateTime<Utc>,
+    /// Since when Steam fails to tell the achievements of its games, if it
+    /// does.
+    pub failing: Option<DateTime<Utc>>,
 
-    /// The minutes of each game, by its number.
+    /// Each game, by its number.
     #[serde(with = "by_number")]
-    pub games: BTreeMap<u32, u32>,
+    pub games: BTreeMap<u32, Part>,
 }
 
 /// What a check found.
@@ -142,8 +143,9 @@ impl State {
                 continue;
             }
             tracing::info!(game, minutes, %day, "Played");
-            let known = self.days.entry(day).or_default();
-            *known.games.entry(game).or_default() += minutes;
+            let games = &mut self.days.entry(day).or_default().games;
+            let known = games.entry(game).or_default();
+            known.minutes += minutes;
             known.until = known.until.max(until);
             self.unsent.insert(day);
         }
@@ -259,8 +261,8 @@ mod tests {
     /// The minutes of each game in a day.
     fn games(state: &State, day: u32) -> Vec<(u32, u32)> {
         let day = state.days.get(&date(day));
-        day.map(|day| day.games.clone().into_iter().collect())
-            .unwrap_or_default()
+        let games = day.into_iter().flat_map(|day| &day.games);
+        games.map(|(id, part)| (*id, part.minutes)).collect()
     }
 
     #[test]
@@ -279,7 +281,7 @@ mod tests {
         let playtimes = [game(10, 621, closed)];
         check(&mut state, time(23, "21:00:00"), None, &playtimes);
         assert_eq!(games(&state, 23), [(10, 21)]);
-        assert_eq!(state.days[&date(23)].until, closed);
+        assert_eq!(state.days[&date(23)].games[&10].until, closed);
         assert_eq!(state.unsent, [date(23)].into());
 
         // Nothing new.

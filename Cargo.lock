@@ -3414,6 +3414,8 @@ dependencies = [
 name = "spinner-steam"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "chrono-tz",
  "clap",
  "loom-client",
  "serde",

@@ -7,10 +7,12 @@
 //! the next ones start right away.
 
 mod config;
+mod knot;
 mod playtime;
 mod setup;
 mod state;
 mod steam;
+mod sync;
 
 use std::{
     io::{self, IsTerminal},
@@ -26,6 +28,7 @@ use crate::{
     config::Config,
     state::{Check, Lock, State},
     steam::Steam,
+    sync::Sync,
 };
 
 /// Brings the games played on Steam into Loom.
@@ -43,8 +46,8 @@ struct Cli {
     api: Option<String>,
 }
 
-/// Sets up the spinner if it's the first run, and notes what was played since
-/// the last check.
+/// Sets up the spinner if it's the first run, notes what was played since the
+/// last check, and sends the days that are over.
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -113,16 +116,18 @@ fn main() {
         )),
         Err(error) => fail(&error.to_string()),
     };
+    let source = health.source.unwrap_or_default();
     tracing::info!(
         user = user.name,
-        source = health.source.unwrap_or_default(),
+        source,
         thread = config.thread,
         timezone = timezone.name(),
         ignored = config.ignore.len(),
         "Connected"
     );
 
-    // Find what was played since the last check, and in which days.
+    // Find what was played since the last check, and in which days. It's saved
+    // before sending anything, so that stopping halfway loses nothing.
     let playtimes = steam
         .playtimes()
         .unwrap_or_else(|error| fail(&error.to_string()));
@@ -144,11 +149,20 @@ fn main() {
         );
     }
 
-    // TODO: send the days that are over.
-    tracing::warn!(
-        days = state.unsent.len(),
-        "Sending days isn't implemented yet"
-    );
+    // Send the days that are over.
+    let sync = Sync {
+        name: &cli.name,
+        config: &config,
+        loom: &loom,
+        source: &source,
+        steam: &steam,
+        timezone,
+    };
+    sync.send_days(&mut state, Utc::now())
+        .unwrap_or_else(|error| fail(&error.to_string()));
+    tracing::info!(unsent = state.unsent.len(), "Up to date");
+
+    // TODO: keep running, and check again from time to time.
 }
 
 /// Tells why the spinner can't go on, and exits.

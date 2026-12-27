@@ -23,7 +23,7 @@ pub struct Span {
 }
 
 /// What was played of a game in a day.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Part {
     pub minutes: u32,
 
