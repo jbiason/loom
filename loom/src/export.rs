@@ -161,6 +161,20 @@ impl From<db::spinner::Model> for Spinner {
     }
 }
 
+/// `path` with `.zip` added to its name, unless it already ends with it (in
+/// any case). Any other extension is kept, since it may be just a part of the
+/// name, as in `loom-2026.12`.
+///
+/// An existing directory stays as it is, to be refused: whoever gives one
+/// expects the file inside it, not beside it.
+pub fn with_zip_extension(path: &Path) -> PathBuf {
+    match path.extension() {
+        Some(extension) if extension.eq_ignore_ascii_case("zip") => path.to_owned(),
+        _ if path.is_dir() => path.to_owned(),
+        _ => path.with_added_extension("zip"),
+    }
+}
+
 /// Writes the ZIP file `path`, readable only by the user, and returns the
 /// attached files that aren't on disk, which are left out of it.
 ///
@@ -312,6 +326,25 @@ mod tests {
                 (file.name().unwrap().into_owned(), content)
             })
             .collect()
+    }
+
+    #[test]
+    fn the_name_ends_with_zip() {
+        for (name, expected) in [
+            ("loom", "loom.zip"),
+            ("loom.zip", "loom.zip"),
+            ("loom.ZIP", "loom.ZIP"),
+            ("loom-2026.12", "loom-2026.12.zip"),
+            ("backups.d/loom", "backups.d/loom.zip"),
+        ] {
+            assert_eq!(with_zip_extension(Path::new(name)), Path::new(expected));
+        }
+    }
+
+    #[test]
+    fn a_directory_keeps_its_name() {
+        let directory = env::temp_dir();
+        assert_eq!(with_zip_extension(&directory), directory);
     }
 
     #[tokio::test]

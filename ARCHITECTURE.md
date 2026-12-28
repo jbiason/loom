@@ -1166,6 +1166,8 @@ data directory, and each spinner's configuration and state
 - **Loom and the spinners may be running.** The states are read first, and
   then the database, in one transaction: an entry sent in between is only sent
   again. Attached files never change, and only a start of Loom removes them.
+- **The file's name always ends with `.zip`,** which is added if it's missing:
+  without it, the system may open the file with the wrong program.
 - **The file is private.** It has the spinners' tokens and passwords for other
   services as they are, so only the user can read it, and what's unzipped from
   it.

@@ -157,11 +157,14 @@ async fn main() -> std::io::Result<()> {
     Ok(())
 }
 
-/// Saves everything to the ZIP file `file`, for `loom export`.
+/// Saves everything to the ZIP file `file`, for `loom export`. If its name
+/// doesn't end with `.zip`, that's added to it.
 ///
 /// Exits with 1 if it can't, and with 2 if only some attached files couldn't
 /// be saved, like the spools do.
 async fn export(file: &Path, database_url: &str) {
+    let file = export::with_zip_extension(file);
+
     // Checked first, not to find out after all the work.
     if file.symlink_metadata().is_ok() {
         tracing::error!(path = %file.display(), "The file to export to already exists");
@@ -194,7 +197,7 @@ async fn export(file: &Path, database_url: &str) {
 
     let spinners: Vec<_> = settings.spinners().collect();
     tracing::info!(entries = journal.entries.len(), ?spinners, "Exporting");
-    let missing = match export::write(file, &settings, &journal, &storage()) {
+    let missing = match export::write(&file, &settings, &journal, &storage()) {
         Ok(missing) => missing,
         Err(error) => {
             tracing::error!(%error, path = %file.display(), "Failed to export");

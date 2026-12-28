@@ -55,7 +55,7 @@ pub enum Command {
     /// configuration of Loom and of the spinners on this computer. Loom may
     /// be running.
     Export {
-        /// The file to create.
+        /// The file to create. `.zip` is added to its name if it's missing.
         file: PathBuf,
     },
 
