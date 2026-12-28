@@ -145,6 +145,7 @@ fn main() {
         // Find what was played since the last check, and in which days. It's
         // saved before sending anything, so that stopping halfway loses
         // nothing.
+        tracing::info!("Checking for played games");
         let Some(playtimes) = or_wait(steam.playtimes(), &cli, interval) else {
             continue;
         };

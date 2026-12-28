@@ -144,7 +144,7 @@ fn main() {
         // Only go on if there's a new day, or if the last check failed.
         let last = days::last_ready(Utc::now(), timezone);
         if checked == Some(last) {
-            tracing::debug!(%last, "No new day yet");
+            tracing::info!(%last, "No new day yet");
             wait(interval);
             continue;
         }
@@ -186,6 +186,7 @@ fn main() {
             start,
             last,
         };
+        tracing::info!(%last, "Checking for new days");
         let mut sent = Ok(());
         if config.plays {
             sent = sync

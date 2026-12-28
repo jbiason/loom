@@ -172,6 +172,7 @@ fn main() {
 
         // Get the new posts, from the oldest, and the newest ones, which may
         // have been edited.
+        tracing::info!("Checking for new posts");
         let new = server.new_posts(&account, state.last.as_deref());
         let Some(new) = or_wait(new, &cli, interval) else {
             continue;
@@ -212,6 +213,7 @@ fn main() {
         if or_wait(sent, &cli, interval).is_none() {
             continue;
         }
+        tracing::info!(pending = state.pending.len(), "Up to date");
 
         // Wait for the next check.
         if cli.once {

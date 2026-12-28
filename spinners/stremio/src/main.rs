@@ -154,6 +154,7 @@ fn main() {
         }
 
         // Get the titles that changed since the last check.
+        tracing::info!("Checking for watched titles");
         let changed = state.changed(&changes);
         let titles = if changed.is_empty() {
             Vec::new()
