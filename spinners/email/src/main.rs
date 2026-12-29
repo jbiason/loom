@@ -146,13 +146,14 @@ fn start_listening(cli: &Cli) -> Result<(), String> {
         let sent = sync
             .send_keywords(&mut mailbox, &mut state, &mut counts)
             .and_then(|()| sync.send_folders(&mut mailbox, &mut state, &mut counts));
-        tracing::info!(
+        tracing::debug!(
             found = counts.found(),
-            sent = counts.sent,
             ignored = counts.ignored(),
             refused = counts.refused,
             "Checked the mailbox"
         );
+        // Said even if it failed halfway, since some may have been sent.
+        tracing::info!(knots = counts.sent, "Finished checking");
         if or_wait(sent, cli, interval)?.is_none() {
             continue;
         }

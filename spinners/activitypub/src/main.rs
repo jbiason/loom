@@ -180,9 +180,7 @@ fn main() {
         let Some(recent) = or_wait(server.recent_posts(&account), &cli, interval) else {
             continue;
         };
-        if !new.is_empty() {
-            tracing::info!(posts = new.len(), "Got new posts");
-        }
+        tracing::debug!(posts = new.len(), "Got the new posts");
 
         // Send them to Loom with their files, after the ones left from
         // before.
@@ -201,19 +199,12 @@ fn main() {
             .send_pending(&mut state, &mut counts)
             .and_then(|()| sync.send_new(&new, &mut state, &mut counts))
             .and_then(|()| sync.send_edited(&mut state, &mut counts));
-        if counts.any() {
-            tracing::info!(
-                created = counts.created,
-                replaced = counts.replaced,
-                skipped = counts.skipped,
-                failed = counts.failed,
-                "Sent to Loom"
-            );
-        }
+        tracing::debug!(?counts, pending = state.pending.len(), "Handled the posts");
+        // Said even if it failed halfway, since some may have been sent.
+        tracing::info!(knots = counts.knots(), "Finished checking");
         if or_wait(sent, &cli, interval).is_none() {
             continue;
         }
-        tracing::info!(pending = state.pending.len(), "Up to date");
 
         // Wait for the next check.
         if cli.once {

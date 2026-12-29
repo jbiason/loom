@@ -263,7 +263,7 @@ impl Sync<'_> {
         // Without a folder, the user doesn't want them archived anymore.
         if let Some(archive) = &self.config.archive {
             match mailbox.move_emails(place.folder(), position.validity, &uids, archive) {
-                Ok(()) => tracing::info!(emails, folder = archive, "Archived"),
+                Ok(()) => tracing::debug!(emails, folder = archive, "Archived"),
                 Err(error @ mailbox::Error::Refused(_)) => {
                     let folder = archive;
                     tracing::warn!(emails, folder, %error, "Can't archive; trying again next time");
@@ -349,7 +349,7 @@ impl Sync<'_> {
         match self.loom.put(self.source, &id, &entry) {
             Ok(_) => {
                 let files = attachments.len();
-                tracing::info!(id, thread = filter.thread, %by, files, "Sent an email");
+                tracing::debug!(id, thread = filter.thread, %by, files, "Sent an email");
                 state.sent.insert(id);
                 Ok(Outcome::Sent)
             }

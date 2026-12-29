@@ -279,6 +279,13 @@ process runs for each account, with a name given in the command line; the
 name has its own configuration, state, and token in Loom, so one account
 can fail or be revoked without the others.
 
+At "info", a check only logs that it started ("Checking for…"), what it
+found, and that it finished, with how many `knots` it sent to Loom: the new
+ones and the ones sent again, not counting their files. ListenBrainz's logs
+each knot instead, and finishes with how many `songs` and `loved` ones are
+waiting for their day to be over. The details are at "debug", and a check that
+fails has a warning.
+
 ### Mastodon and Pixelfed (`spinner-activitypub`)
 
 `spinner-activitypub NAME` asks in the terminal for what it needs the first
@@ -505,8 +512,10 @@ Some details:
   to arrive.
 - **The clock is checked every hour** (`interval`), instead of sleeping until
   the next day is ready: suspending the computer would make a long sleep end
-  late. Loom's login is checked every time too, but ListenBrainz is only asked
-  when a day got ready, when the last check failed, or right after starting.
+  late. Both logins are checked every time too, and ListenBrainz is asked for
+  the songs of the days that aren't ready, only to log how many there are. The
+  other days are only looked at when one got ready, when the last check failed,
+  or right after starting.
 - **Plays come in UTC,** so a timezone tells which day each belongs to. The
   configuration has `"loom"`, `"system"` or a name. The first two are looked up
   at every check, so a change is followed; `/v1/health` gives Loom's. Nothing

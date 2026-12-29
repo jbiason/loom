@@ -44,6 +44,13 @@ pub struct Sync<'a> {
     pub last: NaiveDate,
 }
 
+/// How many songs are in the days that can't be sent yet. What the
+/// configuration leaves out is `None`.
+pub struct Waiting {
+    pub songs: Option<usize>,
+    pub loved: Option<usize>,
+}
+
 impl Error {
     /// Whether it needs the user: trying again later wouldn't help.
     pub fn needs_user(&self) -> bool {
@@ -120,6 +127,25 @@ impl Sync<'_> {
         Ok(())
     }
 
+    /// Counts the songs played and loved after the last day to bring, which
+    /// wait for their day to be over.
+    pub fn waiting(&self) -> Result<Waiting, Error> {
+        let from = days::start(self.last + Days::new(1), self.timezone);
+        let mut waiting = Waiting {
+            songs: None,
+            loved: None,
+        };
+        if self.config.plays {
+            let plays = self.listenbrainz.plays(self.user, from, Utc::now())?;
+            waiting.songs = Some(day::without_repeats(plays).len());
+        }
+        if self.config.loved {
+            let site = &self.config.listenbrainz.site;
+            waiting.loved = Some(self.listenbrainz.loved(self.user, from, site)?.len());
+        }
+        Ok(waiting)
+    }
+
     /// The songs played from the start of `first` to the end of `last`, each
     /// play once.
     fn plays(&self, first: NaiveDate, last: NaiveDate) -> Result<Vec<Play>, Error> {
@@ -141,7 +167,7 @@ impl Sync<'_> {
                 &listenbrainz::plays_page(site, self.user, days::end(day, self.timezone)),
             )?
         } else {
-            tracing::info!(%day, "No songs played");
+            tracing::debug!(%day, "No songs played");
             true
         };
         if sent {

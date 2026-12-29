@@ -153,13 +153,14 @@ impl Destination<'_> {
     /// the state after each one. What Loom refuses, or Cinemeta can't answer
     /// about, stays pending without stopping the others. So does a video whose
     /// channel YouTube can't answer about, even when it can't be reached: most
-    /// titles don't need it.
+    /// titles don't need it. The ones Loom takes are added to `knots`.
     pub fn send_pending(
         &self,
         name: &str,
         state: &mut State,
         cinemeta: &Cinemeta,
         youtube: &YouTube,
+        knots: &mut usize,
     ) -> Result<(), Error> {
         for watch in state.pending.clone() {
             let info = match cinemeta.info(watch.kind, &watch.title) {
@@ -178,7 +179,11 @@ impl Destination<'_> {
                 }
             };
             let done = match knot::text(&watch, info.as_ref(), channel.as_deref()) {
-                Some(text) => self.send(&watch, &text)?,
+                Some(text) => {
+                    let sent = self.send(&watch, &text)?;
+                    *knots += usize::from(sent);
+                    sent
+                }
                 None => {
                     tracing::warn!(video = watch.video, "Left out, as it has no title");
                     true
@@ -206,7 +211,7 @@ impl Destination<'_> {
             source_url: link.as_deref(),
         };
         match self.loom.put(self.source, &id, &entry) {
-            Ok(_) => tracing::info!(id, name = watch.name, "Sent to Loom"),
+            Ok(_) => tracing::info!(id, name = watch.name, "Got"),
             Err(error @ loom_client::Error::Refused { status, .. })
                 if !status.is_server_error() =>
             {

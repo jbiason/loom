@@ -141,14 +141,6 @@ fn main() {
             .current(&health.timezone)
             .unwrap_or_else(|error| fail(&error));
 
-        // Only go on if there's a new day, or if the last check failed.
-        let last = days::last_ready(Utc::now(), timezone);
-        if checked == Some(last) {
-            tracing::info!(%last, "No new day yet");
-            wait(interval);
-            continue;
-        }
-
         // Check ListenBrainz's login, and get the username, which may have
         // changed too.
         let Some(user) = or_wait(listenbrainz.user(), &cli, interval) else {
@@ -168,13 +160,9 @@ fn main() {
         }
 
         // The first time, start from the last day that is over.
+        tracing::info!("Checking for new songs");
+        let last = days::last_ready(Utc::now(), timezone);
         let start = *state.start.get_or_insert(last);
-        if or_wait(state.save(&cli.name), &cli, interval).is_none() {
-            continue;
-        }
-
-        // Send the days left from before and the ones that gained plays, then
-        // the new ones, and then the ones that gained loved songs.
         let sync = Sync {
             name: &cli.name,
             config: &config,
@@ -186,22 +174,39 @@ fn main() {
             start,
             last,
         };
-        tracing::info!(%last, "Checking for new days");
-        let mut sent = Ok(());
-        if config.plays {
-            sent = sync
-                .send_refused(&mut state)
-                .and_then(|()| sync.send_late(&mut state))
-                .and_then(|()| sync.send_new(&mut state));
+
+        // If there's a new day, or the last check failed, send the days left
+        // from before and the ones that gained plays, then the new ones, and
+        // then the ones that gained loved songs.
+        if checked != Some(last) {
+            if or_wait(state.save(&cli.name), &cli, interval).is_none() {
+                continue;
+            }
+            let mut sent = Ok(());
+            if config.plays {
+                sent = sync
+                    .send_refused(&mut state)
+                    .and_then(|()| sync.send_late(&mut state))
+                    .and_then(|()| sync.send_new(&mut state));
+            }
+            if config.loved {
+                sent = sent.and_then(|()| sync.send_loved(&mut state));
+            }
+            if or_wait(sent, &cli, interval).is_none() {
+                continue;
+            }
+            checked = Some(last);
         }
-        if config.loved {
-            sent = sent.and_then(|()| sync.send_loved(&mut state));
-        }
-        if or_wait(sent, &cli, interval).is_none() {
+
+        // Tell what is waiting for its day to be over.
+        let Some(waiting) = or_wait(sync.waiting(), &cli, interval) else {
             continue;
-        }
-        checked = Some(last);
-        tracing::info!(%last, "Up to date");
+        };
+        tracing::info!(
+            songs = waiting.songs,
+            loved = waiting.loved,
+            "Finished checking"
+        );
 
         // Wait for the next check.
         if cli.once {

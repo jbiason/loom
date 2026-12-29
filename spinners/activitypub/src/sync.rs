@@ -55,9 +55,9 @@ pub struct Counts {
 }
 
 impl Counts {
-    /// Whether there was anything to send.
-    pub fn any(&self) -> bool {
-        self.created + self.replaced + self.skipped + self.failed > 0
+    /// The knots sent to Loom: the new ones, and the ones sent again.
+    pub fn knots(&self) -> usize {
+        self.created + self.replaced
     }
 }
 
@@ -202,6 +202,7 @@ impl Sync<'_> {
             tracing::debug!(id = post.id, "Not a post to bring; left out");
             return Ok(Sent::Skipped);
         }
+        tracing::info!(id = post.id, at = post.created_at, "Found a post");
         let mut attachments = Vec::new();
         let mut linked = Vec::new();
         for (number, media) in post.numbered_media() {
@@ -229,11 +230,11 @@ impl Sync<'_> {
         };
         match self.loom.put(self.source, &post.id, &entry) {
             Ok(true) => {
-                tracing::info!(id = post.id, "Sent a post");
+                tracing::debug!(id = post.id, "Sent a post");
                 Ok(Sent::Created)
             }
             Ok(false) => {
-                tracing::info!(id = post.id, "Sent a post again, replacing the one in Loom");
+                tracing::debug!(id = post.id, "Sent a post again, replacing the one in Loom");
                 Ok(Sent::Replaced)
             }
             Err(error @ loom_client::Error::Refused { status, .. })

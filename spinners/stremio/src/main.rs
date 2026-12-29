@@ -188,7 +188,7 @@ fn main() {
                 }
             };
             for watch in &found {
-                tracing::info!(name = watch.name, video = watch.video, at = %watch.at, "Watched");
+                tracing::debug!(name = watch.name, video = watch.video, at = %watch.at, "Watched");
             }
             state.note(title, changed, found);
         }
@@ -208,11 +208,12 @@ fn main() {
             source: &source,
             thread: &config.thread,
         };
-        let sent = destination.send_pending(&cli.name, &mut state, &cinemeta, &youtube);
+        let mut knots = 0;
+        let sent = destination.send_pending(&cli.name, &mut state, &cinemeta, &youtube, &mut knots);
         if or_wait(sent, &cli, interval).is_none() {
             continue;
         }
-        tracing::info!(pending = state.pending.len(), "Up to date");
+        tracing::info!(knots, pending = state.pending.len(), "Up to date");
 
         // Wait for the next check.
         if cli.once {

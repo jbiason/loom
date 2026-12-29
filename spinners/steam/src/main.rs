@@ -176,10 +176,13 @@ fn main() {
             steam: &steam,
             timezone,
         };
-        if or_wait(sync.send_days(&mut state, Utc::now()), &cli, interval).is_none() {
+        let mut knots = 0;
+        let sent = sync.send_days(&mut state, Utc::now(), &mut knots);
+        // Said even if it failed halfway, since some may have been sent.
+        tracing::info!(knots, "Finished checking");
+        if or_wait(sent, &cli, interval).is_none() {
             continue;
         }
-        tracing::info!(unsent = state.unsent.len(), "Up to date");
 
         // Wait for the next check.
         if cli.once {

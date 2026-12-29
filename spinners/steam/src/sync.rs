@@ -63,8 +63,13 @@ impl Sync<'_> {
     /// Sends the days that aren't in Loom yet and can be sent at `now`, from
     /// the oldest, saving the state after each one. One that Loom refuses, or
     /// whose achievements Steam fails to tell, waits without stopping the
-    /// others.
-    pub fn send_days(&self, state: &mut State, now: DateTime<Utc>) -> Result<(), Error> {
+    /// others. The ones Loom takes are added to `knots`.
+    pub fn send_days(
+        &self,
+        state: &mut State,
+        now: DateTime<Utc>,
+        knots: &mut usize,
+    ) -> Result<(), Error> {
         let last = days::last_ready(now, self.timezone);
         let ready: Vec<_> = state.unsent.range(..=last).copied().collect();
         for day in ready {
@@ -74,11 +79,15 @@ impl Sync<'_> {
             let patient = known.failing.is_none_or(|since| now - since < PATIENCE);
 
             let sent = if played.is_empty() {
-                tracing::info!(%day, "Only had games to leave out");
+                tracing::debug!(%day, "Only had games to leave out");
                 true
             } else {
                 match self.games(day, &played, state.start, patient) {
-                    Ok(games) => self.send(day, &played, &knot::text(games))?,
+                    Ok(games) => {
+                        let sent = self.send(day, &played, &knot::text(games))?;
+                        *knots += usize::from(sent);
+                        sent
+                    }
                     Err(error) if stops(&error) => return Err(error.into()),
                     Err(error) => {
                         tracing::warn!(%day, %error, "Not sent; trying again later");
@@ -158,7 +167,7 @@ impl Sync<'_> {
             source_url: Some(&knot::link(self.config.steam.id)),
         };
         match self.loom.put(self.source, &id, &entry) {
-            Ok(_) => tracing::info!(id, games = played.len(), "Sent to Loom"),
+            Ok(_) => tracing::debug!(id, games = played.len(), "Sent to Loom"),
             Err(error @ loom_client::Error::Refused { status, .. })
                 if !status.is_server_error() =>
             {
