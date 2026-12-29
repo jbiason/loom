@@ -24,8 +24,9 @@ segment!(rename: "on-this-day");
 
 /// Today's day and month in every earlier year, from the oldest entry's year,
 /// newest first: a heading per year (the year and how long ago it was) followed by
-/// its entries, from all threads or only one (see `shown_thread`). A
-/// February 29 only matches February 29.
+/// its entries, from all threads or only one (see `shown_thread`). Unlike in
+/// the timeline, a year's entries go from oldest to newest, so the day reads
+/// as it happened. A February 29 only matches February 29.
 ///
 /// It doesn't listen for updates: new entries happen today, never in an
 /// earlier year. Changes to threads show after a reload.
@@ -61,7 +62,9 @@ pub(super) async fn on_this_day(cx: &Cx) -> Result<impl View> {
     }
     let years: Vec<(NaiveDate, String, Vec<Row>)> = years
         .into_iter()
-        .map(|(day, entries)| {
+        .map(|(day, mut entries)| {
+            // The years stay newest first, but each day starts in its morning.
+            entries.reverse();
             let year = day.year();
             let ago = this_year - year;
             let ago = if ago == 1 {

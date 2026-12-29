@@ -831,7 +831,9 @@ Sending:
   links to the original if the entry has a `source_url` that is a web
   address. Entries made in Loom only show their time.
 - **"On this day" shows today's day and month in earlier years,** one heading
-  per year, with the year and how long ago it was, from the oldest entry's year. Since
+  per year, with the year and how long ago it was, from the oldest entry's year. The
+  years go from newest to oldest, like the timeline, but the entries inside each one
+  go from oldest to newest, so the day reads as it happened. Since
   dates are stored in UTC, each year's day is turned into its start and end
   in the configured timezone, and the entries inside any of those ranges are
   loaded, which works the same on SQLite and PostgreSQL. A February 29 only
