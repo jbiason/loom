@@ -569,6 +569,7 @@ what stops it. The modules:
 - `stremio`: Stremio's API.
 - `cinemeta`: Cinemeta, Stremio's public service with the summaries and the
   lists of episodes, by IMDb id.
+- `youtube`: YouTube's public service with the name of a video's channel.
 - `watched`: reading which episodes are marked as watched.
 - `compare`: finding what was watched between two checks.
 - `knot`: an entry's text, id and link.
@@ -591,8 +592,12 @@ Getting the data:
 - **Titles marked as removed count too:** it's how Stremio keeps the ones that
   were played without being added to the library.
 - **Only movies and series.** Live TV has no duration, so Stremio never counts
-  it as watched. Channels (YouTube) could come later. Other types are made up
-  by add-ons.
+  it as watched. The type for channels is only used by Stremio's own YouTube
+  add-on, which stopped getting new videos in 2023. Other types are made up by
+  add-ons.
+- **YouTube videos come as movies,** from an add-on that says they are, such as
+  YouTubio when set up so. They're told by their ids (`yt_id:` and YouTube's
+  own), and only for those does the spinner ask YouTube for the channel's name.
 - **At each check, it asks when each title changed,** and gets only the ones
   that did. Cinemeta is only asked about those with something new.
 
@@ -648,6 +653,9 @@ Sending:
 - **If Cinemeta can't be reached,** a series stays as it was in the state, so
   the next check finds the same. A title that Cinemeta doesn't know is sent
   without a summary, with the name that Stremio has.
+- **If YouTube can't be reached,** only its videos wait for the next check, so
+  that a network that blocks it doesn't stop the movies and series. A video that
+  it doesn't tell about, such as a private one, is sent without the channel.
 - **An entry is never updated,** so the changes made in Loom are safe.
 
 ### Steam (`spinner-steam`)

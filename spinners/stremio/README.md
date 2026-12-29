@@ -25,8 +25,8 @@ something again, it gets another knot, which says which time it was.
   series get the date you last watched it, and each one gets a single knot, even
   if you watched it more than once. You can also leave all of that out.
 - **Only movies and series are brought,** and only when Stremio itself plays
-  them. Live channels, YouTube channels and what you open in another player
-  aren't.
+  them. Live channels and what you open in another player aren't. YouTube
+  videos are, [with the right add-on](#youtube).
 - **Summaries are in English.**
 - **It may stop working one day.** Stremio has no official way for other
   programs to read what you watched, so the spinner uses the one that its apps
@@ -89,6 +89,26 @@ before that counts as once, since Stremio doesn't tell how many times it was. So
 that it doesn't know, such as a title that only exists in an add-on, gets the
 name that Stremio shows, without a summary.
 
+### YouTube
+
+Stremio's own YouTube add-on doesn't work for this: its videos are of a type
+that the spinner leaves out, and it stopped getting new ones in 2023.
+[YouTubio](https://youtubio.elfhosted.com) does, if it's set up to show the
+videos as movies:
+
+1. Open its page, and leave the cookies empty: public channels don't need them.
+2. For each channel, click **Add Playlist**. Set the type to `movie`, instead of
+   `YouTube`, and the ID to the channel's address or handle, such as
+   `@RickAstleyYT`.
+3. Turn off **Add YouTube Search**. A channel opened from there would count as
+   a single movie, with all its videos.
+4. Generate the link, and install it in Stremio.
+
+Watch the videos with **Stremio Player**, not with the external one. Each
+becomes a knot with the names of the channel and the video, without a summary,
+and "Stremio" links to its page on YouTube. The spinner asks YouTube for the
+channel's name, without an account.
+
 ### What you mark by hand
 
 Stremio lets you mark something as watched without playing it. The spinner
@@ -121,4 +141,4 @@ account.
 
 ---
 
-Loom isn't affiliated with Stremio or IMDb.
+Loom isn't affiliated with Stremio, IMDb, YouTube or YouTubio.

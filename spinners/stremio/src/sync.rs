@@ -11,6 +11,7 @@ use crate::{
     compare, knot,
     state::{State, Watch},
     stremio::{self, Kind, Playback, Title},
+    youtube::YouTube,
 };
 
 /// Why a check stopped. What was found is in the state, so the next one goes
@@ -150,12 +151,15 @@ pub struct Destination<'a> {
 impl Destination<'_> {
     /// Sends what is pending in the state of `name`, from the oldest, saving
     /// the state after each one. What Loom refuses, or Cinemeta can't answer
-    /// about, stays pending without stopping the others.
+    /// about, stays pending without stopping the others. So does a video whose
+    /// channel YouTube can't answer about, even when it can't be reached: most
+    /// titles don't need it.
     pub fn send_pending(
         &self,
         name: &str,
         state: &mut State,
         cinemeta: &Cinemeta,
+        youtube: &YouTube,
     ) -> Result<(), Error> {
         for watch in state.pending.clone() {
             let info = match cinemeta.info(watch.kind, &watch.title) {
@@ -166,7 +170,14 @@ impl Destination<'_> {
                     continue;
                 }
             };
-            let done = match knot::text(&watch, info.as_ref()) {
+            let channel = match youtube.channel(&watch.title) {
+                Ok(channel) => channel,
+                Err(error) => {
+                    tracing::warn!(name = watch.name, %error, "Not sent; trying again later");
+                    continue;
+                }
+            };
+            let done = match knot::text(&watch, info.as_ref(), channel.as_deref()) {
                 Some(text) => self.send(&watch, &text)?,
                 None => {
                     tracing::warn!(video = watch.video, "Left out, as it has no title");

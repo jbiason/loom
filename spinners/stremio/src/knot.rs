@@ -8,6 +8,7 @@ use crate::{
     cinemeta::{Episode, Info, is_imdb},
     state::Watch,
     stremio::Kind,
+    youtube,
 };
 
 /// The id of the entry in Loom. It has the date, since what's watched again
@@ -17,14 +18,20 @@ pub fn id(watch: &Watch) -> String {
     format!("{}@{at}", watch.video)
 }
 
-/// The page on IMDb: for an episode, the one of its series.
+/// The page on IMDb (for an episode, the one of its series), or on YouTube for
+/// its videos.
 pub fn link(watch: &Watch) -> Option<String> {
-    is_imdb(&watch.title).then(|| format!("https://www.imdb.com/title/{}/", watch.title))
+    if is_imdb(&watch.title) {
+        Some(format!("https://www.imdb.com/title/{}/", watch.title))
+    } else {
+        youtube::link(&watch.title)
+    }
 }
 
 /// The title in bold, the summary, and which time it was if it was watched
-/// before, in Markdown, with what `info` has. `None` if there's no title.
-pub fn text(watch: &Watch, info: Option<&Info>) -> Option<String> {
+/// before, in Markdown, with what `info` has. A video from YouTube has its
+/// `channel` before the title. `None` if there's no title.
+pub fn text(watch: &Watch, info: Option<&Info>, channel: Option<&str>) -> Option<String> {
     let name = info
         .and_then(|info| filled(Some(&info.name)))
         .or_else(|| filled(Some(&watch.name)))?;
@@ -47,6 +54,10 @@ pub fn text(watch: &Watch, info: Option<&Info>) -> Option<String> {
         }
     };
 
+    let title = match channel.map(str::trim).filter(|channel| !channel.is_empty()) {
+        Some(channel) => format!("{channel}: {title}"),
+        None => title,
+    };
     let title = markdown::escape(markdown::collapse(&title).trim(), Some('*'));
     let mut text = format!("**{title}**");
     if let Some(summary) = filled(summary) {
@@ -140,7 +151,7 @@ mod tests {
         let watch = watch(Kind::Movie, "Dune", "tt1160419", "tt1160419");
         let info = info("Dune", Some("2021"), "Paul Atreides arrives...");
         assert_eq!(
-            text(&watch, Some(&info)).unwrap(),
+            text(&watch, Some(&info), None).unwrap(),
             "**Dune (2021)**\n\nPaul Atreides arrives..."
         );
         assert_eq!(id(&watch), "tt1160419@2026-12-27T21:40:05Z");
@@ -155,7 +166,7 @@ mod tests {
         let info = info("Breaking Bad", Some("2008–2013"), "A chemistry teacher...");
         let grilled = watch(Kind::Series, "Breaking Bad", "tt0903747", "tt0903747:2:2");
         assert_eq!(
-            text(&grilled, Some(&info)).unwrap(),
+            text(&grilled, Some(&info), None).unwrap(),
             "**Breaking Bad: S02E02 Grilled**\n\nWalt and Jesse find themselves..."
         );
         assert_eq!(
@@ -165,7 +176,7 @@ mod tests {
         // The summary of the series isn't the episode's.
         let unknown = watch(Kind::Series, "Breaking Bad", "tt0903747", "tt0903747:0:12");
         assert_eq!(
-            text(&unknown, Some(&info)).unwrap(),
+            text(&unknown, Some(&info), None).unwrap(),
             "**Breaking Bad: S00E12**"
         );
     }
@@ -176,11 +187,11 @@ mod tests {
         watch.times = 2;
         let info = info("Dune", Some("2021"), "Paul Atreides arrives...");
         assert_eq!(
-            text(&watch, Some(&info)).unwrap(),
+            text(&watch, Some(&info), None).unwrap(),
             "**Dune (2021)**\n\nPaul Atreides arrives...\n\n(Watched for the 2nd time)"
         );
         assert_eq!(
-            text(&watch, None).unwrap(),
+            text(&watch, None, None).unwrap(),
             "**Dune**\n\n(Watched for the 2nd time)"
         );
         let ordinals = [3, 4, 11, 12, 13, 21, 22, 111].map(ordinal);
@@ -194,7 +205,7 @@ mod tests {
 
     #[test]
     fn leaves_out_what_is_missing() {
-        let text = |kind, name, video| text(&watch(kind, name, "x:1", video), None);
+        let text = |kind, name, video| text(&watch(kind, name, "x:1", video), None, None);
         assert_eq!(text(Kind::Movie, "Dune", "x:1").unwrap(), "**Dune**");
         assert_eq!(text(Kind::Movie, " ", "x:1"), None);
         assert_eq!(
@@ -213,10 +224,36 @@ mod tests {
     }
 
     #[test]
+    fn writes_a_video_from_youtube() {
+        let id = "yt_id:dQw4w9WgXcQ";
+        let mut watch = watch(Kind::Movie, "Never Gonna Give You Up", id, id);
+        assert_eq!(
+            text(&watch, None, Some("Rick Astley")).unwrap(),
+            "**Rick Astley: Never Gonna Give You Up**"
+        );
+        assert_eq!(
+            link(&watch).unwrap(),
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        );
+        // When YouTube doesn't tell the channel.
+        for channel in [None, Some(" ")] {
+            assert_eq!(
+                text(&watch, None, channel).unwrap(),
+                "**Never Gonna Give You Up**"
+            );
+        }
+        watch.times = 2;
+        assert_eq!(
+            text(&watch, None, Some("Rick Astley")).unwrap(),
+            "**Rick Astley: Never Gonna Give You Up**\n\n(Watched for the 2nd time)"
+        );
+    }
+
+    #[test]
     fn escapes_names() {
         let watch = watch(Kind::Movie, "*batteries not_ [included]", "x:1", "x:1");
         assert_eq!(
-            text(&watch, None).unwrap(),
+            text(&watch, None, None).unwrap(),
             r"**\*batteries not\_ \[included\]**"
         );
     }

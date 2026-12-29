@@ -16,6 +16,7 @@ mod state;
 mod stremio;
 mod sync;
 mod watched;
+mod youtube;
 
 use std::{
     io::{self, IsTerminal},
@@ -35,6 +36,7 @@ use crate::{
     state::{Lock, State},
     stremio::Stremio,
     sync::Destination,
+    youtube::YouTube,
 };
 
 /// Brings the movies and episodes watched in Stremio into Loom.
@@ -129,6 +131,7 @@ fn main() {
     let loom = Loom::new(api, Login::Token(config.loom.token.clone()));
 
     let cinemeta = Cinemeta::new();
+    let youtube = YouTube::new();
 
     let interval = cli.interval.unwrap_or(config.interval);
     let mut started = false;
@@ -205,7 +208,7 @@ fn main() {
             source: &source,
             thread: &config.thread,
         };
-        let sent = destination.send_pending(&cli.name, &mut state, &cinemeta);
+        let sent = destination.send_pending(&cli.name, &mut state, &cinemeta, &youtube);
         if or_wait(sent, &cli, interval).is_none() {
             continue;
         }
