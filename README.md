@@ -17,6 +17,8 @@ journal stays on your computer, behind a login.
   day. "On this day" shows the ones from the same day in other years.
 - **Threads** group the knots, each with its name and color. You can look at
   one at a time.
+- **Search** finds the knots with all the words you type, in all threads or
+  only one. Capital letters and accents don't matter: "nao" finds "Não".
 - **Beads** are files attached to a knot. Photos, videos and audio show in
   the page, and recorded tracks (GPX, KML and KMZ) on a map; any other file
   can be downloaded.

@@ -53,7 +53,7 @@ body > header nav strong img {
 
 /* On a phone, the icon alone, since the bar's other items need the space.
    The name is hidden only from sight: screen readers still say it. */
-@media (max-width: 26rem) {
+@media (max-width: 34rem) {
   body > header nav strong span {
     position: absolute;
     clip-path: inset(50%);
@@ -69,6 +69,7 @@ body > header nav button:is([type="submit"], [type="button"]) {
   margin-bottom: 0;
   font-size: 0.875rem;
   padding: 0.25rem 0.75rem;
+  white-space: nowrap;
 }
 
 /* Top bar: the logout button (the bar's only form, so its only submit
@@ -311,6 +312,68 @@ body > header .thread-filter select {
   padding: 0.25rem 2rem 0.25rem 0.75rem;
   background-position: center right 0.5rem;
   font-size: 0.875rem;
+}
+
+/* Top bar: the search box, on journal pages, as tall as the select after it.
+   Pico gives it round ends and a magnifying glass on the left. */
+body > header .search-box input[type="search"] {
+  width: 9.5rem;
+  height: 2rem;
+  margin-bottom: 0;
+  padding: 0.25rem 0.75rem 0.25rem 2.25rem;
+  background-position: center left 0.75rem;
+  font-size: 0.875rem;
+}
+
+/* On a narrow window there's only room for the magnifying glass. While
+   typing, the box covers the bar. Up to 48rem, since that's where Pico makes
+   the page wider. */
+@media (max-width: 48rem) {
+  body > header .search-box input[type="search"]:not(:focus) {
+    width: 2rem;
+    padding: 0;
+    background-position: center;
+    color: transparent;
+    cursor: pointer;
+  }
+
+  body > header .search-box input[type="search"]:not(:focus)::placeholder {
+    color: transparent;
+  }
+
+  body > header .search-box input[type="search"]:focus {
+    position: absolute;
+    top: calc((var(--loom-top-bar-height) - 2.5rem) / 2);
+    left: 1rem;
+    z-index: 1;
+    width: calc(100% - 2rem);
+    height: 2.5rem;
+  }
+}
+
+/* On a phone, everything in the bar only fits closer together and with a
+   narrow select, which cuts long names (its list shows them whole). After the
+   select's own style, to override it. */
+@media (max-width: 34rem) {
+  body > header nav ul:last-child li {
+    padding-right: 0.25rem;
+    padding-left: 0.25rem;
+  }
+
+  body > header .thread-filter select {
+    width: 5.5rem;
+    padding-right: 1.5rem;
+    padding-left: 0.5rem;
+    background-position: center right 0.25rem;
+    text-overflow: ellipsis;
+  }
+}
+
+/* The search page's line saying how many knots were found. */
+.search-summary {
+  margin-bottom: 1rem;
+  color: var(--pico-muted-color);
+  text-align: center;
 }
 
 /* The timeline with no entries yet: a message and a button that opens the

@@ -1,4 +1,4 @@
-//! The timeline's older parts. This module maps to `/older`.
+//! The older parts of the timeline, or of a search. This module maps to `/older`.
 
 use chrono::{DateTime, Utc};
 use topcoat::{
@@ -16,7 +16,7 @@ use topcoat::{
 
 use super::{
     components::{load_part, timeline_part},
-    render,
+    render, search,
 };
 
 #[query_params(error = bad_request)]
@@ -26,11 +26,15 @@ struct OlderQuery {
 
     /// The only thread shown, if the page shows only one.
     thread: Option<i32>,
+
+    /// The words searched for, on the search page.
+    q: Option<String>,
 }
 
-/// The next part of the timeline before `before` (see `load_part`), for the
-/// button at the end of the timeline, which it replaces: its months, and
-/// another such button if there are older entries.
+/// The next part before `before` of the timeline (see `load_part`), or of a
+/// search if there are words to look for (see `search::load`), for the button
+/// at the end of the page, which it replaces: its months, and another such
+/// button if there are older entries.
 #[route(GET)]
 pub(super) async fn older_part(cx: &Cx) -> Result<Response> {
     let query = query_params::<OlderQuery>(cx)?;
@@ -38,12 +42,21 @@ pub(super) async fn older_part(cx: &Cx) -> Result<Response> {
         return Err(bad_request("invalid `before` date").into());
     };
     let thread = query.thread;
-    tracing::debug!(before = %query.before, ?thread, "Loading an older part of the timeline");
-    let (entries, older) = load_part(cx, thread, Some(before.with_timezone(&Utc))).await?;
+    let text = query.q.as_deref().unwrap_or_default();
+    // Not the words: they're as private as the journal.
+    let searching = !text.is_empty();
+    tracing::debug!(before = %query.before, ?thread, searching, "Loading an older part");
+    let before = Some(before.with_timezone(&Utc));
+    let (entries, older) = if searching {
+        let results = search::load(cx, text, thread, before).await?;
+        (results.entries, results.older)
+    } else {
+        load_part(cx, thread, before).await?
+    };
     Html(
         render(
             cx,
-            view! { timeline_part(entries: &entries, thread: thread, older: older) },
+            view! { timeline_part(entries: &entries, thread: thread, text: text, older: older) },
         )
         .await?,
     )

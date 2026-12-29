@@ -70,7 +70,7 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
                     hx-params="not file"
                     // Saved: the card changes through the event stream, so the
                     // panel just closes. A page without a stream ("On this
-                    // day") reloads instead.
+                    // day", the search) reloads instead.
                     hx-on:htmx:after-request="
                         if (event.detail.elt === this && event.detail.successful) {
                             if (document.querySelector('[sse-connect]')) {
@@ -153,7 +153,7 @@ pub(in crate::ui) async fn edit_entry(cx: &Cx) -> Result<Response> {
                         hx-swap="none"
                         // Deleted: the card is removed through the event
                         // stream, so the panel just closes. A page without a stream ("On this
-                        // day") reloads instead.
+                        // day", the search) reloads instead.
                         hx-on:htmx:after-request="
                             if (event.detail.elt === this && event.detail.successful) {
                                 if (document.querySelector('[sse-connect]')) {

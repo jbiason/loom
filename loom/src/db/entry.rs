@@ -6,6 +6,7 @@ use sea_orm::{
     ActiveValue::Set, Condition, DatabaseTransaction, QueryOrder, QuerySelect, TransactionTrait,
     entity::prelude::*,
 };
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use super::{Error, attachment, file, thread};
 
@@ -526,6 +527,74 @@ pub async fn within(
     with_attachments(db, entries).await
 }
 
+/// The entries whose content has all the words in `text`, of all threads or
+/// only the thread `thread_id`, newest first, each as its id and date; none if
+/// `text` has no words.
+///
+/// The words can be in any order, and each can be only a part of a longer
+/// one. Neither case nor accents count (see `plain`), which databases don't
+/// agree on, so the content of every entry is read and compared here.
+pub async fn search(
+    db: &DatabaseConnection,
+    text: &str,
+    thread_id: Option<i32>,
+) -> Result<Vec<(i32, DateTimeUtc)>, Error> {
+    let text = plain(text);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut query = Entity::find()
+        .select_only()
+        .column(Column::Id)
+        .column(Column::Date)
+        .column(Column::Content);
+    if let Some(thread_id) = thread_id {
+        query = query.filter(Column::ThreadId.eq(thread_id));
+    }
+    let entries: Vec<(i32, DateTimeUtc, String)> = query
+        .order_by_desc(Column::Date)
+        // Entries saved at the same time: the last saved first.
+        .order_by_desc(Column::Id)
+        .into_tuple()
+        .all(db)
+        .await
+        .map_err(Error::LoadEntries)?;
+    Ok(entries
+        .into_iter()
+        .filter(|(_, _, content)| {
+            let content = plain(content);
+            words.iter().all(|word| content.contains(word))
+        })
+        .map(|(id, date, _)| (id, date))
+        .collect())
+}
+
+/// The entries with these ids, with their threads and attachments, newest
+/// first. An id that doesn't exist is left out.
+pub async fn with_ids(db: &DatabaseConnection, ids: &[i32]) -> Result<Vec<Saved>, Error> {
+    let entries = Entity::find()
+        .find_both_related(thread::Entity)
+        .filter(Column::Id.is_in(ids.iter().copied()))
+        .order_by_desc(Column::Date)
+        // Entries saved at the same time: the last saved first.
+        .order_by_desc(Column::Id)
+        .all(db)
+        .await
+        .map_err(Error::LoadEntries)?;
+    with_attachments(db, entries).await
+}
+
+/// `text` as the search compares it: in lowercase and without accents, so
+/// "Não" is the same as "nao". Letters such as `ø` aren't accented ones for
+/// Unicode, so they stay.
+fn plain(text: &str) -> String {
+    text.to_lowercase()
+        .nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .collect()
+}
+
 /// The entry with this id, if there is one.
 pub async fn get(db: &impl ConnectionTrait, id: i32) -> Result<Option<Model>, Error> {
     Entity::find_by_id(id)
@@ -622,7 +691,90 @@ pub async fn count_in_thread(db: &DatabaseConnection, thread_id: i32) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{Error, Location};
+    use sea_orm::DatabaseConnection;
+
+    use super::{Error, Location, add, plain, search, with_ids};
+    use crate::db;
+
+    /// Saves an entry with this content in the thread `thread_id`, dated
+    /// `date` (RFC 3339), and returns its id.
+    async fn save(db: &DatabaseConnection, thread_id: i32, date: &str, content: &str) -> i32 {
+        let date = Some(date.parse().unwrap());
+        let (entry, _, _) = add(db, content, thread_id, date, None, &[]).await.unwrap();
+        entry.id
+    }
+
+    #[tokio::test]
+    async fn searches_entries() {
+        let db = db::connect("sqlite::memory:").await.unwrap();
+        let games = db::thread::add(&db, "Search games", "#e53935")
+            .await
+            .unwrap()
+            .id;
+        let trips = db::thread::add(&db, "Search trips", "#1e88e5")
+            .await
+            .unwrap()
+            .id;
+        // Not saved in the order of their dates.
+        let new = save(
+            &db,
+            trips,
+            "2026-12-03T10:00:00Z",
+            "Não choveu em **São Paulo**",
+        )
+        .await;
+        let old = save(
+            &db,
+            games,
+            "2026-12-01T10:00:00Z",
+            "NÃO ganhei;\n100% de azar",
+        )
+        .await;
+        let middle = save(&db, trips, "2026-12-02T10:00:00Z", "Paulo ganhou").await;
+
+        for (text, thread, expected) in [
+            // Case and accents don't count, on either side.
+            ("não", None, vec![new, old]),
+            ("NAO", None, vec![new, old]),
+            // All the words, in any order, even parts of longer ones.
+            ("paulo", None, vec![new, middle]),
+            ("paulo sao", None, vec![new]),
+            ("  ganh\tnao ", None, vec![old]),
+            ("paulo azar", None, vec![]),
+            // Nothing in it is special.
+            ("100%", None, vec![old]),
+            ("1%0", None, vec![]),
+            ("n_o", None, vec![]),
+            // Only one thread.
+            ("nao", Some(games), vec![old]),
+            ("ganh", Some(trips), vec![middle]),
+            // No words.
+            ("", None, vec![]),
+            (" \n ", None, vec![]),
+        ] {
+            let found = search(&db, text, thread).await.unwrap();
+            let found: Vec<i32> = found.into_iter().map(|(id, _)| id).collect();
+            assert_eq!(found, expected, "{text:?} in {thread:?}");
+        }
+
+        // Loaded newest first too, whatever the order of the ids.
+        let loaded = with_ids(&db, &[old, new, -1]).await.unwrap();
+        let loaded: Vec<i32> = loaded.iter().map(|(entry, _, _)| entry.id).collect();
+        assert_eq!(loaded, [new, old]);
+    }
+
+    #[test]
+    fn plain_text_has_no_case_or_accents() {
+        for (text, expected) in [
+            ("Ação, ÀS 10h!", "acao, as 10h!"),
+            // The accent as a character of its own, as macOS writes it.
+            ("Sa\u{303}o", "sao"),
+            ("Ærøskøbing", "ærøskøbing"),
+            ("日本 🎮", "日本 🎮"),
+        ] {
+            assert_eq!(plain(text), expected);
+        }
+    }
 
     #[test]
     fn locations_are_on_the_map() {

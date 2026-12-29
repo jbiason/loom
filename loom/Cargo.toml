@@ -28,4 +28,5 @@ toml.workspace = true
 topcoat = { version = "=0.12.1", default-features = false, features = ["discover", "multipart", "router", "serve", "session", "sse", "view"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+unicode-normalization.workspace = true
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }

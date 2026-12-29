@@ -1,6 +1,7 @@
 //! Reusable pieces of the web interface.
 
 use chrono::{DateTime, Datelike, NaiveDate, SecondsFormat, Utc};
+use serde_json::json;
 use topcoat::{
     Error, Result,
     context::{Cx, context},
@@ -140,9 +141,9 @@ pub async fn thread_label(
     })
 }
 
-/// How many entries a part of the timeline holds at least: it ends on a
+/// How many entries a part of the timeline, or of a search, holds at least: it ends on a
 /// whole month, so usually more (see `load_part`).
-const PART_SIZE: u64 = 50;
+pub const PART_SIZE: u64 = 50;
 
 /// An entry, with its thread and attachments.
 type Row = db::entry::Saved;
@@ -261,7 +262,7 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
                     <button type="button" popovertarget="new-entry">"Tie your first knot"</button>
                 </div>
             }
-            timeline_part(entries: &entries, thread: thread, older: older)
+            timeline_part(entries: &entries, thread: thread, text: "", older: older)
         </div>
     })
 }
@@ -271,11 +272,15 @@ pub async fn timeline(cx: &Cx, thread: Option<i32>) -> Result<impl View> {
 /// part's start), it ends with a button that loads the next part in its
 /// place (`/older`, see `older`), clicked by htmx as soon as it
 /// scrolls into view, so the months stay the timeline's own children.
+///
+/// The search shows its entries with it too: `text` is what was searched for,
+/// which the button sends along, or empty in the timeline.
 #[component]
 pub async fn timeline_part(
     cx: &Cx,
     entries: &[Row],
     thread: Option<i32>,
+    text: &str,
     older: Option<DateTime<Utc>>,
 ) -> Result<impl View> {
     // Group the entries by month, and each month's by day. They come newest
@@ -311,6 +316,8 @@ pub async fn timeline_part(
         }
         url
     });
+    // htmx adds these to the address, encoded.
+    let values = (!text.is_empty()).then(|| json!({ "q": text }).to_string());
 
     Ok(view! {
         for (first_day, name, days) in &months {
@@ -342,6 +349,7 @@ pub async fn timeline_part(
                     type="button"
                     class="outline secondary"
                     hx-get=(url)
+                    hx-vals=(values.as_deref())
                     hx-trigger="click, revealed"
                     hx-target="closest .load-older"
                     hx-swap="outerHTML"

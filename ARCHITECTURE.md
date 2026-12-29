@@ -154,7 +154,7 @@ they are printed as they are.
     creating it (for the API), and the color new threads start with.
   - `entry`: entries, and their locations (`Location`); adding, editing,
     and saving the ones sent through the API (`put`), all through the same
-    steps inside a transaction.
+    steps inside a transaction; and searching their text (`search`).
   - `attachment`: files attached to entries, or uploaded and waiting for
     their entry to be saved.
   - `file`: the stored files, one row per file on disk.
@@ -175,12 +175,14 @@ they are printed as they are.
   the same way for the web interface and the API.
 - `ui`: the web interface, through TopCoat. Its module tree follows the URLs:
   `ui/threads/thread_id/edit.rs` serves `/threads/{thread_id}/edit`.
-  - `mod.rs`: the router, the page layout (with the top bar's thread filter
-    on journal pages), the journal's pages' frame (the tabs, panels and
+  - `mod.rs`: the router, the page layout (with the top bar's search box
+    and thread filter on journal pages), the journal's pages' frame (the tabs, panels and
     viewers) and the "Current" tab, logging in being required, and turning
     errors into messages.
   - `on_this_day`: the "On this day" tab.
-  - `older`: the timeline's older parts (see the timeline's bullet below).
+  - `search`: the search page, and splitting what it finds into parts.
+  - `older`: the older parts of the timeline or of a search (see the
+    timeline's bullet below).
   - `components`: pieces shared by several pages and responses (the timeline
     and its parts, a month, a day, an entry's card, a thread's label, an entry's location
     link, the "New entry" thread select).
@@ -798,7 +800,8 @@ Sending:
   as a message next to the element that sent it. Changes that alter much of
   the page (deleting a thread) reload it instead. Saving or deleting an
   entry just closes the editor, since its card changes through the event
-  stream, except on "On this day", which has no stream and reloads.
+  stream, except on "On this day" and the search page, which have no stream
+  and reload.
 - **The timeline is grouped by month, then by day.** Each month has a header
   (its format is the `month_format` setting); days have none. Instead, each
   card has a column on the left with its day of the month and weekday, in
@@ -846,6 +849,25 @@ Sending:
   in the configured timezone, and the entries inside any of those ranges are
   loaded, which works the same on SQLite and PostgreSQL. A February 29 only
   matches February 29.
+- **The search is a journal page too** (`/search?q=...`), opened by the box
+  in the top bar, with how many entries it found above their cards. No tab
+  is marked as the current one. Searching keeps the shown thread, and
+  picking a thread keeps the words. Without any words, it goes to the
+  timeline, so emptying the box and sending it clears the search (but not
+  the thread filter). What it finds loads in parts like the timeline, with the same button, which sends the words along to `/older`;
+  each part searches again, so nothing is kept between requests. The words
+  stay out of the logs, and the box has `autocomplete="off"`, so the browser
+  doesn't save them with other forms' texts; being in the address, they're
+  still in its history.
+- **The search compares the text in Loom, not in the database.** An entry
+  is found if its Markdown has all the words, in any order, each maybe only
+  a part of a longer one, ignoring case and accents (`plain`, in
+  `db/entry.rs`). SQLite's `LIKE` only ignores case for the letters from A
+  to Z, and never accents; full-text indexes only find whole words or their
+  beginnings, and SQLite and PostgreSQL each have their own kind. So every
+  search reads the text of all entries (or of the shown thread's), which
+  takes about a third of a second with 24,000 of them. Letters such as `ø`
+  aren't accented ones for Unicode, so "o" doesn't find them.
 
 ### Live updates
 

@@ -13,6 +13,7 @@ mod markdown;
 mod older;
 mod on_this_day;
 mod range;
+mod search;
 mod session_cookie;
 mod sessions;
 mod settings;
@@ -238,7 +239,7 @@ fn shown_theme(cx: &Cx) -> Theme {
 pub struct Title(pub &'static str);
 
 /// Marks a journal page (`#[page(with(JournalPage))]`): its top bar has the
-/// thread filter.
+/// search box and the thread filter.
 pub struct JournalPage;
 
 /// The document around every page: the `<head>` with the metadata, styles
@@ -260,7 +261,7 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     let filter = if logged_in && try_context::<JournalPage>(cx).is_some() {
         let threads = load_threads(cx).await?;
         let shown = shown_thread(cx, &threads)?;
-        Some((threads, shown))
+        Some((threads, shown, searched(cx)?))
     } else {
         None
     };
@@ -305,7 +306,8 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                     // Pico lays out a `<nav>` with two lists as a bar: the
                     // icon and name (a link to the timeline) on the left and, when
                     // logged in, the settings and the logout button on the
-                    // right, after the thread filter on journal pages.
+                    // right, after the search box and the thread filter on
+                    // journal pages.
                     <nav>
                         <ul>
                             <li>
@@ -320,8 +322,11 @@ async fn document(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                         </ul>
                         if logged_in {
                             <ul>
-                                if let Some((threads, shown)) = &filter {
-                                    <li>thread_filter(threads: threads, shown: *shown)</li>
+                                if let Some((threads, shown, text)) = &filter {
+                                    <li>search_box(text: text, shown: *shown)</li>
+                                    <li>
+                                        thread_filter(threads: threads, shown: *shown, text: text)
+                                    </li>
                                 }
                                 <li><a href=(href!(settings::settings))>"Settings"</a></li>
                                 <li>
@@ -353,7 +358,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
         journal(
             threads: &threads,
             shown: shown,
-            tabs(current: Tab::Current, thread: shown)
+            tabs(current: Some(Tab::Current), thread: shown)
             timeline(thread: shown)
         )
     })
@@ -365,6 +370,16 @@ struct JournalQuery {
     /// The id of the only thread to show, or empty (what the filter's "All
     /// threads" sends) for all of them.
     thread: Option<String>,
+
+    /// The words to look for, on the search page.
+    q: Option<String>,
+}
+
+/// The words searched for, from the page's query, without the spaces around
+/// them; empty if there are none.
+fn searched(cx: &Cx) -> Result<&str> {
+    let query = query_params::<JournalQuery>(cx)?;
+    Ok(query.q.as_deref().unwrap_or_default().trim())
 }
 
 /// The only thread to show, from the page's query, or `None` for all of
@@ -381,9 +396,34 @@ fn shown_thread(cx: &Cx, threads: &[db::thread::Model]) -> Result<Option<i32>> {
     }
 }
 
+/// The box in the top bar that searches the knots (see `search`), with the
+/// `text` searched for. It looks only in the `shown` thread, if there's one.
+///
+/// `autocomplete="off"` keeps the browser from saving what's searched for in
+/// the journal, and Firefox from putting back an older text after a reload.
+#[component]
+async fn search_box(cx: &Cx, text: &str, shown: Option<i32>) -> Result<impl View> {
+    Ok(view! {
+        <form class="search-box" method="get" action=(href!(search::search))>
+            <input
+                type="search"
+                name="q"
+                value=(text)
+                placeholder="Search"
+                aria-label="Search"
+                autocomplete="off"
+            />
+            if let Some(id) = shown {
+                <input type="hidden" name="thread" value=(id.to_string()) />
+            }
+        </form>
+    })
+}
+
 /// The select in the top bar that picks which thread a journal page shows:
 /// all of them, or only one. Picking one reloads the page with it in the
-/// query (the form has no action, so it stays on the same tab).
+/// query (the form has no action, so it stays on the same tab). On the search
+/// page, the `text` searched for stays in the query too.
 ///
 /// Named `thread`, so the thread events update its options like the other
 /// thread selects' (see `components::thread_option`). If the shown thread is
@@ -394,9 +434,13 @@ async fn thread_filter(
     cx: &Cx,
     threads: &[db::thread::Model],
     shown: Option<i32>,
+    text: &str,
 ) -> Result<impl View> {
     Ok(view! {
         <form class="thread-filter" method="get" hx-on:change="this.requestSubmit()">
+            if !text.is_empty() {
+                <input type="hidden" name="q" value=(text) />
+            }
             <select name="thread" aria-label="Threads shown">
                 <option value="">"All threads"</option>
                 for thread in threads {
@@ -422,7 +466,7 @@ async fn load_threads(cx: &Cx) -> Result<Vec<db::thread::Model>> {
     }
 }
 
-/// The journal's pages ("Current" and "On this day"): their content, with
+/// The journal's pages ("Current", "On this day" and the search): their content, with
 /// the panels and viewers around it ("New knot" and its edge tab, the entry
 /// editor, and the image and map viewers), so cards work the same on every
 /// tab. `shown` is the thread the page shows, if only one,
@@ -559,9 +603,9 @@ enum Tab {
 
 /// The bar of tabs above a journal page's content: links to each tab's page,
 /// with the `current` one marked (`aria-current`), which is also what the CSS
-/// highlights. The links keep the `thread` shown, if only one.
+/// highlights; none is on the search page. The links keep the `thread` shown, if only one.
 #[component]
-async fn tabs(cx: &Cx, current: Tab, thread: Option<i32>) -> Result<impl View> {
+async fn tabs(cx: &Cx, current: Option<Tab>, thread: Option<i32>) -> Result<impl View> {
     let query = match thread {
         Some(id) => format!("?thread={id}"),
         None => String::new(),
@@ -577,7 +621,7 @@ async fn tabs(cx: &Cx, current: Tab, thread: Option<i32>) -> Result<impl View> {
     Ok(view! {
         <nav class="tabs" aria-label="Views">
             for (tab, url, name) in &tabs {
-                if *tab == current {
+                if Some(*tab) == current {
                     <a href=(format!("{url}{query}")) aria-current="page">(*name)</a>
                 } else {
                     <a href=(format!("{url}{query}"))>(*name)</a>
