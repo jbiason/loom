@@ -54,6 +54,8 @@ async fn main() -> std::io::Result<()> {
         .init();
 
     let cli = Cli::parse();
+    let version = env!("CARGO_PKG_VERSION");
+    tracing::info!(?version, "Starting Loom");
 
     // The other commands do their work and end; the rest is serving Loom.
     match &cli.command {
