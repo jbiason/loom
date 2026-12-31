@@ -1,6 +1,6 @@
 //! Turning HTML from elsewhere into Markdown for Loom.
 //!
-//! It keeps paragraphs, line breaks, links, and the lines of lists, quotes and
+//! It keeps paragraphs, line breaks, links, quotes, and the lines of lists and
 //! tables; any other tag only leaves its text, unless it's asked for more (see
 //! `Text`).
 
@@ -55,6 +55,8 @@ pub fn to_markdown(html: &str, text: Text, link_as: impl Fn(&str, &str) -> LinkA
         pre: false,
         blank: false,
         item: false,
+        quotes: 0,
+        quotes_kept: 0,
     };
     // So that what's inside a `<style>` or `<script>` isn't read as tags. The
     // tags this is about are the ones `Writer::tag` hides.
@@ -103,6 +105,14 @@ struct Writer<'a> {
 
     /// Whether the current line is a list's item.
     item: bool,
+
+    /// How many quotes the current line is inside of.
+    quotes: usize,
+
+    /// How many of the quotes the last finished line is in are still open. The
+    /// empty line after it is only in these, or two quotes in a row would be
+    /// one.
+    quotes_kept: usize,
 }
 
 struct Link {
@@ -155,8 +165,17 @@ impl Writer<'_> {
             b"tr" => self.break_line(),
             b"td" | b"th" => self.text(" "),
             b"div" if is_markdown => self.break_line(),
-            b"p" | b"div" | b"blockquote" | b"ul" | b"ol" | b"h1" | b"h2" | b"h3" | b"h4"
-            | b"h5" | b"h6" => {
+            b"blockquote" => {
+                self.end_line();
+                self.blank = true;
+                if opening {
+                    self.quotes += 1;
+                } else {
+                    self.quotes = self.quotes.saturating_sub(1);
+                    self.quotes_kept = self.quotes_kept.min(self.quotes);
+                }
+            }
+            b"p" | b"div" | b"ul" | b"ol" | b"h1" | b"h2" | b"h3" | b"h4" | b"h5" | b"h6" => {
                 self.end_line();
                 self.blank = true;
             }
@@ -216,16 +235,19 @@ impl Writer<'_> {
             return;
         }
         if self.blank && !self.lines.is_empty() {
-            self.lines.push(String::new());
+            let quotes = "> ".repeat(self.quotes_kept);
+            self.lines.push(quotes.trim_end().to_owned());
         }
         self.blank = false;
+        self.quotes_kept = self.quotes;
+        let quotes = "> ".repeat(self.quotes);
         let marker = if self.item { "- " } else { "" };
         self.item = false;
         let line = match self.text_as {
             Text::Literal => escape_start(&line),
             Text::Markdown => line,
         };
-        self.lines.push(format!("{marker}{line}"));
+        self.lines.push(format!("{quotes}{marker}{line}"));
     }
 
     /// Moves the text waiting into the line, as Markdown.
@@ -404,9 +426,41 @@ mod tests {
             convert(
                 "<h1>T</h1><p><strong>a</strong> <em>b</em></p><ul><li>x</li><li><p>1. y</p></li></ul><blockquote>q</blockquote>"
             ),
-            "T\n\na b\n\n- x\n\n- 1\\. y\n\nq"
+            "T\n\na b\n\n- x\n\n- 1\\. y\n\n> q"
         );
         assert_eq!(convert("a<!-- <p> -->b"), "ab");
+    }
+
+    #[test]
+    fn writes_quotes() {
+        for (html, markdown) in [
+            (
+                "a<blockquote><p>b<br>c</p><p>d</p></blockquote>e",
+                "a\n\n> b\n> c\n>\n> d\n\ne",
+            ),
+            (
+                "<blockquote>a<blockquote>b</blockquote>c</blockquote>",
+                "> a\n>\n> > b\n>\n> c",
+            ),
+            (
+                "<blockquote>a</blockquote>\n<blockquote>b</blockquote>",
+                "> a\n\n> b",
+            ),
+            (
+                "<blockquote><ul><li>a</li><li># b</li></ul></blockquote>",
+                "> - a\n> - \\# b",
+            ),
+            ("a<blockquote> </blockquote>b", "a\n\nb"),
+            ("a</blockquote>b<blockquote>c", "a\n\nb\n\n> c"),
+        ] {
+            assert_eq!(convert(html), markdown, "{html}");
+        }
+        assert_eq!(
+            convert_typed(
+                "<div>a</div><blockquote><div><b>b</b></div><div><br></div><pre>c\n  d</pre></blockquote><div>e</div>"
+            ),
+            "a\n\n> **b**\n>\n> c\n>   d\n\ne"
+        );
     }
 
     #[test]
