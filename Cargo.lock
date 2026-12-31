@@ -2027,7 +2027,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "loom"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2058,7 +2058,7 @@ dependencies = [
 
 [[package]]
 name = "loom-client"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -3360,7 +3360,7 @@ dependencies = [
 
 [[package]]
 name = "spinner-activitypub"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "clap",
  "loom-client",
@@ -3374,7 +3374,7 @@ dependencies = [
 
 [[package]]
 name = "spinner-email"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "async-imap",
  "base64 0.22.1",
@@ -3396,7 +3396,7 @@ dependencies = [
 
 [[package]]
 name = "spinner-listenbrainz"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -3413,7 +3413,7 @@ dependencies = [
 
 [[package]]
 name = "spinner-steam"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -3429,7 +3429,7 @@ dependencies = [
 
 [[package]]
 name = "spinner-stremio"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3446,7 +3446,7 @@ dependencies = [
 
 [[package]]
 name = "spool-dayone"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "clap",
  "loom-client",
@@ -3458,7 +3458,7 @@ dependencies = [
 
 [[package]]
 name = "spool-listenbrainz"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "chrono",
  "chrono-tz",
