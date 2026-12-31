@@ -61,7 +61,7 @@ pub fn text(watch: &Watch, info: Option<&Info>, channel: Option<&str>) -> Option
     let title = markdown::escape(markdown::collapse(&title).trim(), Some('*'));
     let mut text = format!("**{title}**");
     if let Some(summary) = filled(summary) {
-        text.push_str("\n\n");
+        text.push_str("\n\n> ");
         text.push_str(&markdown::line(summary));
     }
     if watch.times > 1 {
@@ -152,7 +152,7 @@ mod tests {
         let info = info("Dune", Some("2021"), "Paul Atreides arrives...");
         assert_eq!(
             text(&watch, Some(&info), None).unwrap(),
-            "**Dune (2021)**\n\nPaul Atreides arrives..."
+            "**Dune (2021)**\n\n> Paul Atreides arrives..."
         );
         assert_eq!(id(&watch), "tt1160419@2026-12-27T21:40:05Z");
         assert_eq!(
@@ -167,7 +167,7 @@ mod tests {
         let grilled = watch(Kind::Series, "Breaking Bad", "tt0903747", "tt0903747:2:2");
         assert_eq!(
             text(&grilled, Some(&info), None).unwrap(),
-            "**Breaking Bad: S02E02 Grilled**\n\nWalt and Jesse find themselves..."
+            "**Breaking Bad: S02E02 Grilled**\n\n> Walt and Jesse find themselves..."
         );
         assert_eq!(
             link(&grilled).unwrap(),
@@ -188,7 +188,7 @@ mod tests {
         let info = info("Dune", Some("2021"), "Paul Atreides arrives...");
         assert_eq!(
             text(&watch, Some(&info), None).unwrap(),
-            "**Dune (2021)**\n\nPaul Atreides arrives...\n\n(Watched for the 2nd time)"
+            "**Dune (2021)**\n\n> Paul Atreides arrives...\n\n(Watched for the 2nd time)"
         );
         assert_eq!(
             text(&watch, None, None).unwrap(),
